@@ -3,11 +3,10 @@
 // The plugin never sees a cookie or a login value here. When the browser cannot be reached
 // this throws BrowserLinkUnavailable, which a sync shows as "skipped", not as an error.
 
-import type { RequestUrlResponse } from 'obsidian';
 import { BrowserLinkUnavailable } from '../link/errors';
 import type { LinkServer } from '../link/server';
 import type { PastedCookies } from '../login';
-import type { PageAnswer, PageCall, PageValue, ReadyCheck, SitePage, SiteRequest, SiteValue, Transport } from './types';
+import type { PageAnswer, PageCall, PageValue, ReadyCheck, SitePage, SiteRequest, SiteResponse, SiteValue, Transport } from './types';
 
 /** The site each named site value is read from. */
 const SITE_OF: Record<SiteValue, string> = {
@@ -30,7 +29,7 @@ function siteName(url: string): string {
 	}
 }
 
-function answer(status: number, headers: Record<string, string>, body: Uint8Array): RequestUrlResponse {
+function answer(status: number, headers: Record<string, string>, body: Uint8Array): SiteResponse {
 	const arrayBuffer = new Uint8Array(body).buffer;
 	let text: string | undefined;
 	const readText = () => (text ??= new TextDecoder().decode(body));
@@ -61,7 +60,7 @@ export class BrowserLinkTransport implements Transport {
 		return s;
 	}
 
-	async request(req: SiteRequest): Promise<RequestUrlResponse> {
+	async request(req: SiteRequest): Promise<SiteResponse> {
 		const s = this.live();
 		// The browser adds its own cookies and browser name; headers that only carried the login
 		// window's login are left out (the browser would refuse some of them anyway).

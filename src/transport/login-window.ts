@@ -3,9 +3,9 @@
 // pages go through the account's login window (src/login.ts). Signed page calls are turned
 // back into the same code the Gemini and AI Studio modules used to run in the page.
 
-import { requestUrl, type RequestUrlParam, type RequestUrlResponse } from 'obsidian';
+import { requestUrl, type RequestUrlParam } from 'obsidian';
 import { cookieValue, GEMINI_SIGNED_IN, hasLoginFetch, isLoggedIn, loginFetch, openReadyPage, type LoginRef, type PastedCookies } from '../login';
-import type { PageAnswer, PageCall, PageValue, ReadyCheck, SitePage, SiteRequest, SiteValue, Transport } from './types';
+import type { PageAnswer, PageCall, PageValue, ReadyCheck, SitePage, SiteRequest, SiteResponse, SiteValue, Transport } from './types';
 
 /** The cookie behind each named site value. */
 export const SITE_VALUE_COOKIE: Record<SiteValue, string> = {
@@ -63,7 +63,7 @@ export function pageCallCode(c: PageCall): string {
 }
 
 /** A request through Obsidian's requestUrl with the headers as given (login headers included). */
-export async function loginWindowRequest(req: SiteRequest): Promise<RequestUrlResponse> {
+export async function loginWindowRequest(req: SiteRequest): Promise<SiteResponse> {
 	const param: RequestUrlParam = { url: req.url, method: req.method, headers: req.headers, throw: false };
 	if (req.contentType !== undefined) param.contentType = req.contentType;
 	if (req.body !== undefined) param.body = req.body;
@@ -75,7 +75,7 @@ export class LoginWindowTransport implements Transport {
 
 	constructor(private readonly login: LoginRef) {}
 
-	request(req: SiteRequest): Promise<RequestUrlResponse> {
+	request(req: SiteRequest): Promise<SiteResponse> {
 		return loginWindowRequest(req);
 	}
 

@@ -7,12 +7,12 @@
 // from secret storage) + the key the chatgpt.com page carries.
 // Both stay in memory; every error text is cleaned of them before it is shown or logged.
 
-import { requestUrl, RequestUrlResponse } from 'obsidian';
+import { requestUrl } from 'obsidian';
 import { StopError } from '../api';
 import { cookieHeader, cookieValue, deviceUserAgent, loginUserAgent, noteLoginAccepted, type LoginRef } from '../login';
 import { loginStopText } from '../login-error';
 import { BrowserLinkUnavailable } from '../link/errors';
-import { transportFor, type Transport } from '../transport';
+import { transportFor, type SiteResponse, type Transport } from '../transport';
 import { checkGptFileInfo, isChatId, isFileId, isGptFileGone, isMessageId } from './schema';
 import { fingerprint, GptRateLimitError, retryDeadline } from './recovery';
 import { sandboxPath } from './files';
@@ -424,9 +424,9 @@ export class GptApi {
 	}
 
 	/** The single request used by everything above. Stops on anything but 200 (and 404 if allowed). */
-	private async request(path: string, accept: string, auth: boolean, notFoundOk: true): Promise<RequestUrlResponse | null>;
-	private async request(path: string, accept: string, auth: boolean, notFoundOk: false, method?: 'GET' | 'POST'): Promise<RequestUrlResponse>;
-	private async request(path: string, accept: string, auth: boolean, notFoundOk: boolean, method: 'GET' | 'POST' = 'GET'): Promise<RequestUrlResponse | null> {
+	private async request(path: string, accept: string, auth: boolean, notFoundOk: true): Promise<SiteResponse | null>;
+	private async request(path: string, accept: string, auth: boolean, notFoundOk: false, method?: 'GET' | 'POST'): Promise<SiteResponse>;
+	private async request(path: string, accept: string, auth: boolean, notFoundOk: boolean, method: 'GET' | 'POST' = 'GET'): Promise<SiteResponse | null> {
 		const url = new URL(path, ORIGIN);
 		const allowed = method === 'POST' ? url.pathname === SUMMARY_STREAM : ALLOWED.some((re) => re.test(url.pathname));
 		if (url.origin !== ORIGIN || !allowed) {

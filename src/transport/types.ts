@@ -3,7 +3,6 @@
 // storage inside Obsidian). The Browser link (the owner's own browser, through a small
 // extension) comes next and must answer the same way.
 
-import type { RequestUrlResponse } from 'obsidian';
 import type { PastedCookies } from '../login';
 
 export type TransportKind = 'login-window' | 'browser-link';
@@ -74,10 +73,19 @@ export interface SitePage {
 	close(): void;
 }
 
+/** What a site answered. Structurally the same as Obsidian's RequestUrlResponse, so that fits it. */
+export interface SiteResponse {
+	status: number;
+	headers: Record<string, string>;
+	arrayBuffer: ArrayBuffer;
+	readonly text: string;
+	readonly json: unknown;
+}
+
 export interface Transport {
 	readonly kind: TransportKind;
 	/** A request to the site. Never throws for an HTTP status; throws on a network error. */
-	request(req: SiteRequest): Promise<RequestUrlResponse>;
+	request(req: SiteRequest): Promise<SiteResponse>;
 	/** True when `fetchInBrowser` can run here. */
 	canFetchInBrowser(): boolean;
 	/** A request through the login's own browser storage (cookies it sends back are kept), redirects left to the caller. */

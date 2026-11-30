@@ -6,13 +6,13 @@
 (globalThis as unknown as { window: unknown }).window = globalThis;
 
 import { createHash } from 'node:crypto';
-import { testHooks, type RequestUrlResponse } from 'obsidian';
+import { testHooks } from 'obsidian';
 import { ClaudeApi } from '../src/api';
 import { GptApi } from '../src/chatgpt/api';
 import { GeminiApi } from '../src/gemini/api';
 import { StudioApi } from '../src/studio/api';
 import { GEMINI_SIGNED_IN, type Provider } from '../src/login';
-import { transportFor, type PageAnswer, type PageCall, type SiteRequest, type Transport } from '../src/transport';
+import { transportFor, type PageAnswer, type PageCall, type SiteRequest, type SiteResponse, type Transport } from '../src/transport';
 import { loginWindowRequest, pageCallCode, READY_CODE } from '../src/transport/login-window';
 import type { ErrorSource } from '../src/error-log';
 
@@ -25,10 +25,10 @@ function expect(label: string, ok: boolean, detail = '') {
 const ORG = '11111111-2222-4333-8444-555555555555';
 const enc = (s: string) => new TextEncoder().encode(s).buffer;
 const answer = (status: number, headers: Record<string, string>, text: string) =>
-	({ status, headers, text, arrayBuffer: enc(text), json: null }) as unknown as RequestUrlResponse;
+	({ status, headers, text, arrayBuffer: enc(text), json: null }) as unknown as SiteResponse;
 
 /** A transport that records what sync code asks for and answers with `reply`. */
-function fakeTransport(reply: RequestUrlResponse) {
+function fakeTransport(reply: SiteResponse) {
 	const sent: SiteRequest[] = [];
 	const fetched: { url: string; init: RequestInit; timeoutMs?: number }[] = [];
 	const t: Transport = {

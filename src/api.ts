@@ -5,7 +5,7 @@
 // ConversationService (allowlist below) and to the two READ methods of its memory store
 // (list, read) – never to anything that changes data.
 
-import { requestUrl, RequestUrlResponse } from 'obsidian';
+import { requestUrl } from 'obsidian';
 import { NetworkFailure, sendWithRetry, triedText } from './net-retry';
 import { retryDeadline } from './rate-limit';
 import { BrowserLinkUnavailable } from './link/errors';
@@ -13,7 +13,7 @@ import { isUuid } from './schema';
 import { isOutputPath } from './files';
 import { recordAnswer, recordError, type ErrorSource } from './error-log';
 import { loginWindowRequest } from './transport/login-window';
-import type { Transport } from './transport/types';
+import type { SiteResponse, Transport } from './transport/types';
 import { loginChecked, loginRefused, noteLoginAccepted, type LoginRef } from './login';
 import { loginStopText } from './login-error';
 
@@ -361,10 +361,10 @@ export class ClaudeApi {
 	 * 'any' (diagnostics) and 'soft' (optional extras) hand back the answer instead; both still
 	 * stop on 401 and 429, 'any' also on 403. 'soft' records every answer but 200 and 404.
 	 */
-	private async request(path: string, accept: string, notFoundOk: 'any' | 'soft'): Promise<RequestUrlResponse>;
-	private async request(path: string, accept: string, notFoundOk: true): Promise<RequestUrlResponse | null>;
-	private async request(path: string, accept: string, notFoundOk: false): Promise<RequestUrlResponse>;
-	private async request(path: string, accept: string, notFoundOk: boolean | 'any' | 'soft'): Promise<RequestUrlResponse | null> {
+	private async request(path: string, accept: string, notFoundOk: 'any' | 'soft'): Promise<SiteResponse>;
+	private async request(path: string, accept: string, notFoundOk: true): Promise<SiteResponse | null>;
+	private async request(path: string, accept: string, notFoundOk: false): Promise<SiteResponse>;
+	private async request(path: string, accept: string, notFoundOk: boolean | 'any' | 'soft'): Promise<SiteResponse | null> {
 		const url = new URL(path, ORIGIN);
 		// Safety guard: never anything but claude.ai/api/organizations/<your org>/...,
 		// the Claude Code session list (claude.ai/v1/code/sessions…), the account profile or who is signed in, and only GET.
