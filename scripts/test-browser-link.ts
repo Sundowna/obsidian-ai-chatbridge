@@ -36,6 +36,7 @@ import { StudioApi } from '../src/studio/api';
 import { runGeminiSync } from '../src/gemini/sync';
 import { runStudioSync } from '../src/studio/sync';
 import { addAccount } from '../src/accounts';
+import { fetchProjectCatalog } from '../src/project-list';
 import { netRetry } from '../src/net-retry';
 import { normalizeSettings } from '../src/migrate';
 import type { GeminiAccount } from '../src/settings';
@@ -379,6 +380,8 @@ async function testClaudeAndGpt() {
 
 		// ChatGPT: login key from the page fetched in the browser, device and workspace from the browser.
 		const gpt = await GptApi.connect({ provider: 'chatgpt', id: 'x1' });
+		// Audit 2026-11-30: a Browser link account notes nothing about the login window's login (the 0.58.2 rule, for ChatGPT too).
+		expect('ChatGPT via Browser link: the login window row is not told (its login was not used)', !loginChecked({ provider: 'chatgpt', id: 'x1' }));
 		const page = b.seen.find((m) => m.op === 'fetch' && m.url === 'https://chatgpt.com/')!;
 		const ph = page.headers as Record<string, string>;
 		expect('ChatGPT: the start page is fetched in the browser, without cookie or browser name', !Object.keys(ph).some((k) => /^(cookie|user-agent)$/i.test(k)) && page.redirect === 'manual', JSON.stringify(Object.keys(ph)));
@@ -644,6 +647,62 @@ async function testLoginRowParity() {
 	} finally {
 		if (keepElectron === undefined) delete g.electron;
 		else g.electron = keepElectron;
+	}
+}
+
+// ---- 6e. Audit 2026-11-30: who tells the login row, and who does not ------------------------------
+
+async function testLoginWiringAudit() {
+	const g = globalThis as unknown as Record<string, unknown>;
+	const keepElectron = g.electron;
+	const ORG_ID = '11111111-2222-4333-8444-555555555555';
+	const fake = (provider: 'claude' | 'chatgpt', id: string, web: Record<string, unknown>, secret: string | null = null) => {
+		const settings = normalizeSettings({ [provider]: [{ id, label: 'Home', web }] }).settings;
+		settings.delaySeconds = 0;
+		const plugin = { app: { secretStorage: { getSecret: () => secret }, vault: { adapter: {} } }, settings, saveSettings: async () => undefined, exclusive: <T>(f: () => Promise<T>) => f() } as unknown as AIChatBridge;
+		return { plugin, account: (provider === 'claude' ? settings.claude[0] : settings.chatgpt[0])! };
+	};
+	const answer = (status: number, type = 'application/json', text = '') => ({ status, headers: { 'content-type': type }, text, json: null, arrayBuffer: new ArrayBuffer(0) });
+	const realError = console.error;
+	console.error = () => undefined;
+	try {
+		// Claude: the login window's login reaches ClaudeApi; a pasted key does not.
+		g.electron = fakeElectron('sessionKey', { ready: true }).electron;
+		const c = fake('claude', 'w-claude', { orgId: ORG_ID });
+		const auth = await claudeAuth(c.plugin, c.account as never);
+		expect('audit #43: Claude on the login window: its requests tell that login row', auth.source === 'login window' && auth.login?.provider === 'claude' && auth.login.id === 'w-claude');
+		g.electron = fakeElectron('', { ready: true }).electron;
+		const cp = fake('claude', 'w-claude-pasted', { orgId: ORG_ID, secretId: 'claude-key' }, 'pasted-key');
+		const authP = await claudeAuth(cp.plugin, cp.account as never);
+		expect('audit #43: Claude with a pasted session key: no login row is told', authP.source === 'secret storage' && authP.login === undefined);
+
+		// A real Claude sync and Fetch projects that claude.ai refuses: the row learns it.
+		g.electron = fakeElectron('sessionKey', { ready: true }).electron;
+		testHooks.requestUrl = async () => answer(401);
+		const s = fake('claude', 'w-sync', { orgId: ORG_ID });
+		const r = await runSync(s.plugin, s.account as never);
+		expect('audit #43: a Claude sync claude.ai refuses marks its login row refused', !!r.stopped && loginRefused({ provider: 'claude', id: 'w-sync' }), r.stopped);
+		const pj = fake('claude', 'w-projects', { orgId: ORG_ID });
+		const pe = await rejection(fetchProjectCatalog(pj.plugin, 'claude', pj.account as never, () => undefined));
+		expect('audit #43: Claude Fetch projects claude.ai refuses marks its login row refused', !!pe && loginRefused({ provider: 'claude', id: 'w-projects' }), pe?.message);
+
+		// ChatGPT with a pasted session cookie: nothing noted about the (empty) login window.
+		g.electron = fakeElectron('', { ready: true }).electron;
+		testHooks.requestUrl = async () => answer(200, 'text/html', '<html>logged out</html>');
+		const gp = { provider: 'chatgpt' as const, id: 'w-gpt-pasted' };
+		const ge = await rejection(GptApi.connect(gp, '__Secure-next-auth.session-token=pasted-value'));
+		expect('audit #43: ChatGPT with a pasted session cookie: no login row is told', ge instanceof StopError && /pasted session cookie/.test(ge.message) && !loginChecked(gp), ge?.message);
+
+		// A new "Log in" forgets what the site said before.
+		g.electron = fakeElectron('sessionKey', { ready: true }).electron;
+		const ol = { provider: 'claude' as const, id: 'w-open' };
+		noteLoginAccepted(ol, false);
+		const res = await openLogin(ol);
+		expect('audit #43: a new "Log in" forgets the refusal', res === 'logged-in' && !loginChecked(ol), String(res));
+	} finally {
+		console.error = realError;
+		testHooks.requestUrl = null;
+		if (keepElectron === undefined) delete g.electron; else g.electron = keepElectron;
 	}
 }
 
@@ -936,6 +995,7 @@ async function main() {
 	await testLoginRefused();
 	await testLoginCheck43();
 	await testLoginRowParity();
+	await testLoginWiringAudit();
 	await testOpenPage();
 	await testSeveralBrowsers();
 	testLoginCheck();

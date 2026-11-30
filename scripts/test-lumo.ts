@@ -534,6 +534,13 @@ async function loginRowParity(): Promise<void> {
 		use('AUTH-uid-1', { ready: true, sessions: JSON.stringify([JSON.stringify({ UID: 'uid-1', blob: 'x' })]) });
 		await rejection(LumoApi.connect(lm)); // the keys do not open in this stand-in; the login was taken before that
 		expect('parity Lumo: an account in the page: accepted', loginChecked(lm) && !loginRefused(lm));
+		// Audit 2026-11-30: a 401 or 403 from Lumo's API during the sync = refused (removing that note passed every suite).
+		for (const status of [401, 403]) {
+			const la = { provider: 'lumo' as const, id: `p-lumo-${status}` };
+			use('AUTH-uid-1', { ready: true, sessions: JSON.stringify([JSON.stringify({ UID: 'uid-1', blob: 'x' })]), call: { status, text: '' } });
+			const l3 = await rejection(LumoApi.connect(la));
+			expect(`parity Lumo: the API answers ${status}: refused`, l3 instanceof StopError && new RegExp(`answered ${status}`).test(l3.message) && loginRefused(la), l3?.message);
+		}
 	} finally {
 		if (keepElectron === undefined) delete g.electron;
 		else g.electron = keepElectron;
