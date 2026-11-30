@@ -3,6 +3,10 @@
 import { localDateTime } from '../naming';
 import type { GeminiChat, GeminiGenerated, GeminiImage, StudioPrompt } from './types';
 import { GENERATED_PLACEHOLDER } from './wire';
+import { noteText } from '../note-text';
+
+/** Gemini's picture tags stay as written until imagesAsLinks turns them into links. */
+const IMAGE_TAG = /<Image\b[^>]*\/?>/g;
 
 const y = (s: string): string => JSON.stringify(s);
 
@@ -50,11 +54,11 @@ export function renderGeminiTranscript(chat: GeminiChat, jsonFileName: string, s
 	fm.push(`raw: ${y(`[[${jsonFileName}]]`)}`, 'unread: true', '---', '');
 	const body = chat.turns.flatMap((t) => {
 		const answer: string[] = [];
-		if (t.reasoning && showReasoning) answer.push(callout('Reasoning', t.reasoning));
-		answer.push(generatedAsLinks(imagesAsLinks(t.answer, t.images), t.generated, pictures).trim() || '*(no text)*');
+		if (t.reasoning && showReasoning) answer.push(callout('Reasoning', noteText(t.reasoning)));
+		answer.push(generatedAsLinks(imagesAsLinks(noteText(t.answer, { keep: [IMAGE_TAG] }), t.images), t.generated, pictures).trim() || '*(no text)*');
 		if (t.otherDrafts) answer.push(`*(${t.otherDrafts} other draft${t.otherDrafts === 1 ? '' : 's'} in the raw file)*`);
 		return [
-			`## You · ${localDateTime(t.createdAt)}`, '', t.prompt.trim() || '*(no text)*', '',
+			`## You · ${localDateTime(t.createdAt)}`, '', noteText(t.prompt.trim()) || '*(no text)*', '',
 			`## Gemini${t.model ? ` (${t.model})` : ''}`, '', answer.join('\n\n'), '',
 		];
 	});
@@ -113,7 +117,7 @@ export function renderStudioTranscript(p: StudioPrompt, jsonFileName: string, sh
 	};
 	p.messages.forEach((m, i) => {
 		if (m.thought) {
-			if (showReasoning) body.push(callout('Thinking', m.text || '(empty)'), '');
+			if (showReasoning) body.push(callout('Thinking', noteText(m.text) || '(empty)'), '');
 			return;
 		}
 		if (m.code) {
@@ -136,7 +140,7 @@ export function renderStudioTranscript(p: StudioPrompt, jsonFileName: string, sh
 		// Text: a new heading only when the speaker changes; an empty message shows only as a turn of its own.
 		const fresh = open !== m.role;
 		heading(m);
-		if (m.text.trim()) body.push(m.text.trim(), '');
+		if (m.text.trim()) body.push(noteText(m.text.trim()), '');
 		else if (fresh) body.push('*(no text)*', '');
 	});
 	return fm.join('\n') + body.join('\n');

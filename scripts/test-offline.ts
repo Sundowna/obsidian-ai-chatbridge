@@ -27,6 +27,7 @@ import { gptChatFiles } from '../src/chatgpt/files';
 import { cleanMarkers, renderGptTranscript } from '../src/chatgpt/transcript';
 import { describePage, fallbackCookie, findAccessToken } from '../src/chatgpt/token';
 import { cookiePairs, cookieText, googleCookies } from '../src/cookies';
+import { TRAP_TEXT, trapChecks } from './note-text-cases';
 import { baseRoot, chatFolders, mirrorRaw, projectRawDefault, projectRoots, rawLink, rawMoves } from '../src/raw-folders';
 
 let failures = 0;
@@ -165,6 +166,17 @@ if (existsSync('samples/chat-with-files.json')) {
 	expect('transcript links a saved file', md.includes('📎 [[X/Artifacts/chat/generate_case.py|generate_case.py]]'));
 	expect('transcript names an unsaved file', md.includes('*Attachment: render.py*'));
 }
+// --- claude.ai: chat text shown as written (note-text.ts) ----------------------
+{
+	const msg = (uuid: string, sender: string, content: object[], parent?: string) => ({ uuid, sender, index: 0, created_at: '2026-11-30T10:00:00Z', parent_message_uuid: parent, content });
+	const trapChat = { uuid: 'c-trap', name: 'Trap', created_at: '2026-11-30T10:00:00Z', updated_at: '2026-11-30T10:00:00Z', current_leaf_message_uuid: 'a', chat_messages: [
+		msg('h', 'human', [{ type: 'text', text: TRAP_TEXT }]),
+		msg('a', 'assistant', [{ type: 'thinking', thinking: 'Think about <div> and $5' }, { type: 'text', text: TRAP_TEXT }, { type: 'tool_use', name: 'web_search' }], 'h'),
+	] } as unknown as Parameters<typeof renderTranscript>[0];
+	const trapMd = renderTranscript(trapChat, { jsonFileName: 'trap.json', showReasoning: true });
+	for (const part of trapMd.split(/\n## (?:Human|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude text as written: ${label}`, ok, ok ? '' : part);
+	expect('claude text as written: reasoning too, plugin lines untouched', trapMd.includes('> Think about \\<div> and \\$5') && trapMd.includes('> [!note]- Reasoning') && trapMd.includes('*(1 tool step)*') && trapMd.includes('raw: "[[trap.json]]"'), trapMd);
+}
 expect('safeFileName keeps extension', safeFileName('my: file?.py') === 'my- file-.py', safeFileName('my: file?.py'));
 expect('safeFileName no extension', safeFileName('README') === 'README');
 expect('numbered', numbered('check_fit.py', 2) === 'check_fit (2).py');
@@ -281,6 +293,21 @@ expect('chat view: odd answer gives no files', visibleFiles({ nope: 1 }).length 
 	const withLayout = { ...chat, messages: [{ id: 'x', author: { role: 'assistant' }, content: { content_type: 'text', parts: ['<box>raw layout</box>'] }, metadata: { model_dil_v2: { fallbackMarkdown: 'Clean **answer**' } }, recipient: 'all', channel: 'final' }] } as unknown as typeof chat;
 	const mdLayout = renderGptTranscript(withLayout, { jsonFileName: 'x.json' });
 	expect('gpt transcript: clean version used instead of layout code', mdLayout.includes('Clean **answer**') && !mdLayout.includes('<box>'));
+
+	// Text shown as written (note-text.ts): your message, the answer, reasoning, layouts.
+	const gptMsg = (id: string, role: string, text: string, extra: object = {}) => ({ id, author: { role }, content: { content_type: 'text', parts: [text] }, metadata: {}, recipient: 'all', channel: role === 'assistant' ? 'final' : undefined, ...extra });
+	const gptNote = (messages: object[], showReasoning = false) => renderGptTranscript({ ...chat, messages } as unknown as typeof chat, { jsonFileName: 'x.json', showReasoning });
+	const trapGpt = gptNote([gptMsg('q', 'user', TRAP_TEXT), gptMsg('a', 'assistant', TRAP_TEXT)]);
+	for (const part of trapGpt.split(/\n## (?:You|ChatGPT)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`gpt text as written: ${label}`, ok, ok ? '' : part);
+	const gptMath = gptNote([gptMsg('a', 'assistant', 'Area \\( \\pi r^2 \\) and\n\\[\nE = mc^2\n\\]')]);
+	expect('gpt text as written: \\( \\) and \\[ \\] become Obsidian math', gptMath.includes('Area $\\pi r^2$ and\n$$\nE = mc^2\n$$'), gptMath);
+	const layoutAnswer = '# Big title\n\nSome intro text here about cards.\n\n<box>\nCard **words** here\n</box>\n\n## Next part\n\nMore words $5';
+	const gptLayout = gptNote([gptMsg('a', 'assistant', layoutAnswer, { metadata: { model_dil_v2: { fallbackMarkdown: 'Big title Some intro text here about cards. Card words here Next part More words $5' } } })]);
+	expect('gpt layout: headings two levels down, the layout HTML untouched', gptLayout.includes('\n### Big title\n') && gptLayout.includes('\n#### Next part\n') && gptLayout.includes('<div class="ccs-gpt-p">Card <strong>words</strong> here</div>') && gptLayout.includes('More words $5'), gptLayout);
+	const gptStray = gptNote([gptMsg('a', 'assistant', '# Big\n\nText <box>\nCard\n</box> and <b>', { metadata: { model_dil_v2: { fallbackMarkdown: '# Big\n\nText Card and <b> $5' } } })]);
+	expect('gpt layout fallback: the flat version is shown as written', gptStray.includes('\n### Big\n') && gptStray.includes('and \\<b> \\$5'), gptStray);
+	const gptReason = gptNote([gptMsg('t', 'assistant', '', { content: { content_type: 'thoughts', thoughts: [{ summary: 'Plan', content: 'Use <div> for $5' }] } }), gptMsg('a', 'assistant', 'Done.')], true);
+	expect('gpt text as written: reasoning too', gptReason.includes('> Use \\<div> for \\$5'), gptReason);
 
 	if (existsSync('samples/gpt/chat-genui.json')) {
 		const gj: unknown = JSON.parse(readFileSync('samples/gpt/chat-genui.json', 'utf8'));

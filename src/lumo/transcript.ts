@@ -3,6 +3,7 @@
 import { localDateTime, modelProperty } from '../naming';
 import { messageArtifacts, messageAttachments } from './assets';
 import type { LumoChat, LumoMessage } from './types';
+import { noteText } from '../note-text';
 
 const y = (s: string): string => JSON.stringify(s);
 
@@ -41,8 +42,8 @@ const fileLink = (path: string, name = nameOf(path)): string => (IMAGE_EXT.test(
 function messageBody(m: LumoMessage, links?: LumoFileLinks, showReasoning = true): string {
 	const parts: string[] = [];
 	const p = m.private;
-	if (showReasoning && typeof p.reasoning === 'string' && p.reasoning.trim()) parts.push(reasoningCallout(p.reasoning));
-	if (typeof p.content === 'string' && p.content.trim()) parts.push(p.content.trim());
+	if (showReasoning && typeof p.reasoning === 'string' && p.reasoning.trim()) parts.push(reasoningCallout(noteText(p.reasoning)));
+	if (typeof p.content === 'string' && p.content.trim()) parts.push(noteText(p.content.trim()));
 	const blocks = Array.isArray(p.blocks) ? p.blocks as { type?: unknown }[] : [];
 	const tools = blocks.filter((b) => b?.type === 'tool_call').length || (p.toolCall ? 1 : 0);
 	if (tools) parts.push(`*(${tools} tool step${tools === 1 ? '' : 's'})*`);

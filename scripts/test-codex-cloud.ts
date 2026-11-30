@@ -5,13 +5,15 @@
 
 import { TFile } from 'obsidian';
 import { CodexAppServer, CODEX_APP_SERVER_URL, type CodexCloudClient, type SocketLike } from '../src/cloud/codex-app-server';
-import { checkCodexItems, checkCodexList, checkCodexTurns, codexFolderName, codexRaw, isRunning, isThreadId, interactionsOnly, joinTurns, orderTurns, parseCodexRaw, parseCodexTask, trimStep, turnsRunning } from '../src/cloud/codex-cloud';
+import { checkCodexItems, checkCodexList, checkCodexTurns, codexChangesSection, codexFolderName, codexRaw, isRunning, isThreadId, interactionsOnly, joinTurns, orderTurns, parseCodexRaw, parseCodexTask, trimStep, turnsRunning } from '../src/cloud/codex-cloud';
 import { syncCodexCloud, type CodexCloudContext } from '../src/cloud/codex-sync';
 import { emptyCloudResult } from '../src/cloud/sync';
 import { codexCloudBeside, normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import { followRename } from '../src/follow';
 import { lookupParts, readWrite } from './fake-vault';
+import { renderDesktopTranscript } from '../src/desktop/render';
+import { TRAP_TEXT, trapChecks } from './note-text-cases';
 
 (globalThis as { window?: unknown }).window ??= globalThis;
 
@@ -168,6 +170,13 @@ expect('interactions only: note counts the same steps', JSON.stringify(parseCode
 expect('interactions only: filtering twice changes nothing', JSON.stringify(interactionsOnly(interactionsOnly([t1]))) === JSON.stringify(interactionsOnly([t1])));
 const parsed = parseCodexTask(task, { turns: [t1] })!;
 expect('parse: found', !!parsed);
+{
+	// Text shown as written (note-text.ts), drawn the way the sync draws a task; the diff section stays as it was.
+	const trap = parseCodexTask(task, { turns: [turn(T0, TRAP_TEXT, TRAP_TEXT, 'completed', true)] })!;
+	const trapMd = `${renderDesktopTranscript(trap.session, { source: 'https://chatgpt.com/x', appLabel: 'Codex cloud' })}\n${codexChangesSection(trap)}`;
+	for (const part of trapMd.split(/\n## (?:You|Codex|Changes)/).slice(1, 3)) for (const [label, ok] of trapChecks(part)) expect(`codex cloud text as written: ${label}`, ok, ok ? '' : part);
+	expect('codex cloud text as written: the diff is untouched', trapMd.includes('> +# Notes') && trapMd.includes('> +Uses ```code``` fences.'), trapMd);
+}
 expect('parse: prompt, then answer with tool steps (reasoning left out)', parsed.session.turns.length === 2 && parsed.session.turns[0]!.role === 'user'
 	&& JSON.stringify(parsed.session.turns[1]!.parts) === JSON.stringify([{ text: 'Looking at the README.' }, { tools: 3 }, { text: 'Done. Heading fixed.' }]), JSON.stringify(parsed.session.turns[1]?.parts));
 expect('parse: title from the prompt when the name is just the prompt cut off', parsed.session.title === 'In the repo notes-app, fix the README heading.', parsed.session.title);

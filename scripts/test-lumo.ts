@@ -24,6 +24,7 @@ import { normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import type { ListItem } from '../src/types';
 import { lookupParts, readWrite } from './fake-vault';
+import { TRAP_TEXT, trapChecks } from './note-text-cases';
 import { fakeElectron } from './fake-electron';
 import { loginChecked, loginRefused } from '../src/login';
 
@@ -721,6 +722,15 @@ async function main() {
 	expect('transcript counts tool steps', md.includes('*(1 tool step)*'));
 	expect('transcript front matter', md.includes('project: "Garden"') && md.includes('starred: true') && md.includes('raw: "[[x.json]]"'));
 	expect('saved chat holds no key or blob', !JSON.stringify(chat).includes(wrapped) && !JSON.stringify(chat).includes(conversation.Messages![0]!.Encrypted!));
+
+	// Text shown as written (note-text.ts): your message, the answer and its reasoning.
+	const trapChat = { ...chat, messages: [
+		{ id: 'q', role: 'user', createdAt: '2026-03-01T10:00:00Z', private: { content: TRAP_TEXT } },
+		{ id: 'a', parentId: 'q', role: 'assistant', createdAt: '2026-03-01T10:00:05Z', private: { content: TRAP_TEXT, reasoning: 'Weigh <div> and $5' } },
+	] } as unknown as LumoChat;
+	const trapMd = renderLumoTranscript(trapChat, 'x.json');
+	for (const part of trapMd.split(/\n## (?:You|Lumo)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`lumo text as written: ${label}`, ok, ok ? '' : part);
+	expect('lumo text as written: reasoning too', trapMd.includes('> Weigh \\<div> and \\$5'), trapMd);
 
 	const tampered = { ...conversation, Messages: [{ ...conversation.Messages![0]!, Role: 2 }] };
 	let halfSaved = true;

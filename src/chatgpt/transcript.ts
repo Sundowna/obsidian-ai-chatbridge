@@ -7,6 +7,7 @@ import { fallbackMarkdown, imageParts, pointerId, sandboxKey, sandboxLinks } fro
 import type { GptChat, GptMessage, GptPart } from './types';
 import { citeSources, formatCites, type CiteSources } from './cites';
 import { layoutMarkdown } from './layout';
+import { noteText, shiftHeadings } from '../note-text';
 import { hasVideo, isAudioPointer, isTranscription, NO_TRANSCRIPTION, pointerTranscription, transcriptionText } from './voice';
 
 export const isoFromUnix = (s: number): string => new Date(s * 1000).toISOString();
@@ -79,8 +80,8 @@ function reasoningCallout(thoughts: unknown): string {
 		const content = typeof r.content === 'string' ? r.content.trim() : '';
 		if (!summary && !content) continue;
 		if (lines.length) lines.push('');
-		if (summary) lines.push(`**${summary}**`);
-		if (content) lines.push(...content.split('\n'));
+		if (summary) lines.push(`**${noteText(summary)}**`);
+		if (content) lines.push(...noteText(content).split('\n'));
 	}
 	return lines.length ? ['> [!note]- Reasoning', ...lines.map((l) => (l ? `> ${l}` : '>'))].join('\n') : '';
 }
@@ -90,8 +91,10 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 	const c = m.content;
 	const role = m.author.role;
 	const sources = citeSources(m.metadata);
-	const renderText = (value: string): string => {
-		const clean = cleanMarkers(value, m.metadata?.content_references ?? [], sources).trim();
+	// The chat's own text is shown as written (note-text.ts); a converted layout already is, so only its headings move.
+	const renderText = (value: string, layout = false): string => {
+		const marked = cleanMarkers(value, m.metadata?.content_references ?? [], sources).trim();
+		const clean = layout ? shiftHeadings(marked) : noteText(marked);
 		if (role !== 'assistant') return clean;
 		return sandboxLinks(clean, (label, path) => {
 			const local = filePaths.get(sandboxKey(chatId, m.id, path));
@@ -110,9 +113,10 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 			// that is not safe, use the flat version.
 			const flat = fallbackMarkdown(m);
 			const written = parts.filter((p): p is string => typeof p === 'string').join('\n\n');
-			const clean = (role === 'assistant' && flat !== null ? layoutMarkdown(written, m.metadata, flat) : null) ?? flat;
+			const layout = role === 'assistant' && flat !== null ? layoutMarkdown(written, m.metadata, flat) : null;
+			const clean = layout ?? flat;
 			if (clean) {
-				const t = renderText(clean);
+				const t = renderText(clean, layout !== null);
 				if (t) out.push({ kind: 'text', md: t });
 			}
 			const objects = parts.filter((p): p is GptPart => typeof p === 'object' && p !== null);

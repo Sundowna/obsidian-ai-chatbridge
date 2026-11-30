@@ -4,6 +4,7 @@
 
 import { localDate, localDateTime } from '../naming';
 import type { HermesSession, HermesToolStep } from './types';
+import { jsonBlock, noteText } from '../note-text';
 
 /** Longest arguments and result kept per tool step (characters). Tool results can be tens of KB. */
 export const ARGS_MAX = 600;
@@ -105,7 +106,8 @@ export function renderHermesTranscript(s: HermesSession, dbPath: string, rawFile
 
 	const body: string[] = [];
 	for (const t of s.turns) {
-		const parts = t.parts.map((p) => ('text' in p ? p.text : renderToolSteps(p.steps)));
+		// A message that is one JSON object or array goes in a json block; other text is shown as written.
+		const parts = t.parts.map((p) => ('text' in p ? jsonBlock(p.text) ?? noteText(p.text) : renderToolSteps(p.steps)));
 		if (!parts.length) continue;
 		const when = t.time ? ` · ${localDateTime(t.time)}` : '';
 		body.push(`## ${t.role === 'user' ? 'You' : 'Hermes'}${when}`, '', parts.join('\n\n'), '');

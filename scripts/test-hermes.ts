@@ -16,6 +16,7 @@ import { prettyResult, renderHermesTranscript } from '../src/hermes/render';
 import { runHermesSync } from '../src/hermes/sync';
 import { followRename } from '../src/follow';
 import { lookupParts, readWrite } from './fake-vault';
+import { TRAP_TEXT, trapChecks } from './note-text-cases';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -195,6 +196,18 @@ async function main() {
 	expect('prettyResult: unwraps {"content"} and keeps other fields', wrapped === 'a\nb\n\n{"truncated":false}', JSON.stringify(wrapped));
 	expect('prettyResult: plain text and other JSON', prettyResult(' hi ') === 'hi' && prettyResult('[1,2]') === '[\n 1,\n 2\n]');
 	expect('transcript: unread and headings', fm.includes('unread: true') && md.includes('\n## You · ') && md.includes('\n## Hermes · '));
+
+	// Text shown as written (note-text.ts); an answer that is one JSON object or array goes in a json block.
+	const trapSession = { ...s1, turns: [
+		{ role: 'user' as const, time: s1.turns[0]!.time, parts: [{ text: TRAP_TEXT }] },
+		{ role: 'assistant' as const, time: s1.turns[1]!.time, parts: [{ steps: [{ name: 'web_search', args: '{"q": "<b> $5"}', result: '#x' }] }, { text: TRAP_TEXT }] },
+		{ role: 'user' as const, time: s1.turns[1]!.time, parts: [{ text: 'And as data?' }] },
+		{ role: 'assistant' as const, time: s1.turns[1]!.time, parts: [{ text: '{"price": "$5", "tag": "<b>", "id": "#x"}' }] },
+	] };
+	const trapMd = renderHermesTranscript(trapSession, dbPath);
+	for (const part of trapMd.split(/\n## (?:You|Hermes)/).slice(1, 3)) for (const [label, ok] of trapChecks(part)) expect(`hermes text as written: ${label}`, ok, ok ? '' : part);
+	expect('hermes text as written: tool steps untouched', trapMd.includes('> [!example]- 1 tool step') && trapMd.includes('"q": "<b> $5"'), trapMd);
+	expect('hermes: a JSON answer goes in a json block, as written', trapMd.includes('\n```json\n{"price": "$5", "tag": "<b>", "id": "#x"}\n```\n'), trapMd);
 
 	// ---- Full sync on a fake vault ----
 	const { settings } = normalizeSettings({});
