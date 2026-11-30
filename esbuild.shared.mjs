@@ -30,4 +30,6 @@ export const pluginBundle = {
 	format: 'cjs',
 	target: 'es2021',
 	treeShaking: true,
+	// Keep translated texts (Chinese, Cyrillic …) as UTF-8, not \u escapes: a smaller main.js.
+	charset: 'utf8',
 };

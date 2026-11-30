@@ -21,7 +21,7 @@
 	"errorLogs.warning": "Remove all personal data (email addresses, names, chat titles and chat text) before you paste this into a GitHub issue. Cookies and login keys are removed automatically.",
 	"handoff.enabled.desc": "After each sync, writes a \"Live sessions\" list (chats active lately, with a link and your last request) into the note. Once a day, moves \"Recently done\" lines older than the days below to the monthly archive, word for word, and asks about lines that stayed in \"Now\" too long. Only on the computer that syncs.",
 	"handoff.enabled.name": "Keep Active Context up to date",
-	"handoff.folder.desc": "Holds the \"{{note}}\" note and the the \"{{archive}}\" folder with one \"_YYYY-MM.md\" file per month.",
+	"handoff.folder.desc": "Holds the \"{{note}}\" note and the \"{{archive}}\" folder with one \"_YYYY-MM.md\" file per month.",
 	"handoff.folder.name": "Handoff folder",
 	"handoff.handover.copied": "Hand-over message copied. Paste it into the other AI.",
 	"handoff.handover.copyFailed": "Could not copy. The message is:\n\n{{text}}",
