@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.58.0 - 2026-11-30
 
 ### Added
 - **19 languages** - the interface now follows Obsidian's language in Chinese (Simplified and Traditional), Czech, Danish, Finnish, French, German, Hungarian, Japanese, Norwegian, Polish, Portuguese (Brazil and Portugal), Romanian, Russian, Slovak, Spanish, Swedish and Ukrainian. These are machine translations, not yet checked by native speakers: corrections are welcome on [Weblate](https://hosted.weblate.org/engage/ai-chatbridge/). Anything not translated yet shows in English.
