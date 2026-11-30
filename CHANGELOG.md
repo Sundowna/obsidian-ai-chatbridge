@@ -4,6 +4,7 @@
 
 ### Fixed
 - **ChatGPT on the Browser link** - a ChatGPT account syncing through your browser no longer marks the login stored in its login window as accepted. Switched back to the login window in the same Obsidian session, its login row now checks that login instead of saying "Logged in." unchecked, like Claude, Gemini and AI Studio already did ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+- **Gemini and Lumo offline** - a sync while offline, with a page too slow to open, or during an outage no longer makes the login row say that Google or Lumo did not accept the stored login. That warning now needs the site's own answer (its sign-in page, or a 401/403), as for ChatGPT and claude.ai. The sync still stops and says why ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
 
 ### Changed
 - **More tests** - from the fresh-eyes audit: the login row itself ("Checking…", one check per session, none while syncing or paused, live updates), which requests tell it and which do not, and Lumo's 401/403 during a sync.
