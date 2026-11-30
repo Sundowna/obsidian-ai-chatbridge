@@ -24,6 +24,8 @@ const load = (code, req) => {
 };
 
 // 1. The plugin, with only Obsidian there: no Node module may be asked for while it loads.
+//    Obsidian hands plugins its own CodeMirror (@codemirror/state, @codemirror/view) on phones too.
+const FROM_OBSIDIAN = new Set(['obsidian', '@codemirror/state', '@codemirror/view']);
 const main = await build({});
 expect('bundle: the browser stub of ws is not in the plugin', !main.includes('ws does not work in the browser'));
 const asked = [];
@@ -31,7 +33,7 @@ const anything = new Proxy(class {}, { get: (t, k) => (k === 'prototype' ? t.pro
 let loaded = null;
 try {
 	loaded = load(main, (name) => {
-		if (name === 'obsidian') return anything;
+		if (FROM_OBSIDIAN.has(name)) return anything;
 		asked.push(name);
 		throw new Error(`no ${name} on a phone`);
 	});

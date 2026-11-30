@@ -13,6 +13,7 @@ import { allEntries, refreshEntries, relinkMissing, webEntries } from '../src/re
 import type { IndexEntry, ListItem } from '../src/types';
 import { addVersion, bodyOf, carryProperties, continues, withFlag, keepNoteAsVersion, keepVersion, noteHash, splitNote, versionPath, wasEdited, withVersionInfo, writeNote } from '../src/versions';
 import { findFile, freeFileName } from '../src/vaultio';
+import { boxPrompts, FOLD_TITLE, isBoxedYouHeading, LONG_CHARS, LONG_LINES, setPromptBox, unboxPrompts } from '../src/prompt-box';
 import { followTitle, renamedStem } from '../src/title-follow';
 import { lookupParts, readWrite } from './fake-vault';
 
@@ -368,6 +369,45 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		const b = setup('My own line\n');
 		await relinkMissing(b.app, 'chats', webEntries({ c1: b.entry }), true, b.fileIndex);
 		expect('renamed on another computer: a note you edited there still counts as edited', b.entry.md === `C/${ns}.md` && b.entry.noteHash === noteHash(before));
+	}
+
+	// --- your messages in a box (prompt-box.ts) ----------------------------------------------------
+	{
+		const chat = (you: string) => `---\nuuid: x\n---\n## You · 30.11.2026 09:00\n\n${you}\n\n## Claude · 30.11.2026 09:00\n\nAnswer\n`;
+		const boxed = boxPrompts(chat('When should I move\nthe seedlings?\n\nSecond paragraph'));
+		expect('prompt box: your text is a [!prompt] callout under the same heading; the answer is untouched',
+			boxed === `---\nuuid: x\n---\n## You · 30.11.2026 09:00\n\n> [!prompt]\n> When should I move\n> the seedlings?\n>\n> Second paragraph\n\n## Claude · 30.11.2026 09:00\n\nAnswer\n`, boxed);
+		expect('prompt box: "## Human" (Claude notes before 0.59) is boxed too', boxPrompts('## Human\n\nHi\n').includes('> [!prompt]\n> Hi'));
+		expect('prompt box: writing twice does not box twice', boxPrompts(boxed) === boxed);
+		expect('prompt box: unboxing gives the note back exactly', unboxPrompts(boxed) === chat('When should I move\nthe seedlings?\n\nSecond paragraph'));
+		const long = Array.from({ length: LONG_LINES + 1 }, (_, i) => `line ${i}`).join('\n');
+		expect('prompt box: a long message is folded with a "show" line', boxPrompts(chat(long)).includes(`> [!prompt]- ${FOLD_TITLE}\n> line 0`));
+		expect('prompt box: a message of many characters on few lines is folded too', boxPrompts(chat('x'.repeat(LONG_CHARS + 1))).includes('> [!prompt]- '));
+		expect('prompt box: a short message is not folded', boxPrompts(chat('short')).includes('> [!prompt]\n> short'));
+		const code = chat('Look:\n\n```md\n## You\n\nnot a heading\n```');
+		const codeBoxed = boxPrompts(code);
+		expect('prompt box: a code block inside your message stays whole, its "## " lines are no headings', codeBoxed.includes('> ```md\n> ## You\n>\n> not a heading\n> ```') && codeBoxed.split('[!prompt]').length === 2 && unboxPrompts(codeBoxed) === code, codeBoxed);
+		expect('prompt box: an empty message is left alone', boxPrompts('## You\n\n## Claude\n\nx\n') === '## You\n\n## Claude\n\nx\n');
+		expect('prompt box: other headings (assistant, Files) are never boxed', !boxPrompts('## ChatGPT\n\nHi\n\n## Files\n\n📎 [[a]]\n').includes('[!prompt]'));
+
+		const lines = boxed.split('\n');
+		const at = lines.findIndex((l) => l.startsWith('## You'));
+		expect('prompt box: the "## You" heading above a box is found from the note text (also when folded on screen)', isBoxedYouHeading((n) => lines[n], at) && !isBoxedYouHeading((n) => lines[n], lines.findIndex((l) => l.startsWith('## Claude'))));
+		const plain = chat('Hi').split('\n');
+		expect('prompt box: a "## You" heading without a box stays on the left', !isBoxedYouHeading((n) => plain[n], plain.findIndex((l) => l.startsWith('## You'))));
+
+		const { files, app } = fakeVault();
+		setPromptBox(true);
+		const w = await writeNote(app, 'P/On.md', chat('Hello'), { policy: 'copy' });
+		expect('prompt box on (default): the note is written boxed and its fingerprint is of what was written', files.get('P/On.md')!.includes('> [!prompt]\n> Hello') && w.hash === noteHash(files.get('P/On.md')!));
+		const again = await writeNote(app, 'P/On.md', chat('Hello') + '\n## You\n\nMore\n', { policy: 'copy', lastHash: w.hash });
+		expect('prompt box: the next write of a boxed note does not count it as edited', again.outcome === 'updated' && !again.copy && files.size === 1);
+		setPromptBox(false);
+		await writeNote(app, 'P/Off.md', chat('Hello'), { policy: 'copy' });
+		expect('prompt box off: your messages are written as plain text', files.get('P/Off.md') === chat('Hello'));
+		setPromptBox(true);
+		expect('prompt box: a note written before the switch changed still holds every old turn (no false "edited")', continues(chat('Hello'), boxPrompts(chat('Hello'))) && continues(boxPrompts(chat('Hello')), chat('Hello')));
+		expect('prompt box: the setting is on by default, and a saved "off" stays off', normalizeSettings({}).settings.promptBox === true && normalizeSettings({ promptBox: false, claude: [] }).settings.promptBox === false);
 	}
 
 	console.log(failures ? `\n${failures} FAILED` : '\nAll version tests passed.');

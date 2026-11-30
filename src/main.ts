@@ -29,6 +29,8 @@ import { closeLoginWindows, isLoggedIn, type LoginRef, type Provider } from './l
 import { StopError } from './api';
 import { runGptSync } from './chatgpt/sync';
 import { registerLayoutIcons } from './chatgpt/layout-view';
+import { setPromptBox } from './prompt-box';
+import { registerPromptBoxView } from './prompt-box-view';
 import { runLumoSync } from './lumo/sync';
 import { runGeminiSync } from './gemini/sync';
 import { runStudioSync } from './studio/sync';
@@ -195,6 +197,7 @@ export default class AIChatBridge extends Plugin {
 		}, () => this.browserLink.server, (login) => this.linkBrowserFor(login));
 		void this.updateBrowserLink();
 		registerLayoutIcons(this);
+		registerPromptBoxView(this);
 		this.statusEl = this.addStatusBarItem();
 		// While a sync runs, selecting the status bar text stops it (a merge only says how to stop it).
 		this.registerDomEvent(this.statusEl, 'click', () => {
@@ -1377,6 +1380,7 @@ export default class AIChatBridge extends Plugin {
 		const { raw, firstSplit, putAside } = await this.computers.load(loaded);
 		const { settings, migrated } = normalizeSettings(raw);
 		this.settings = settings;
+		setPromptBox(settings.promptBox);
 		if (migrated) await this.keepOldSettings(loaded);
 		if (firstSplit) {
 			await this.keepOldSettings(loaded, 'data.before-computers.json');

@@ -512,6 +512,8 @@
 	"settings.general.notes.edited.name": "Wenn eine bearbeitete Notiz ein Update bekommt",
 	"settings.general.notes.edited.overwrite": "Überschreiben",
 	"settings.general.notes.heading": "Notizen",
+	"settings.general.notes.promptBox.desc": "Deine Nachrichten werden in einen abgerundeten Kasten rechts geschrieben, wie im Chat, ihre Überschrift steht ebenfalls rechts; eine lange Nachricht ist eingeklappt. Gilt für Notizen, die ab jetzt geschrieben werden; eine gespeicherte Notiz ändert sich, wenn ihr Chat das nächste Mal geschrieben wird. Aus: deine Nachrichten sind normaler Text.",
+	"settings.general.notes.promptBox.name": "Deine Nachrichten in einem Kasten zeigen",
 	"settings.general.raw.folder.empty": "Leer: Rohdateien bleiben neben ihren Transkripten. Solange dies aktiv ist, sind die JSON-Ordner-Felder der Konten ausgeblendet und werden nicht verwendet.",
 	"settings.general.raw.folder.name": "Rohdateien-Ordner",
 	"settings.general.raw.folder.off": "Aus: Jedes Konto wählt in seinen Ordnereinstellungen eigene JSON-Ordner oder behält die Rohdateien neben den Transkripten.",

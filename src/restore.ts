@@ -1,6 +1,7 @@
 // A note you deleted, whose raw .json is still in the vault, is written again from that file:
 // no request to the provider, and it does not use up the "max chats per run" limit.
 
+import { asNote } from './prompt-box';
 import { TFile, type App } from 'obsidian';
 import { dirOf, rawLink } from './raw-folders';
 import type { IndexEntry } from './types';
@@ -27,7 +28,7 @@ export async function restoreNote(app: App, uuid: string, entry: IndexEntry, fro
 	const folder = dirOf(entry.md);
 	let md: string;
 	try {
-		md = withVersionInfo(fromRaw(await app.vault.read(raw), rawLink(folder, entry.json), uuid), entry.versions, folder);
+		md = asNote(withVersionInfo(fromRaw(await app.vault.read(raw), rawLink(folder, entry.json), uuid), entry.versions, folder));
 	} catch {
 		return false;
 	}

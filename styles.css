@@ -1195,3 +1195,51 @@
 .ccs-browser-login-status.mod-warning {
 	color: var(--text-warning);
 }
+
+/* Your messages in a box (prompt-box.ts): a quiet rounded box on the right, three quarters wide,
+   no icon or title (a folded long message shows its "show" line). Same background as the page. */
+.callout[data-callout="prompt"] {
+	--callout-color: 128, 128, 128;
+	--callout-icon: none;
+	width: auto !important;
+	max-width: none !important;
+	margin-left: 25% !important;
+	margin-right: 0 !important;
+	padding: 10px 14px;
+	background: transparent !important;
+	border: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
+	border-radius: 14px;
+	mix-blend-mode: normal;
+}
+
+.callout[data-callout="prompt"]:not(.is-collapsible) > .callout-title {
+	display: none;
+}
+
+.callout[data-callout="prompt"] > .callout-title {
+	padding: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.callout[data-callout="prompt"] > .callout-title .callout-icon {
+	display: none;
+}
+
+.callout[data-callout="prompt"] > .callout-content > :first-child {
+	margin-top: 0;
+}
+
+.callout[data-callout="prompt"] > .callout-content > :last-child {
+	margin-bottom: 0;
+}
+
+/* The "## You" heading above a box (prompt-box-view.ts), also while folded. */
+.ccs-you-heading h2,
+.cm-line.ccs-you-heading {
+	text-align: right;
+}
+
+.is-mobile .callout[data-callout="prompt"] {
+	margin-left: 10% !important;
+}

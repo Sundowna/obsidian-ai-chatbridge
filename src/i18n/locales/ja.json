@@ -487,6 +487,8 @@
 	"settings.general.notes.edited.name": "編集済みのノートに更新があるとき",
 	"settings.general.notes.edited.overwrite": "上書き",
 	"settings.general.notes.heading": "ノート",
+	"settings.general.notes.promptBox.desc": "あなたのメッセージはチャット画面のように右側の角丸の枠に書き込まれ、見出しも右側に表示されます。長いメッセージは折りたたまれます。これから書き込まれるノートに適用されます。保存済みのノートは、次にそのチャットが書き込まれたときに変わります。オフ: メッセージは通常のテキストです。",
+	"settings.general.notes.promptBox.name": "自分のメッセージを枠で表示",
 	"settings.general.raw.folder.empty": "空欄：生データファイルはトランスクリプトと同じ場所に置かれます。オンの間、各アカウントの JSON フォルダ欄は非表示になり、使用されません。",
 	"settings.general.raw.folder.name": "生データファイルのフォルダ",
 	"settings.general.raw.folder.off": "オフ：各アカウントがフォルダ設定で独自の JSON フォルダを選ぶか、生データファイルをトランスクリプトと同じ場所に置きます。",

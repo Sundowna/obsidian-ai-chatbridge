@@ -76,6 +76,7 @@ function settings(): Settings {
 	const note = '---\nuuid: 1\n---\n## Human · 2026-11-24 10:00\n\nFirst ask\n\n## Claude · 2026-11-24 10:01\n\nAnswer\n\n## Human · 2026-11-24 11:00\n\n![[pic.png]]\n\n📎 [[a.pdf|a]]\n\nBuild the   plugin part\nfirst, please\n\n## Claude · 2026-11-24 11:02\n\nOK\n';
 	expect('last ask: the last message from you, on one line, files left out', lastAsk(note) === 'Build the plugin part first, please', lastAsk(note));
 	expect('last ask: "## You" headings (ChatGPT, Codex, Claude Code, Gemini, Lumo, Hermes) work too', lastAsk('## You · 1\n\nHi there\n\n## ChatGPT\n\nHello') === 'Hi there');
+	expect('last ask: a message in a prompt box reads as its plain text (folded or not)', lastAsk('## You\n\n> [!prompt]\n> Line one\n>\n> Line two\n\n## Claude\n\nok') === 'Line one Line two' && lastAsk('## You\n\n> [!prompt]- Show the whole message\n> Long one\n') === 'Long one');
 	expect('last ask: Windows line endings', lastAsk('## You\r\n\r\nLine one\r\nLine two\r\n') === 'Line one Line two');
 	expect('last ask: a message with only a file falls back to the one before', lastAsk('## You\n\nReal ask\n\n## You\n\n![[x.png]]\n') === 'Real ask');
 	const long = lastAsk(`## You\n\n${'word '.repeat(80)}`);

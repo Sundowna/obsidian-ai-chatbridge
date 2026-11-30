@@ -207,6 +207,7 @@ earlier_raw:
 
 - **Properties you added stay** - tags, aliases and your own properties are carried over. Ticking `unread` is not an edit
 - **A note whose text you changed** - by default your version is saved first as `<name> (my edits <date>).md` next to it, then the note is updated, and the sync log names it. **General → When an edited note gets an update** can instead leave such a note alone (**Don't update that note**) or replace it (**Overwrite**)
+- **Your messages in a box** - your messages are shown in a rounded box on the right, like on the chat screens, with their heading on the right too; a long message is folded. **General → Show your messages in a box** turns it off (then your messages are plain text). Notes change when they are next written
 - **Desktop sessions** - a session file only grows, so the saved `.jsonl` normally just grows with it. An earlier copy is kept as a version only if the app rewrote the file. With **Keep the raw session file** off, no earlier versions are kept
 - **Hermes** - each session now also gets a raw `.json` (its rows from `state.db`), so earlier versions can be kept like everywhere else
 - **Deleted a note or its raw file?** The next sync writes it again under the same name

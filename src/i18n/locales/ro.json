@@ -537,6 +537,8 @@
 	"settings.general.notes.edited.name": "Când o notă editată primește o actualizare",
 	"settings.general.notes.edited.overwrite": "Suprascrieți",
 	"settings.general.notes.heading": "Note",
+	"settings.general.notes.promptBox.desc": "Mesajele tale sunt scrise într-o casetă rotunjită în dreapta, ca în ecranele de chat, cu titlul tot în dreapta; un mesaj lung este pliat. Se aplică notelor scrise de acum înainte; o notă salvată se schimbă data viitoare când chatul ei este scris. Oprit: mesajele tale sunt text simplu.",
+	"settings.general.notes.promptBox.name": "Afișează mesajele tale într-o casetă",
 	"settings.general.raw.folder.empty": "Gol: fișierele brute rămân lângă transcrierile lor. Cât timp această opțiune este activă, câmpurile pentru directorul JSON ale conturilor sunt ascunse și nu sunt folosite.",
 	"settings.general.raw.folder.name": "Director de fișiere brute",
 	"settings.general.raw.folder.off": "Dezactivat: fiecare cont își alege propriile directoare JSON în setările sale de directoare sau păstrează fișierele brute lângă transcrieri.",

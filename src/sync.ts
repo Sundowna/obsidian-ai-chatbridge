@@ -1,5 +1,6 @@
 // One sync run: list -> filter -> fetch new/changed -> write files -> log.
 
+import { asNote } from './prompt-box';
 import { relinkMissing, webEntries } from './reindex';
 import type AIChatBridge from './main';
 import { withAccount } from './accounts';
@@ -613,7 +614,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			let restoredHash = entry.noteHash;
 			let drawn = entry.pastes;
 			if (!exists(mdPath)) {
-				const md = withVersionInfo(transcriptFor(chat, item, jsonPath, folder, visible), entry.versions, folder);
+				const md = asNote(withVersionInfo(transcriptFor(chat, item, jsonPath, folder, visible), entry.versions, folder));
 				await createNew(app, mdPath, md);
 				restoredHash = noteHash(md);
 				drawn = 1;

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Your messages in a box** - in every provider's notes, your messages now sit in a rounded box on the right, like on the chat screens, with their `## You` heading on the right too (also when folded). The heading stays a real heading, so the outline, folding and links work as before. A long message is folded behind a "Show the whole message" line. Switch it off with **General → Show your messages in a box**. Notes written from now on; a saved note changes when its chat is next written (ChatGPT notes at the next sync).
+
 ### Changed
 - **Your messages in Claude notes are headed "You"** - claude.ai chat notes now head your messages `## You`, like the notes of every other provider, instead of `## Human`. Saved notes change when the chat is next redrawn; a link to an old `#Human · …` heading then needs its heading part updated.
 

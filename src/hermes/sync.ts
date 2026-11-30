@@ -3,6 +3,7 @@
 // Like every other provider, a session has one note: when it goes on, the note is rewritten and
 // the version before stays in the raw folder (see versions.ts). An unchanged one is never touched.
 
+import { asNote } from '../prompt-box';
 import { TFile } from 'obsidian';
 import type AIChatBridge from '../main';
 import { appendLog } from '../log';
@@ -207,7 +208,7 @@ async function syncProfile(
 		const before = isUpdate || restoreTo ? profile.index[row.id] : undefined;
 		if (restoreTo && before) {
 			const noteFolder = dirOf(restoreTo);
-			const md = withVersionInfo(renderHermesTranscript(session, dbPath, before.json && exists(before.json) ? rawLink(noteFolder, before.json) : undefined), before.versions, noteFolder);
+			const md = asNote(withVersionInfo(renderHermesTranscript(session, dbPath, before.json && exists(before.json) ? rawLink(noteFolder, before.json) : undefined), before.versions, noteFolder));
 			await ensureFolder(app, noteFolder);
 			await createNew(app, restoreTo, md);
 			before.noteHash = noteHash(md);

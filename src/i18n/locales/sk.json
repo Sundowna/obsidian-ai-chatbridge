@@ -562,6 +562,8 @@
 	"settings.general.notes.edited.name": "Keď upravená poznámka dostane aktualizáciu",
 	"settings.general.notes.edited.overwrite": "Prepísať",
 	"settings.general.notes.heading": "Poznámky",
+	"settings.general.notes.promptBox.desc": "Vaše správy sa zapisujú do zaobleného rámčeka vpravo, ako v chate, a ich nadpis je tiež vpravo; dlhá správa je zbalená. Platí pre poznámky zapísané odteraz; uložená poznámka sa zmení, keď sa jej chat znova zapíše. Vypnuté: vaše správy sú obyčajný text.",
+	"settings.general.notes.promptBox.name": "Zobraziť vaše správy v rámčeku",
 	"settings.general.raw.folder.empty": "Prázdne: surové súbory zostávajú vedľa svojich prepisov. Keď je toto nastavené, polia priečinkov JSON pri účtoch sú skryté a nepoužívajú sa.",
 	"settings.general.raw.folder.name": "Priečinok surových súborov",
 	"settings.general.raw.folder.off": "Vypnuté: každý účet si vyberá vlastné priečinky JSON vo svojich nastaveniach priečinkov, alebo nechá surové súbory vedľa prepisov.",

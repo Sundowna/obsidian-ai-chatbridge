@@ -276,6 +276,8 @@ export interface Settings {
 	rawRoot: string;
 	/** A chat continues and you edited its note: keep your version as a copy, leave the note, or overwrite. */
 	editedNotes: EditedPolicy;
+	/** Your messages in a rounded box on the right, the heading above it too (see prompt-box.ts). */
+	promptBox: boolean;
 	/** Always at least one. The first account also receives desktop sessions no account claims. */
 	claude: ClaudeAccount[];
 	chatgpt: ChatgptAccount[];
@@ -445,6 +447,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	rawRootOn: true,
 	rawRoot: '80 Archive/raw',
 	editedNotes: 'copy',
+	promptBox: true,
 	claude: [{ id: DEFAULT_ACCOUNT_ID, label: DEFAULT_ACCOUNT_LABEL, web: DEFAULT_CLAUDE_WEB, desktop: desktopApp(FIRST.claudeCodeLocal) }],
 	chatgpt: [{ id: DEFAULT_ACCOUNT_ID, label: DEFAULT_ACCOUNT_LABEL, web: DEFAULT_GPT, desktop: desktopApp(FIRST.codexLocal) }],
 	lumo: [{ id: DEFAULT_ACCOUNT_ID, label: DEFAULT_ACCOUNT_LABEL, web: DEFAULT_LUMO }],

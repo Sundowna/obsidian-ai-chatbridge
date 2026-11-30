@@ -512,6 +512,8 @@
 	"settings.general.notes.edited.name": "Når et redigert notat får en oppdatering",
 	"settings.general.notes.edited.overwrite": "Overskriv",
 	"settings.general.notes.heading": "Notater",
+	"settings.general.notes.promptBox.desc": "Meldingene dine skrives i en avrundet boks til høyre, som i chattene, med overskriften også til høyre; en lang melding er brettet sammen. Gjelder notater skrevet fra nå av; et lagret notat endres neste gang chatten skrives. Av: meldingene dine er vanlig tekst.",
+	"settings.general.notes.promptBox.name": "Vis meldingene dine i en boks",
 	"settings.general.raw.folder.empty": "Tom: råfiler blir ved siden av transkripsjonene sine. Mens dette er på, er kontoenes JSON-mappefelt skjult og brukes ikke.",
 	"settings.general.raw.folder.name": "Råfilmappe",
 	"settings.general.raw.folder.off": "Av: hver konto velger sine egne JSON-mapper i mappeinnstillingene sine, eller beholder råfilene ved siden av transkripsjonene.",

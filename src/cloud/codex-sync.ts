@@ -3,6 +3,7 @@
 // Like everywhere else, a task has one note: when it goes on, the note is rewritten and the
 // version before stays in the raw folder (see versions.ts).
 
+import { asNote } from '../prompt-box';
 import { TFile, type App } from 'obsidian';
 import { StopError } from '../api';
 import { relinkMissing, webEntries } from '../reindex';
@@ -230,7 +231,7 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 		if (!jsonOk) await createNew(app, jsonPath, codexRaw(kept.task, kept.details));
 		let hash = entry.noteHash;
 		if (!mdOk) {
-			const md = withVersionInfo(transcript(account, kept.task, parsed, dirOf(entry.md), jsonPath), entry.versions, dirOf(entry.md));
+			const md = asNote(withVersionInfo(transcript(account, kept.task, parsed, dirOf(entry.md), jsonPath), entry.versions, dirOf(entry.md)));
 			await createNew(app, entry.md, md);
 			hash = noteHash(md);
 		}

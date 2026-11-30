@@ -512,6 +512,8 @@
 	"settings.general.notes.edited.name": "Når en redigeret note får en opdatering",
 	"settings.general.notes.edited.overwrite": "Overskriv",
 	"settings.general.notes.heading": "Noter",
+	"settings.general.notes.promptBox.desc": "Dine beskeder skrives i en afrundet boks til højre, som i chattene, med overskriften også til højre; en lang besked er foldet sammen. Gælder noter skrevet fra nu af; en gemt note ændres, næste gang dens chat skrives. Fra: dine beskeder er almindelig tekst.",
+	"settings.general.notes.promptBox.name": "Vis dine beskeder i en boks",
 	"settings.general.raw.folder.empty": "Tom: rå filer bliver ved siden af deres transskriptioner. Mens dette er slået til, er kontienes JSON-mappefelter skjult og bruges ikke.",
 	"settings.general.raw.folder.name": "Mappe til rå filer",
 	"settings.general.raw.folder.off": "Fra: hver konto vælger sine egne JSON-mapper i sine mappeindstillinger eller beholder de rå filer ved siden af transskriptionerne.",

@@ -512,6 +512,8 @@
 	"settings.general.notes.edited.name": "When an edited note gets an update",
 	"settings.general.notes.edited.overwrite": "Overwrite",
 	"settings.general.notes.heading": "Notes",
+	"settings.general.notes.promptBox.desc": "Your messages are written in a rounded box on the right, like the chat screens, with their heading on the right too; a long message is folded. Notes written from now on; a saved note changes when its chat is next written. Off: your messages are plain text.",
+	"settings.general.notes.promptBox.name": "Show your messages in a box",
 	"settings.general.raw.folder.empty": "Empty: raw files stay next to their transcripts. While this is on, the accounts' JSON folder fields are hidden and not used.",
 	"settings.general.raw.folder.name": "Raw files folder",
 	"settings.general.raw.folder.off": "Off: each account chooses its own JSON folders in its folder settings, or keeps the raw files next to the transcripts.",
