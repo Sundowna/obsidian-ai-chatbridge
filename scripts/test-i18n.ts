@@ -82,8 +82,33 @@ for (const code of files) {
 	const flat = Object.values(parsed).every((v) => typeof v === 'string');
 	expect(`locales: ${code}.json is flat key -> text`, flat);
 	if (code === 'en') continue;
-	const extra = Object.keys(parsed).filter((k) => !(k in english) && !/_(zero|one|two|few|many|other)$/.test(k));
+	const pluralBase = (k: string) => /_(zero|one|two|few|many|other)$/.test(k) ? k.replace(/_(zero|one|two|few|many|other)$/, '') : null;
+	const extra = Object.keys(parsed).filter((k) => !(k in english) && !(pluralBase(k) !== null && `${pluralBase(k)}_other` in english));
 	expect(`locales: ${code}.json has no keys English lacks`, extra.length === 0, extra.slice(0, 5).join(', '));
+	// Every plural form the language needs (Polish: one, few, many, other), so counts read right.
+	// Only the forms whole numbers up to 1000 use: French "many" (millions) can fall back to "other".
+	const rulesOf = new Intl.PluralRules(code);
+	const categories = [...new Set(Array.from({ length: 1001 }, (_, n) => rulesOf.select(n)))];
+	const bases = Object.keys(english).filter((k) => k.endsWith('_other')).map((k) => k.slice(0, -6));
+	const gaps = bases.flatMap((b) => (`${b}_other` in parsed || Object.keys(parsed).some((k) => k.startsWith(`${b}_`))) ? categories.filter((c) => !(`${b}_${c}` in parsed)).map((c) => `${b}_${c}`) : []);
+	expect(`locales: ${code}.json has every plural form of its language (${categories.join('/')})`, gaps.length === 0, gaps.slice(0, 4).join(', '));
+	// A text joined onto another keeps its join: ", …" or a leading/trailing space.
+	const joins = Object.entries(parsed).filter(([k, v]) => {
+		const base = english[k] ?? english[`${pluralBase(k)}_other`];
+		if (base === undefined || v === '') return false;
+		return /^\s/.test(base) !== /^\s/.test(String(v)) || /\s$/.test(base) !== /\s$/.test(String(v)) || base.startsWith(', ') !== String(v).startsWith(', ');
+	});
+	expect(`locales: ${code}.json keeps leading ", " and spaces of joined texts`, joins.length === 0, joins.slice(0, 4).map(([k]) => k).join(', '));
+	// No placeholder English does not have (it would show as "{{x}}").
+	const invented = Object.entries(parsed).filter(([k, v]) => {
+		const base = english[k] ?? english[`${pluralBase(k)}_other`];
+		if (base === undefined) return false;
+		const have = placeholders(base).split(',').concat('count');
+		return placeholders(String(v)).split(',').filter(Boolean).some((p) => !have.includes(p));
+	});
+	expect(`locales: ${code}.json adds no {{placeholder}} English lacks`, invented.length === 0, invented.slice(0, 4).map(([k]) => k).join(', '));
+	const translated = Object.keys(english).filter((k) => (parsed[k] ?? parsed[`${pluralBase(k)}_other`] ?? '') !== '').length;
+	console.log(`      ${code}: ${translated} of ${Object.keys(english).length} texts translated`);
 	const wrong = Object.entries(parsed).filter(([k, v]) => {
 		const base = english[k] ?? english[k.replace(/_(zero|one|two|few|many)$/, '_other')];
 		if (base === undefined || v === '') return false;
@@ -93,6 +118,17 @@ for (const code of files) {
 	});
 	expect(`locales: ${code}.json keeps every {{placeholder}}`, wrong.length === 0, wrong.slice(0, 3).map(([k]) => k).join(', '));
 }
+
+// Each shipped language is reachable through Obsidian's language code.
+const shipped = Object.keys(LOCALES).filter((c) => c !== 'en');
+const unreachable = shipped.filter((code) => {
+	testLanguage.code = code;
+	setLocale(null);
+	return currentLocale() !== code || t('common.cancel') === 'Cancel';
+});
+testLanguage.code = 'en';
+setLocale(null);
+expect(`languages: every shipped language shows its own text (${shipped.length})`, unreachable.length === 0, unreachable.join(', '));
 
 // Every English key is used somewhere, and every key used exists.
 const allSource = sources.map((s) => s.text).join('\n');

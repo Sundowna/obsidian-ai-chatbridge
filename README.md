@@ -559,6 +559,8 @@ The plugin's own files are named so you can leave them out of the graph and sear
 
 [![Translation status](https://hosted.weblate.org/widget/ai-chatbridge/plugin/svg-badge.svg)](https://hosted.weblate.org/engage/ai-chatbridge/)
 
+Included: Chinese (Simplified and Traditional), Czech, Danish, Finnish, French, German, Hungarian, Japanese, Norwegian, Polish, Portuguese (Brazil and Portugal), Romanian, Russian, Slovak, Spanish, Swedish and Ukrainian. These were **machine-translated** and not yet checked by native speakers - if a word reads oddly in your language, please fix it on Weblate.
+
 AI ChatBridge is translated on [Hosted Weblate](https://hosted.weblate.org/engage/ai-chatbridge/), which gives free hosting to open-source projects. Pick your language there and translate in the browser - no Git or coding needed. Finished translations come back to this repository as a pull request and ship with the next release.
 
 The plugin follows Obsidian's own language (**Settings → General → Language**). A text that isn't translated yet shows in English. The texts live in [`src/i18n/locales`](src/i18n/locales); `en.json` is the source.
