@@ -16,6 +16,7 @@ import { netRetry } from '../src/net-retry';
 import { artifactFileName, artifactKey, assetKey, collectFiles, decryptAsset, extraKey, type CollectedFiles } from '../src/lumo/assets';
 import { unpack } from '../src/lumo/msgpack';
 import { StopError } from '../src/api';
+import { loginStopText } from '../src/login-error';
 import { ShapeError } from '../src/schema';
 import { followRename } from '../src/follow';
 import type { LumoChat, LumoWireAsset } from '../src/lumo/types';
@@ -525,15 +526,34 @@ async function loginRowParity(): Promise<void> {
 	try {
 		// Lumo: no page, or a page without an account = refused; an account in the page = accepted.
 		const lm = { provider: 'lumo' as const, id: 'p-lumo' };
-		use('AUTH-uid-1', { ready: false });
+		use('AUTH-uid-1', { ready: false, api: 401 });
 		const l1 = await rejection(LumoApi.connect(lm));
-		expect('parity Lumo: the page does not open: refused', l1 instanceof StopError && loginRefused(lm), l1?.message);
+		expect('parity Lumo: the page opens, its API answers 401: refused', l1 instanceof StopError && loginRefused(lm), l1?.message);
+		const ls = { provider: 'lumo' as const, id: 'p-lumo-sign-in' };
+		use('AUTH-uid-1', { ready: false, landed: { origin: 'https://account.proton.me', status: 200 } });
+		await rejection(LumoApi.connect(ls));
+		expect('parity Lumo: the page ends on the Proton sign-in: refused', loginRefused(ls));
+		// Offline, slow or Lumo down is not Proton refusing the login: nothing noted, as for ChatGPT and Claude.
+		const lo = { provider: 'lumo' as const, id: 'p-lumo-offline' };
+		use('AUTH-uid-1', { ready: false });
+		const loe = await rejection(LumoApi.connect(lo));
+		expect('parity Lumo: offline (the page never loads): nothing noted, the sync still stops', loe instanceof StopError && !loginChecked(lo), loe?.message);
+		use('AUTH-uid-1', { ready: false, landed: { origin: 'https://lumo.proton.me', status: 200 }, api: 503 });
+		await rejection(LumoApi.connect(lo));
+		expect('parity Lumo: the page loads but its API answers 503: nothing noted', !loginChecked(lo));
 		use('AUTH-uid-1', { ready: true, sessions: '[]' });
 		const l2 = await rejection(LumoApi.connect(lm));
 		expect('parity Lumo: opened without an account: refused', l2 instanceof StopError && /without an account/.test(l2.message) && loginRefused(lm), l2?.message);
 		use('AUTH-uid-1', { ready: true, sessions: JSON.stringify([JSON.stringify({ UID: 'uid-1', blob: 'x' })]) });
 		await rejection(LumoApi.connect(lm)); // the keys do not open in this stand-in; the login was taken before that
 		expect('parity Lumo: an account in the page: accepted', loginChecked(lm) && !loginRefused(lm));
+		// Audit 2026-11-30: a 401 or 403 from Lumo's API during the sync = refused (removing that note passed every suite).
+		for (const status of [401, 403]) {
+			const la = { provider: 'lumo' as const, id: `p-lumo-${status}` };
+			use('AUTH-uid-1', { ready: true, sessions: JSON.stringify([JSON.stringify({ UID: 'uid-1', blob: 'x' })]), call: { status, text: '' } });
+			const l3 = await rejection(LumoApi.connect(la));
+			expect(`parity Lumo: the API answers ${status}: refused`, l3 instanceof StopError && l3.message === loginStopText('Lumo', status) && loginRefused(la), l3?.message);
+		}
 	} finally {
 		if (keepElectron === undefined) delete g.electron;
 		else g.electron = keepElectron;

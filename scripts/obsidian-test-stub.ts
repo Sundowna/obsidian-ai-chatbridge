@@ -15,7 +15,59 @@ export class Notice {
 	hide() {}
 }
 export class SecretComponent {}
-export class Setting {}
+/** A stand-in element with the few Obsidian helpers the settings rows use. */
+export function fakeEl(): Record<string, unknown> {
+	const classes = new Set<string>();
+	let text = '';
+	const el: Record<string, unknown> = {
+		isConnected: true,
+		dataset: {},
+		disabled: false,
+		children: [] as unknown[],
+		addClass: (c: string) => void classes.add(c),
+		removeClass: (c: string) => void classes.delete(c),
+		hasClass: (c: string) => classes.has(c),
+		toggleClass: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)),
+		setText: (t: string) => void (text = t),
+		getText: () => text,
+		setAttr: () => undefined,
+		removeAttribute: () => undefined,
+		addEventListener: () => undefined,
+		createDiv: () => fakeEl(),
+		createSpan: () => fakeEl(),
+		createEl: () => fakeEl(),
+	};
+	return el;
+}
+
+/** A stand-in settings row: keeps its name, description and buttons so a test can read them. */
+export class Setting {
+	name = '';
+	desc = '';
+	buttons: { text: string; cta: boolean; click?: () => unknown }[] = [];
+	settingEl = fakeEl();
+	infoEl = fakeEl();
+	/** Every row made so far, newest last, so a test can read the one a panel just drew. */
+	static made: Setting[] = [];
+	constructor(_el?: unknown) { Setting.made.push(this); }
+	setName(n: string) { this.name = n; return this; }
+	setDesc(d: string) { this.desc = d; return this; }
+	setHeading() { return this; }
+	addButton(cb: (b: unknown) => void) {
+		const entry: { text: string; cta: boolean; click?: () => unknown } = { text: '', cta: false };
+		const buttonEl = fakeEl();
+		const b = {
+			buttonEl,
+			setButtonText(t: string) { entry.text = t; (buttonEl as { getText: () => string }).getText = () => t; return b; },
+			setCta() { entry.cta = true; (buttonEl.addClass as (c: string) => void)('mod-cta'); return b; },
+			setTooltip() { return b; },
+			onClick(f: () => unknown) { entry.click = f; return b; },
+		};
+		cb(b);
+		this.buttons.push(entry);
+		return this;
+	}
+}
 export class Modal {}
 export class SuggestModal {}
 export class TextComponent {}

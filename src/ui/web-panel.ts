@@ -36,7 +36,7 @@ function accountRow(ctx: PanelContext, el: HTMLElement, provider: Provider, acco
 const savedCount = (key: 'settings.web.chatsSaved' | 'settings.web.promptsSaved', n: number): string => t(key, { count: n, number: n.toLocaleString() });
 
 /** Login state with only the buttons that make sense for it. */
-function loginRow(ctx: PanelContext, el: HTMLElement, provider: Provider, account: AnyAccount, note: () => string, surface: 'web' | 'studio' = 'web'): void {
+export function loginRow(ctx: PanelContext, el: HTMLElement, provider: Provider, account: AnyAccount, note: () => string, surface: 'web' | 'studio' = 'web'): void {
 	const { plugin } = ctx;
 	const list = accountsOf(plugin.settings, provider);
 	const label = withAccount(SITE_LABEL[provider], list, account);

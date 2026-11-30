@@ -15,6 +15,7 @@ import { recordAnswer, recordError, type ErrorSource } from './error-log';
 import { loginWindowRequest } from './transport/login-window';
 import type { Transport } from './transport/types';
 import { loginChecked, loginRefused, noteLoginAccepted, type LoginRef } from './login';
+import { loginStopText } from './login-error';
 
 /** What to say when a request got no answer, with how often it was tried. */
 function networkWhy(e: unknown, key: string): string {
@@ -278,14 +279,14 @@ export class ClaudeApi {
 		if (this.chatViewUnavailable) return null;
 		const r = await this.rpc('ReadConversation', JSON.stringify({ conversationId: uuid, displayLanguage: 'en' }));
 		this.heard(r.status);
-		if (r.status === 401) throw new StopError('claude.ai answered 401 (not logged in). The login has probably expired – log in again in the plugin settings.');
+		if (r.status === 401) throw new StopError(loginStopText('claude.ai', 401));
 		if (r.status === 403 && chatViewNotOffered(r.text)) {
 			// Some account plans (e.g. "blocked_by_org_tier") do not get this call at all (issue #46).
 			// The chat itself still comes from the normal API, so skip the chat-view files and go on.
 			this.chatViewUnavailable = true;
 			return null;
 		}
-		if (r.status === 403) throw new StopError('claude.ai answered 403 (forbidden) to ReadConversation.');
+		if (r.status === 403) throw new StopError(loginStopText('claude.ai', 403));
 		if (r.status === 429) throw new RateLimitError('claude.ai', retryDeadline(''));
 		if (r.status !== 200 || !r.contentType.includes('application/json')) return null;
 		try {
@@ -334,8 +335,8 @@ export class ClaudeApi {
 		const s = res.status;
 		if (s !== 200) recordAnswer(this.source, 'claude.ai', 'POST', `${ORIGIN}/api/organizations/${this.orgId}/melange/${method}`, res, `reading memory answered ${s}`, [key]);
 		this.heard(s);
-		if (s === 401) throw new StopError('claude.ai answered 401 (not logged in). The login has probably expired – log in again in the plugin settings.');
-		if (s === 403) throw new StopError('claude.ai answered 403 (forbidden) to reading memory.');
+		if (s === 401) throw new StopError(loginStopText('claude.ai', 401));
+		if (s === 403) throw new StopError(loginStopText('claude.ai', 403));
 		if (s === 429) throw new RateLimitError('claude.ai', retryDeadline(header(res.headers, 'retry-after')));
 		if (s !== 200) throw new StopError(`claude.ai answered ${s} to reading memory – unexpected, so the sync stopped.`);
 		try {
@@ -399,8 +400,8 @@ export class ClaudeApi {
 		const accepted = s === 200 || (s === 404 && (notFoundOk === true || notFoundOk === 'soft')) || (notFoundOk === 'any' && s !== 401 && s !== 403 && s !== 429);
 		if (!accepted) recordAnswer(this.source, 'claude.ai', 'GET', url.toString(), res, `claude.ai answered ${s}`, [key]);
 		this.heard(s);
-		if (s === 401) throw new StopError('claude.ai answered 401 (not logged in). The login has probably expired – log in again in the plugin settings.');
-		if (s === 403 && notFoundOk !== 'soft') throw new StopError('claude.ai answered 403 (forbidden). Session key expired, or claude.ai/Cloudflare blocked the request.');
+		if (s === 401) throw new StopError(loginStopText('claude.ai', 401));
+		if (s === 403 && notFoundOk !== 'soft') throw new StopError(loginStopText('claude.ai', 403));
 		if (s === 429) throw new RateLimitError('claude.ai', retryDeadline(header(res.headers, 'retry-after')));
 		if (notFoundOk === 'any' || notFoundOk === 'soft') return res; // caller looks at the status
 		if (s === 404 && notFoundOk) return null;

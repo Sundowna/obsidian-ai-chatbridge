@@ -5,6 +5,7 @@
 import { TFile, TFolder, testHooks } from 'obsidian';
 import { isOutputPath, outputFiles, outputKey, OUTPUTS_DIR } from '../src/files';
 import { ClaudeApi, chatViewNotOffered, RateLimitError, StopError } from '../src/api';
+import { loginStopText } from '../src/login-error';
 import { clearCooldown, coolingUntil, countdown, retryDeadline, startCooldown, stillCooling, type Cooling } from '../src/rate-limit';
 import { endCooldown, heldByCooldown, pausedBy } from '../src/cooldown-run';
 import { addAccount } from '../src/accounts';
@@ -458,7 +459,7 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('#46: not offered: no chat view, asked only once', v1 === null && v2 === null && direct.chatViewUnavailable && rpcCalls === 1, String(rpcCalls));
 	rpcAnswer = { ...rpcAnswer, text: '{"code":"permission_denied","message":"Forbidden"}' };
 	const plain = await new ClaudeApi(ORG, () => 'k').readConversation(CHAT).then(() => 'no stop', (e: unknown) => (e instanceof Error ? e.message : String(e)));
-	expect('#46: any other 403 still stops the sync', plain.includes('403 (forbidden) to ReadConversation'), plain);
+	expect('#46: any other 403 still stops the sync, with the shared login message', plain.includes(loginStopText('claude.ai', 403)), plain);
 	rpcAnswer = { ...rpcAnswer, text: NOT_OFFERED };
 
 	// Issue #46, part 2: on such an account the Claude-made files are found by their paths in the

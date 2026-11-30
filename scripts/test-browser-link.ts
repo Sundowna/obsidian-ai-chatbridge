@@ -24,6 +24,7 @@ import { runSync } from '../src/sync';
 import { runGptSync } from '../src/chatgpt/sync';
 import { asFirefoxHeaders, isGoogleSignIn, loginChecked, loginRefused, logout, noteLoginAccepted, onLoginNoted, openLogin } from '../src/login';
 import { checkStoredLogin } from '../src/stored-login';
+import { loginStopText } from '../src/login-error';
 import { fakeElectron } from './fake-electron';
 import { loginStatusText } from '../src/ui/login-status';
 import { isLinkOpenPage, LINK_OPEN_PATH } from '../src/link/sites';
@@ -36,6 +37,7 @@ import { StudioApi } from '../src/studio/api';
 import { runGeminiSync } from '../src/gemini/sync';
 import { runStudioSync } from '../src/studio/sync';
 import { addAccount } from '../src/accounts';
+import { fetchProjectCatalog } from '../src/project-list';
 import { netRetry } from '../src/net-retry';
 import { normalizeSettings } from '../src/migrate';
 import type { GeminiAccount } from '../src/settings';
@@ -379,6 +381,8 @@ async function testClaudeAndGpt() {
 
 		// ChatGPT: login key from the page fetched in the browser, device and workspace from the browser.
 		const gpt = await GptApi.connect({ provider: 'chatgpt', id: 'x1' });
+		// Audit 2026-11-30: a Browser link account notes nothing about the login window's login (the 0.58.2 rule, for ChatGPT too).
+		expect('ChatGPT via Browser link: the login window row is not told (its login was not used)', !loginChecked({ provider: 'chatgpt', id: 'x1' }));
 		const page = b.seen.find((m) => m.op === 'fetch' && m.url === 'https://chatgpt.com/')!;
 		const ph = page.headers as Record<string, string>;
 		expect('ChatGPT: the start page is fetched in the browser, without cookie or browser name', !Object.keys(ph).some((k) => /^(cookie|user-agent)$/i.test(k)) && page.redirect === 'manual', JSON.stringify(Object.keys(ph)));
@@ -589,6 +593,9 @@ async function testLoginRowParity() {
 		const api = new ClaudeApi(ORG, () => 'session-key', { provider: 'claude', accountId: cl.id }, { request: async () => answer(status, '[]') }, cl);
 		const e = await rejection(api.get(api.listPath(0)));
 		expect('parity Claude: a 401 stops the sync and the row learns claude.ai refused the login', e instanceof StopError && loginRefused(cl), e?.message);
+		expect('one login message: claude.ai 401 says it like every site', e?.message === loginStopText('claude.ai', 401), e?.message);
+		const text = loginStopText('claude.ai', 403);
+		expect('one login message: names the site and the error code, says Log out then Log in, points to the Error logs tab', /^claude\.ai refused the request \(error 403\)\./.test(text) && /"Log out", then "Log in"/.test(text) && /Error logs tab/.test(text), text);
 		status = 200;
 		await api.get(api.listPath(0));
 		expect('parity Claude: a 200 afterwards counts as accepted again', loginChecked(cl) && !loginRefused(cl));
@@ -612,16 +619,29 @@ async function testLoginRowParity() {
 		use('__Secure-1PSID', { ready: true });
 		expect('parity: no light check for Gemini (only ChatGPT and Claude)', (await checkStoredLogin({ provider: 'gemini', id: 'p-none' })) === null);
 
-		// Gemini: the page opening signed in = accepted; not signed in = refused; 401/403 to a call = refused.
+		// Gemini: the page opening signed in = accepted; Google answering without the login = refused; 401/403 to a call = refused.
 		const gm = { provider: 'gemini' as const, id: 'p-gemini' };
-		use('__Secure-1PSID', { ready: false });
+		use('__Secure-1PSID', { ready: false, landed: { origin: 'https://accounts.google.com', status: 200 } });
 		const ge = await rejection(GeminiApi.connect(gm));
-		expect('parity Gemini: the page does not open signed in: refused', ge instanceof StopError && loginRefused(gm), ge?.message);
+		expect('parity Gemini: the page ends on the Google sign-in: refused', ge instanceof StopError && loginRefused(gm), ge?.message);
+		const gs = { provider: 'gemini' as const, id: 'p-gemini-signed-out' };
+		use('__Secure-1PSID', { ready: false, landed: { origin: 'https://gemini.google.com', status: 200 } });
+		await rejection(GeminiApi.connect(gs));
+		expect('parity Gemini: the Gemini page itself loads, but not signed in: refused', loginRefused(gs));
+		// Offline, slow or a server error is not Google refusing the login: nothing noted, as for ChatGPT and Claude.
+		const go = { provider: 'gemini' as const, id: 'p-gemini-offline' };
+		use('__Secure-1PSID', { ready: false });
+		const goe = await rejection(GeminiApi.connect(go));
+		expect('parity Gemini: offline (the page never loads): nothing noted, the sync still stops', goe instanceof StopError && !loginChecked(go), goe?.message);
+		use('__Secure-1PSID', { ready: false, landed: { origin: 'https://gemini.google.com', status: 503 } });
+		await rejection(GeminiApi.connect(go));
+		expect('parity Gemini: Google answers 503: nothing noted', !loginChecked(go));
 		use('__Secure-1PSID', { ready: true, call: { status: 401, text: '' } });
 		const gapi = await GeminiApi.connect(gm);
 		expect('parity Gemini: the page opens signed in: accepted', loginChecked(gm) && !loginRefused(gm));
 		const g401 = await rejection(gapi.myGems());
 		expect('parity Gemini: a 401 to a call: refused', g401 instanceof StopError && loginRefused(gm), g401?.message);
+		expect('one login message: Gemini 401 says it like every site', g401?.message === loginStopText('Gemini', 401), g401?.message);
 		gapi.close();
 		const gp = { provider: 'gemini' as const, id: 'p-gemini-pasted' };
 		use('', { ready: false });
@@ -639,11 +659,68 @@ async function testLoginRowParity() {
 		expect('parity AI Studio: the page opens: accepted', loginChecked(st) && !loginRefused(st));
 		const s403 = await rejection(sapi.listPrompts(async () => undefined, () => undefined));
 		expect('parity AI Studio: a 403 to a call: refused', s403 instanceof StopError && loginRefused(st), s403?.message);
+		expect('one login message: AI Studio 403 says it like every site', s403?.message === loginStopText('AI Studio', 403), s403?.message);
 		sapi.close();
 
 	} finally {
 		if (keepElectron === undefined) delete g.electron;
 		else g.electron = keepElectron;
+	}
+}
+
+// ---- 6e. Audit 2026-11-30: who tells the login row, and who does not ------------------------------
+
+async function testLoginWiringAudit() {
+	const g = globalThis as unknown as Record<string, unknown>;
+	const keepElectron = g.electron;
+	const ORG_ID = '11111111-2222-4333-8444-555555555555';
+	const fake = (provider: 'claude' | 'chatgpt', id: string, web: Record<string, unknown>, secret: string | null = null) => {
+		const settings = normalizeSettings({ [provider]: [{ id, label: 'Home', web }] }).settings;
+		settings.delaySeconds = 0;
+		const plugin = { app: { secretStorage: { getSecret: () => secret }, vault: { adapter: {} } }, settings, saveSettings: async () => undefined, exclusive: <T>(f: () => Promise<T>) => f() } as unknown as AIChatBridge;
+		return { plugin, account: (provider === 'claude' ? settings.claude[0] : settings.chatgpt[0])! };
+	};
+	const answer = (status: number, type = 'application/json', text = '') => ({ status, headers: { 'content-type': type }, text, json: null, arrayBuffer: new ArrayBuffer(0) });
+	const realError = console.error;
+	console.error = () => undefined;
+	try {
+		// Claude: the login window's login reaches ClaudeApi; a pasted key does not.
+		g.electron = fakeElectron('sessionKey', { ready: true }).electron;
+		const c = fake('claude', 'w-claude', { orgId: ORG_ID });
+		const auth = await claudeAuth(c.plugin, c.account as never);
+		expect('audit #43: Claude on the login window: its requests tell that login row', auth.source === 'login window' && auth.login?.provider === 'claude' && auth.login.id === 'w-claude');
+		g.electron = fakeElectron('', { ready: true }).electron;
+		const cp = fake('claude', 'w-claude-pasted', { orgId: ORG_ID, secretId: 'claude-key' }, 'pasted-key');
+		const authP = await claudeAuth(cp.plugin, cp.account as never);
+		expect('audit #43: Claude with a pasted session key: no login row is told', authP.source === 'secret storage' && authP.login === undefined);
+
+		// A real Claude sync and Fetch projects that claude.ai refuses: the row learns it.
+		g.electron = fakeElectron('sessionKey', { ready: true }).electron;
+		testHooks.requestUrl = async () => answer(401);
+		const s = fake('claude', 'w-sync', { orgId: ORG_ID });
+		const r = await runSync(s.plugin, s.account as never);
+		expect('audit #43: a Claude sync claude.ai refuses marks its login row refused', !!r.stopped && loginRefused({ provider: 'claude', id: 'w-sync' }), r.stopped);
+		const pj = fake('claude', 'w-projects', { orgId: ORG_ID });
+		const pe = await rejection(fetchProjectCatalog(pj.plugin, 'claude', pj.account as never, () => undefined));
+		expect('audit #43: Claude Fetch projects claude.ai refuses marks its login row refused', !!pe && loginRefused({ provider: 'claude', id: 'w-projects' }), pe?.message);
+
+		// ChatGPT with a pasted session cookie: nothing noted about the (empty) login window.
+		g.electron = fakeElectron('', { ready: true }).electron;
+		testHooks.requestUrl = async () => answer(200, 'text/html', '<html>logged out</html>');
+		const gp = { provider: 'chatgpt' as const, id: 'w-gpt-pasted' };
+		const ge = await rejection(GptApi.connect(gp, '__Secure-next-auth.session-token=pasted-value'));
+		expect('audit #43: ChatGPT with a pasted session cookie: no login row is told', ge instanceof StopError && /pasted session cookie/.test(ge.message) && !loginChecked(gp), ge?.message);
+
+		// A new "Log in" forgets what the site said before.
+		g.electron = fakeElectron('sessionKey', { ready: true }).electron;
+		const ol = { provider: 'claude' as const, id: 'w-open' };
+		noteLoginAccepted(ol, false);
+		const res = await openLogin(ol);
+		expect('audit #43: a new "Log in" forgets the refusal', res === 'logged-in' && !loginChecked(ol), String(res));
+	} finally {
+		console.error = realError;
+		testHooks.requestUrl = null;
+		if (keepElectron === undefined) delete g.electron; else g.electron = keepElectron;
 	}
 }
 
@@ -936,6 +1013,7 @@ async function main() {
 	await testLoginRefused();
 	await testLoginCheck43();
 	await testLoginRowParity();
+	await testLoginWiringAudit();
 	await testOpenPage();
 	await testSeveralBrowsers();
 	testLoginCheck();
