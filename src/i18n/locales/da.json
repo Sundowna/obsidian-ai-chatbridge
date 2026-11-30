@@ -164,6 +164,7 @@
 	"main.reindex.result_one": "Indeks opdateret: {{n}} chat tjekket, {{found}}.",
 	"main.reindex.result_other": "Indeks opdateret: {{n}} chats tjekket, {{found}}.",
 	"main.reindex.syncRunning": "En synkronisering kører. Opdater indekset, når den er færdig.",
+	"main.relink.found": "AI ChatBridge: {{found}} gemte ({{label}}) fundet et nyt sted (omdøbt eller flyttet på en anden enhed eller uden for Obsidian). Synkroniseringshistorikken peger nu derhen.",
 	"main.result.archived": "Arkiverede chats: {{moved}} flyttet, {{skipped}} sprunget over, {{failed}} mislykkedes.",
 	"main.result.counts": "{{label}}: {{newCount}} nye, {{changed}} ændret, {{unchanged}} uændret{{extra}}.",
 	"main.result.leftForLater": ", {{count}} venter til næste kørsel",
@@ -762,5 +763,6 @@
 	"settings.web.studio.raw.what": ".json for hver prompt",
 	"settings.web.studio.sync.desc": "AI Studio gemmer dine chats og prompts som filer i dit Google Drev. Når det er slået til, gemmer \"Synkroniser\" på denne konto og \"Synkroniser alle\" også dem.",
 	"settings.web.studio.sync.name": "Synkroniser AI Studio",
-	"settings.web.syncNow": "Synkroniser nu"
+	"settings.web.syncNow": "Synkroniser nu",
+	"sync.missing.stopped": "{{missing}} af {{saved}} gemte ({{label}}) findes ikke i denne boks, så intet blev gendannet eller hentet igen. De blev søgt efter chat-ID, ligesom \"Opdater indeks\" gør, og ikke fundet. Hvis boksen stadig synkroniseres fra en anden enhed, så vent til den er færdig; ellers tjek mappen og synkroniser igen."
 }

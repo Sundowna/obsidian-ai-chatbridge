@@ -164,6 +164,7 @@
 	"main.reindex.result_one": "Hakemisto päivitetty: {{n}} keskustelu tarkistettu, {{found}}.",
 	"main.reindex.result_other": "Hakemisto päivitetty: {{n}} keskustelua tarkistettu, {{found}}.",
 	"main.reindex.syncRunning": "Synkronointi on käynnissä. Päivitä hakemisto, kun se on valmis.",
+	"main.relink.found": "AI ChatBridge: {{found}} tallennettua kohdetta ({{label}}) löytyi uudesta paikasta (nimetty uudelleen tai siirretty toisella laitteella tai Obsidianin ulkopuolella). Synkronointihistoria osoittaa nyt sinne.",
 	"main.result.archived": "Arkistoidut keskustelut: siirretty {{moved}}, ohitettu {{skipped}}, epäonnistui {{failed}}.",
 	"main.result.counts": "{{label}}: uusia {{newCount}}, muuttuneita {{changed}}, ennallaan {{unchanged}}{{extra}}.",
 	"main.result.leftForLater": ", seuraavaan ajoon jää {{count}}",
@@ -762,5 +763,6 @@
 	"settings.web.studio.raw.what": "kunkin kehotteen .json",
 	"settings.web.studio.sync.desc": "AI Studio säilyttää keskustelusi ja kehotteesi tiedostoina Google Drivessasi. Kun tämä on päällä, tämän tilin \"Synkronoi\" ja \"Synkronoi kaikki\" tallentavat myös ne.",
 	"settings.web.studio.sync.name": "Synkronoi AI Studio",
-	"settings.web.syncNow": "Synkronoi nyt"
+	"settings.web.syncNow": "Synkronoi nyt",
+	"sync.missing.stopped": "Tallennetuista kohteista ({{label}}) {{missing}}/{{saved}} puuttuu tästä holvista, joten mitään ei palautettu eikä ladattu uudelleen. Niitä etsittiin chat-ID:n perusteella, kuten ”Päivitä hakemisto” tekee, eikä niitä löytynyt. Jos holvi synkronoituu vielä toiselta laitteelta, odota että se on valmis; muuten tarkista kansio ja synkronoi sitten uudelleen."
 }

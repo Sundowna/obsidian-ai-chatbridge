@@ -1,17 +1,18 @@
 # Changelog
 
-## 0.57.5 - 2026-11-30
+## 0.58.1 - 2026-11-30
 
 ### Fixed
 - **ChatGPT login row: checked when you look, updated at once** - the first time you open a ChatGPT account's settings after starting Obsidian, the login row asks ChatGPT once whether it still takes the stored login (one small request) and shows "Logged in." or that ChatGPT did not accept it. After that it follows every answer right away: when "Fetch projects" or a sync fails because ChatGPT refuses the login, the row above says so at once, not only after reopening the settings. No check at Obsidian start, during a sync or a pause after too many requests, and none for Browser link accounts ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
 
-## Unreleased
+## 0.58.0 - 2026-11-30
 
 ### Added
 - **19 languages** - the interface now follows Obsidian's language in Chinese (Simplified and Traditional), Czech, Danish, Finnish, French, German, Hungarian, Japanese, Norwegian, Polish, Portuguese (Brazil and Portugal), Romanian, Russian, Slovak, Spanish, Swedish and Ukrainian. These are machine translations, not yet checked by native speakers: corrections are welcome on [Weblate](https://hosted.weblate.org/engage/ai-chatbridge/). Anything not translated yet shows in English.
 
 ### Fixed
 - **Typo** - "the the" in the Active Context folder description.
+- **Two texts still in English** - the "found in a new place" notice and the stop when many saved chats are missing now show in your language too.
 
 ## 0.57.4 - 2026-11-30
 

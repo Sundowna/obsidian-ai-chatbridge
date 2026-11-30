@@ -164,6 +164,7 @@
 	"main.reindex.result_one": "Index frissítve: {{n}} csevegés ellenőrizve, {{found}}.",
 	"main.reindex.result_other": "Index frissítve: {{n}} csevegés ellenőrizve, {{found}}.",
 	"main.reindex.syncRunning": "Szinkronizálás fut. Ha befejeződött, frissítse az indexet.",
+	"main.relink.found": "AI ChatBridge: {{found}} mentett elem ({{label}}) új helyen található (átnevezték vagy áthelyezték egy másik eszközön vagy az Obsidianon kívül). A szinkronizálási előzmények most oda mutatnak.",
 	"main.result.archived": "Archivált csevegések: {{moved}} áthelyezve, {{skipped}} kihagyva, {{failed}} sikertelen.",
 	"main.result.counts": "{{label}}: {{newCount}} új, {{changed}} módosult, {{unchanged}} változatlan{{extra}}.",
 	"main.result.leftForLater": ", {{count}} a következő futásra maradt",
@@ -762,5 +763,6 @@
 	"settings.web.studio.raw.what": "minden prompt .json fájlja",
 	"settings.web.studio.sync.desc": "Az AI Studio fájlként tárolja a csevegéseit és promptjait a Google Drive-ján. Bekapcsolva ennél a fióknál a \"Szinkronizálás\" és az \"Összes szinkronizálása\" ezeket is menti.",
 	"settings.web.studio.sync.name": "AI Studio szinkronizálása",
-	"settings.web.syncNow": "Szinkronizálás most"
+	"settings.web.syncNow": "Szinkronizálás most",
+	"sync.missing.stopped": "A mentett elemek ({{label}}) közül {{missing}} / {{saved}} nincs ebben a széfben, ezért semmi sem lett visszaállítva vagy újra letöltve. A csevegés-azonosító alapján kerestük őket, ahogy az „Index frissítése” is teszi, de nem találtuk. Ha ez a széf még szinkronizál egy másik eszközről, várd meg, amíg befejeződik; különben ellenőrizd a mappát, majd szinkronizálj újra."
 }

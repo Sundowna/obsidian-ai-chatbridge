@@ -158,6 +158,7 @@
 	"main.reindex.nothingMoved": "移動されたものはありませんでした",
 	"main.reindex.result_other": "インデックスを更新しました：{{n}} 件のチャットを確認、{{found}}。",
 	"main.reindex.syncRunning": "同期を実行中です。終わってからインデックスを更新してください。",
+	"main.relink.found": "AI ChatBridge：保存済みの{{label}}のうち {{found}} 件が新しい場所で見つかりました（別のデバイスまたは Obsidian の外で名前変更・移動されたもの）。同期履歴はそちらを指すようになりました。",
 	"main.result.archived": "アーカイブ済みチャット：移動 {{moved}} 件、スキップ {{skipped}} 件、失敗 {{failed}} 件。",
 	"main.result.counts": "{{label}}：新規 {{newCount}} 件、変更 {{changed}} 件、変更なし {{unchanged}} 件{{extra}}。",
 	"main.result.leftForLater": ", 次回に持ち越し {{count}} 件",
@@ -723,5 +724,6 @@
 	"settings.web.studio.raw.what": "各プロンプトの .json",
 	"settings.web.studio.sync.desc": "AI Studio はチャットとプロンプトをファイルとして Google Drive に保存しています。オンにすると、このアカウントの「同期」と「すべて同期」でそれらも保存されます。",
 	"settings.web.studio.sync.name": "AI Studio を同期",
-	"settings.web.syncNow": "今すぐ同期"
+	"settings.web.syncNow": "今すぐ同期",
+	"sync.missing.stopped": "保存済みの{{label}} {{saved}} 件のうち {{missing}} 件がこの保管庫にないため、何も復元・再ダウンロードしませんでした。「インデックスを更新」と同じくチャット ID で探しましたが、見つかりませんでした。この保管庫がまだ別のデバイスから同期中なら、完了するまで待ってください。そうでなければフォルダを確認してから、もう一度同期してください。"
 }
