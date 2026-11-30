@@ -8,6 +8,7 @@ import type { GptChat, GptMessage, GptPart } from './types';
 import { citeSources, formatCites, type CiteSources } from './cites';
 import { layoutMarkdown } from './layout';
 import { noteText, shiftHeadings } from '../note-text';
+import { gptNoteText } from './directives';
 import { hasVideo, isAudioPointer, isTranscription, NO_TRANSCRIPTION, pointerTranscription, transcriptionText } from './voice';
 
 export const isoFromUnix = (s: number): string => new Date(s * 1000).toISOString();
@@ -94,7 +95,7 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 	// The chat's own text is shown as written (note-text.ts); a converted layout already is, so only its headings move.
 	const renderText = (value: string, layout = false): string => {
 		const marked = cleanMarkers(value, m.metadata?.content_references ?? [], sources).trim();
-		const clean = layout ? shiftHeadings(marked) : noteText(marked);
+		const clean = layout ? shiftHeadings(marked) : gptNoteText(marked);
 		if (role !== 'assistant') return clean;
 		return sandboxLinks(clean, (label, path) => {
 			const local = filePaths.get(sandboxKey(chatId, m.id, path));

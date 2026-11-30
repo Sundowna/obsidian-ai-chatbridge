@@ -176,6 +176,10 @@ expect('parse: found', !!parsed);
 	const trapMd = `${renderDesktopTranscript(trap.session, { source: 'https://chatgpt.com/x', appLabel: 'Codex cloud' })}\n${codexChangesSection(trap)}`;
 	for (const part of trapMd.split(/\n## (?:You|Codex|Changes)/).slice(1, 3)) for (const [label, ok] of trapChecks(part)) expect(`codex cloud text as written: ${label}`, ok, ok ? '' : part);
 	expect('codex cloud text as written: the diff is untouched', trapMd.includes('> +# Notes') && trapMd.includes('> +Uses ```code``` fences.'), trapMd);
+	// ChatGPT's :::writing block in a Codex answer (seen in real Codex cloud tasks), drawn as in ChatGPT notes.
+	const drafted = parseCodexTask(task, { turns: [turn(T0, 'Draft the email', 'Here it is:\n\n:::writing{variant="email" id="1" subject="Weekly report"}\nHi all, costs $5.\n:::\n\nDone.')] })!;
+	const draftMd = renderDesktopTranscript(drafted.session, { source: 'https://chatgpt.com/x', appLabel: 'Codex cloud' });
+	expect('codex cloud :::writing: drawn as a quote callout, no raw ::: lines', draftMd.includes('Here it is:\n\n> [!quote] Email: Weekly report\n> Hi all, costs \\$5.\n\nDone.') && !/^:::/m.test(draftMd), draftMd);
 }
 expect('parse: prompt, then answer with tool steps (reasoning left out)', parsed.session.turns.length === 2 && parsed.session.turns[0]!.role === 'user'
 	&& JSON.stringify(parsed.session.turns[1]!.parts) === JSON.stringify([{ text: 'Looking at the README.' }, { tools: 3 }, { text: 'Done. Heading fixed.' }]), JSON.stringify(parsed.session.turns[1]?.parts));

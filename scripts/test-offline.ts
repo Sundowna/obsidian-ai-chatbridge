@@ -309,6 +309,17 @@ expect('chat view: odd answer gives no files', visibleFiles({ nope: 1 }).length 
 	const gptReason = gptNote([gptMsg('t', 'assistant', '', { content: { content_type: 'thoughts', thoughts: [{ summary: 'Plan', content: 'Use <div> for $5' }] } }), gptMsg('a', 'assistant', 'Done.')], true);
 	expect('gpt text as written: reasoning too', gptReason.includes('> Use \\<div> for \\$5'), gptReason);
 
+	// ChatGPT's older :::writing and :::contextList blocks (seen in 42 real notes), drawn instead of shown raw.
+	const writing = gptNote([gptMsg('a', 'assistant', 'Here is the draft:\n\n:::writing{variant="email" id="68421" subject="Introducing <your> assistant"}\nDear Walter,\n\n# Plan\nIt costs $5.\n:::\n\nEdit as you like.\n\n:::writing{variant="standard" id="1" title="Test run prompt"}\nRun it.\n:::\n\n```\n:::writing{title="x"}\nkept\n:::\n```')]);
+	expect('gpt :::writing: an email becomes a quote callout named after its subject', writing.includes('Here is the draft:\n\n> [!quote] Email: Introducing \\<your> assistant\n> Dear Walter,\n>\n> ### Plan\n> It costs \\$5.\n\nEdit as you like.'), writing);
+	expect('gpt :::writing: a draft with a title', writing.includes('> [!quote] Draft: Test run prompt\n> Run it.'), writing);
+	expect('gpt :::writing: no raw ::: lines left, code untouched', !/^:::writing\{variant/m.test(writing) && writing.includes('```\n:::writing{title="x"}\nkept\n:::\n```'), writing);
+	// The last block's end line carries a stray invisible marker character, as in a real 2025 chat.
+	const cards = gptNote([gptMsg('a', 'assistant', 'Try these:\n\n:::contextList\n【{"image_fetch": "The Old Guard movie poster"}】\n**The Old Guard**  \nOn Netflix for $10.\n:::\n\n:::contextList\n【{"image_fetch": "Extraction poster"}】\n**Extraction**\n:::\uE206')]);
+	expect('gpt :::contextList: each card shows its text and a picture line', cards.includes('*(Image: The Old Guard movie poster, not saved)*\n**The Old Guard**  \nOn Netflix for \\$10.') && cards.includes('*(Image: Extraction poster, not saved)*\n**Extraction**') && !cards.includes(':::') && !cards.includes('image_fetch'), cards);
+	const unclosed = gptNote([gptMsg('a', 'assistant', ':::writing{title="x"}\nno end <b>')]);
+	expect('gpt :::writing without an end stays text, shown as written', unclosed.includes(':::writing{title="x"}\nno end \\<b>'), unclosed);
+
 	if (existsSync('samples/gpt/chat-genui.json')) {
 		const gj: unknown = JSON.parse(readFileSync('samples/gpt/chat-genui.json', 'utf8'));
 		const gc = checkGptChat(gj, (gj as { conversation_id: string }).conversation_id);
