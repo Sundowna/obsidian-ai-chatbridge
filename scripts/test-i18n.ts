@@ -175,7 +175,7 @@ function outsidePlaceholders(src: string): string {
 const IGNORED_FILES =new Set(['i18n/index.ts']);
 const offenders: string[] = [];
 for (const { path, text } of sources) {
-	if (IGNORED_FILES.has(path) || !/(^ui\/|^main\.ts$|^progress\.ts$|^last-run\.ts$|^remote\/controller\.ts$|^mobile\/connection-test\.ts$|^diagnose\.ts$)/.test(path)) continue;
+	if (IGNORED_FILES.has(path) || !/(^ui\/|^main\.ts$|^progress\.ts$|^last-run\.ts$|^remote\/controller\.ts$|^mobile\/connection-test\.ts$|^diagnose\.ts$|^reindex\.ts$)/.test(path)) continue;
 	const lines = text.split('\n');
 	lines.forEach((line, i) => {
 		if (/^\s*(\/\/|\*|\/\*)/.test(line) || line.includes('i18n-ignore')) return;

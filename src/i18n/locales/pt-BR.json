@@ -164,6 +164,7 @@
 	"main.reindex.result_one": "Índice atualizado: {{n}} conversa verificada, {{found}}.",
 	"main.reindex.result_other": "Índice atualizado: {{n}} conversas verificadas, {{found}}.",
 	"main.reindex.syncRunning": "Uma sincronização está em andamento. Atualize o índice quando ela terminar.",
+	"main.relink.found": "AI ChatBridge: {{found}} itens salvos ({{label}}) encontrados em um novo local (renomeados ou movidos em outro dispositivo ou fora do Obsidian). O histórico de sincronização agora aponta para lá.",
 	"main.result.archived": "Conversas arquivadas: {{moved}} movidas, {{skipped}} ignoradas, {{failed}} com falha.",
 	"main.result.counts": "{{label}}: {{newCount}} novas, {{changed}} alteradas, {{unchanged}} inalteradas{{extra}}.",
 	"main.result.leftForLater": ", {{count}} para a próxima execução",
@@ -762,5 +763,6 @@
 	"settings.web.studio.raw.what": "o .json de cada prompt",
 	"settings.web.studio.sync.desc": "O AI Studio guarda suas conversas e prompts como arquivos no seu Google Drive. Quando ativado, \"Sincronizar\" nesta conta e \"Sincronizar tudo\" também os salvam.",
 	"settings.web.studio.sync.name": "Sincronizar AI Studio",
-	"settings.web.syncNow": "Sincronizar agora"
+	"settings.web.syncNow": "Sincronizar agora",
+	"sync.missing.stopped": "{{missing}} de {{saved}} itens salvos ({{label}}) não estão neste cofre, então nada foi restaurado nem baixado novamente. Eles foram procurados pelo ID do chat, como faz \"Atualizar índice\", e não foram encontrados. Se este cofre ainda estiver sincronizando a partir de outro dispositivo, aguarde até terminar; caso contrário, verifique a pasta e sincronize novamente."
 }

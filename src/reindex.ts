@@ -10,6 +10,7 @@ import type { Settings } from './settings';
 import type { NoteState } from './types';
 import { findFile } from './vaultio';
 import { guardMissing } from './missing-guard';
+import { t } from './i18n';
 import { KIND_FOLDER } from './files';
 import { dirOf } from './raw-folders';
 import { noteHash } from './versions';
@@ -236,7 +237,7 @@ export async function relinkMissing(app: App, label: string, entries: readonly I
 	const still = missing.filter(gone).length;
 	guardMissing(label, entries.length, still);
 	const found = missing.length - still;
-	if (found) new Notice(`AI ChatBridge: ${found} saved ${label} found in a new place (renamed or moved on another device or outside Obsidian). The sync history now points there.`);
+	if (found) new Notice(t('main.relink.found', { found, label }));
 	return found;
 }
 

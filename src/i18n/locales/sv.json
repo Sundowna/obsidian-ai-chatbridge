@@ -164,6 +164,7 @@
 	"main.reindex.result_one": "Index uppdaterat: {{n}} chatt kontrollerad, {{found}}.",
 	"main.reindex.result_other": "Index uppdaterat: {{n}} chattar kontrollerade, {{found}}.",
 	"main.reindex.syncRunning": "En synkronisering pågår. Uppdatera indexet när den är klar.",
+	"main.relink.found": "AI ChatBridge: {{found}} sparade ({{label}}) hittades på en ny plats (bytte namn eller flyttades på en annan enhet eller utanför Obsidian). Synkroniseringshistoriken pekar nu dit.",
 	"main.result.archived": "Arkiverade chattar: {{moved}} flyttade, {{skipped}} hoppades över, {{failed}} misslyckades.",
 	"main.result.counts": "{{label}}: {{newCount}} nya, {{changed}} ändrade, {{unchanged}} oförändrade{{extra}}.",
 	"main.result.leftForLater": ", {{count}} kvar till nästa körning",
@@ -762,5 +763,6 @@
 	"settings.web.studio.raw.what": ".json-filen för varje prompt",
 	"settings.web.studio.sync.desc": "AI Studio sparar dina chattar och prompter som filer i din Google Drive. När det är på sparar \"Synkronisera\" på det här kontot och \"Synkronisera alla\" även dem.",
 	"settings.web.studio.sync.name": "Synkronisera AI Studio",
-	"settings.web.syncNow": "Synkronisera nu"
+	"settings.web.syncNow": "Synkronisera nu",
+	"sync.missing.stopped": "{{missing}} av {{saved}} sparade ({{label}}) finns inte i det här valvet, så inget återställdes eller laddades ner igen. De söktes efter chatt-ID, som ”Uppdatera index” gör, och hittades inte. Om valvet fortfarande synkroniseras från en annan enhet, vänta tills det är klart; annars kontrollera mappen och synkronisera sedan igen."
 }

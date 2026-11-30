@@ -7,6 +7,8 @@
 // Before counting, each sync looks for the missing ones by chat ID (renamed or moved on another
 // device, where Obsidian Sync shows a rename as a delete plus a new file) and relinks them.
 
+import { t } from './i18n';
+
 export class MassMissingError extends Error {}
 
 /** Many missing at once: at least 10, and more than a fifth of what was saved. */
@@ -21,9 +23,5 @@ export function massMissing(saved: number, missing: number): boolean {
  */
 export function guardMissing(label: string, saved: number, missing: number): void {
 	if (!massMissing(saved, missing)) return;
-	throw new MassMissingError(
-		`${missing} of ${saved} saved ${label} are not in this vault, so nothing was restored or downloaded again. ` +
-		'They were looked for by chat ID, as Refresh index does, and not found. ' +
-		'If this vault is still syncing from another device, wait until it is done; otherwise check the folder, then sync again.',
-	);
+	throw new MassMissingError(t('sync.missing.stopped', { missing, saved, label }));
 }
