@@ -5,6 +5,13 @@
 ### Fixed
 - **Pictures, diagrams and sources in claude.ai chats** - what Claude shows in a chat through a tool step now reaches the note, instead of only "(1 tool step)": pictures from an image search (linked to their pages), pictures a tool returned (saved in the chat's `Artifacts` folder), drawn widgets and SVG diagrams (saved as `.svg`, shown in the note; interactive ones saved as `.html` and linked), and the web sources Claude read, in a folded **Sources** list. Your own pasted screenshots no longer add a "see raw JSON" line. The raw file now keeps every tool step, with very long tool output cut at 50,000 characters, so nothing is lost when the note learns to show more. Chats saved before are read once more and their notes filled in, up to 100 per sync ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 
+## 0.58.5 - 2026-11-30
+
+### Fixed
+- **ChatGPT drafts and cards** - ChatGPT's older `:::writing` blocks (a draft email or document to copy) now show as a quote box named after the subject or title, instead of raw `:::writing{…}` lines. `:::contextList` cards (films, products) show their text with a picture line, instead of raw `:::` and `image_fetch` lines. Codex answers get the same.
+
+Saved notes change when they are next redrawn: ChatGPT notes at the next sync (as after every update), Codex notes when their task changes.
+
 ## 0.58.4 - 2026-11-30
 
 ### Fixed
