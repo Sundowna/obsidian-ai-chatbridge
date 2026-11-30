@@ -19,6 +19,7 @@ import {
 } from './codex-cloud';
 import type { CodexCloudClient } from './codex-app-server';
 import type { CloudSyncResult } from './sync';
+import { followTitle, followTitles, noteRename } from '../title-follow';
 
 const MAX_LIST_PAGES = 50;
 const MAX_TURN_PAGES = 50;
@@ -134,6 +135,15 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 	const saved = Object.values(index).filter((e) => e.md);
 	guardMissing('Codex cloud tasks', saved.length, saved.filter((e) => !exists(e.md) || !exists(e.json)).length);
 
+	// Renamed in Codex since: the note and its files take the new name (title-follow.ts). A list
+	// title that only starts the saved one is the prompt cut off, not a new name.
+	const listTitle = (task: CodexTask, saved: string | undefined): string | undefined => {
+		const name = task.title?.replace(/…$/, '').trim();
+		return name && saved?.replace(/…$/, '').startsWith(name) ? saved : name;
+	};
+	const titles = await followTitles(app, c.settings, tasks.map((t) => ({ id: t.id, title: listTitle(t, index[t.id]?.title) })), (id) => index[id], r);
+	if (titles.changed) await c.save();
+
 	const todoAll: { task: CodexTask; entry?: CloudIndexEntry }[] = [];
 	for (const task of tasks) {
 		const entry = index[task.id];
@@ -170,6 +180,10 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 		}
 		// A task that goes on keeps its one note, where it is now; only a new one is given a place.
 		const before = entry?.md ? entry : undefined;
+		if (before) {
+			const moved = await followTitle(app, c.settings, before, parsed.session.title, task.id);
+			noteRename(r, moved);
+		}
 		const today = codexCloudFolders(c.settings, account, task);
 		const folder = before ? dirOf(before.md) : today.md;
 		const stem = before ? stemOf(before.md) : freeStem(app, folder, baseName(parsed.session.created, parsed.session.title), task.id.replace(/-/g, '').slice(-8), today.raw);
@@ -183,7 +197,7 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, task, parsed, folder, jsonPath), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(r.edits, note, mdPath);
 
-		index[task.id] = { updated: versionOf(task), md: mdPath, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash };
+		index[task.id] = { updated: versionOf(task), md: mdPath, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: parsed.session.title.trim() || undefined };
 		await c.save();
 		r.written.push(stem);
 		if (before) r.changedCount++;

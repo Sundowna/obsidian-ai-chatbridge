@@ -89,6 +89,8 @@ export interface NoteState {
 	versions?: RawVersion[];
 	/** Fingerprint of the note's text as the plugin last wrote it, to notice your edits. */
 	noteHash?: string;
+	/** The chat's title at the provider when last seen; a new one renames the note (title-follow.ts). */
+	title?: string;
 }
 
 /** What we remember per chat in data.json (no secrets). */

@@ -13,6 +13,7 @@ import { allEntries, refreshEntries } from '../src/reindex';
 import type { IndexEntry, ListItem } from '../src/types';
 import { addVersion, bodyOf, carryProperties, continues, withFlag, keepNoteAsVersion, keepVersion, noteHash, splitNote, versionPath, wasEdited, withVersionInfo, writeNote } from '../src/versions';
 import { findFile, freeFileName } from '../src/vaultio';
+import { followTitle, renamedStem } from '../src/title-follow';
 import { readWrite } from './fake-vault';
 
 let failures = 0;
@@ -286,6 +287,55 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		expect('find: a free name stays free', findFile(app, 'Chats/Artifacts/Other.png') === null && findFile(app, 'Nope/x.md') === null);
 		expect('free name: a case-only rename gets a number', freeFileName(app, 'Chats/Artifacts', 'Guide to the Characters.png', numbered) === 'Guide to the Characters 2.png');
 		os.isMacOS = false;
+	}
+
+	{
+		// title-follow.ts: which names follow a new title, and a full rename with saved files.
+		expect('title name: a plugin name follows the new title, date kept', renamedStem('2026-11-06 Plan the vault', 'Plan the vault', 'Vault roadmap') === '2026-11-06 Vault roadmap');
+		expect('title name: a name that had the id added follows too', renamedStem('2026-11-06 Plan the vault (22222222) 2', 'Plan the vault', 'New') === '2026-11-06 New');
+		expect('title name: a note you renamed keeps your name', renamedStem('Vault plan (mine)', 'Plan the vault', 'New') === null && renamedStem('2026-11-06 My own words', 'Plan the vault', 'New') === null && renamedStem('2026-11-06 Plan the vault notes', 'Plan the vault', 'New') === null);
+		expect('title name: the same file name for both titles changes nothing', renamedStem('2026-11-06 A-B', 'A/B', 'A:B') === null);
+		expect('title name: unsafe characters are made safe as for a new chat', renamedStem('2026-11-06 Old', 'Old', 'What? #1') === '2026-11-06 What- -1');
+
+		const files = new Map<string, string>();
+		const folders = new Set<string>();
+		const get = (p: string) => (files.has(p) ? new TFile(p, { size: 0 }) : folders.has(p) ? new TFolder(p) : null);
+		const moveTree = (from: string, to: string) => {
+			for (const k of [...files.keys()]) if (k === from || k.startsWith(`${from}/`)) { files.set(to + k.slice(from.length), files.get(k)!); files.delete(k); }
+			for (const k of [...folders]) if (k === from || k.startsWith(`${from}/`)) { folders.add(to + k.slice(from.length)); folders.delete(k); }
+		};
+		const app = {
+			vault: { getAbstractFileByPath: get, getRoot: () => new TFolder(''), read: async (f: { path: string }) => files.get(f.path) ?? '', modify: async (f: { path: string }, d: string) => void files.set(f.path, d) },
+			fileManager: { renameFile: async (f: { path: string }, to: string) => moveTree(f.path, to) },
+		} as never;
+		const s = normalizeSettings({}).settings;
+		const stem = '2026-11-06 Plan the vault';
+		const note = `---\nraw: "[[${stem}.json]]"\nearlier_raw:\n  - "[[${stem} (version 2026-11-06 1100).json]]"\n---\n![[Artifacts/${stem}/plan.png]]\n[guide](Artifacts/${encodeURI(stem)}/guide.md)\n`;
+		files.set(`C/${stem}.md`, note);
+		files.set(`C/${stem}.json`, '{}');
+		files.set(`C/${stem} (version 2026-11-06 1100).json`, '{"old":1}');
+		folders.add(`C/Artifacts/${stem}`);
+		files.set(`C/Artifacts/${stem}/plan.png`, 'png');
+		files.set(`C/Artifacts/${stem}/guide.md`, 'guide');
+		const entry = { md: `C/${stem}.md`, json: `C/${stem}.json`, versions: [{ at: 'x', files: [`C/${stem} (version 2026-11-06 1100).json`] }], noteHash: noteHash(note), title: 'Plan the vault' };
+		const r = await followTitle(app, s, entry, 'Vault roadmap', 'abc');
+		const ns = '2026-11-06 Vault roadmap';
+		const text = files.get(`C/${ns}.md`) ?? '';
+		expect('title follow: note, raw file, earlier version and saved-files folder renamed', !r?.error && entry.md === `C/${ns}.md` && entry.json === `C/${ns}.json` && entry.versions[0]!.files[0] === `C/${ns} (version 2026-11-06 1100).json` && files.has(`C/Artifacts/${ns}/plan.png`) && !files.has(`C/${stem}.md`), [...files.keys()].join(' | '));
+		expect('title follow: the note links them under the new names (wiki and markdown links)', text.includes(`[[${ns}.json]]`) && text.includes(`[[${ns} (version 2026-11-06 1100).json]]`) && text.includes(`![[Artifacts/${ns}/plan.png]]`) && text.includes(`(Artifacts/${encodeURI(ns)}/guide.md)`) && !text.includes('Plan the vault'), text);
+		expect('title follow: the relinked note still counts as written by the plugin', entry.noteHash === noteHash(text));
+		// A name taken by another file: the chat's id is added, as for a new chat.
+		files.set(`C/2026-11-06 Taken.md`, 'someone else');
+		const t = await followTitle(app, s, entry, 'Taken', 'abcdef123456');
+		expect('title follow: a taken name gets the id, the other file is untouched', t?.md === 'C/2026-11-06 Taken (abcdef12).md' && files.get('C/2026-11-06 Taken.md') === 'someone else', t?.md);
+		// First time a title is seen (a chat saved before this version): only remembered.
+		const legacy = { md: 'C/2026-11-06 Taken (abcdef12).md' } as { md: string; title?: string };
+		const l = await followTitle(app, s, legacy, 'Something else', 'abc');
+		expect('title follow: a title seen for the first time is only remembered', l === null && legacy.title === 'Something else' && legacy.md === 'C/2026-11-06 Taken (abcdef12).md');
+		// A missing note: not renamed (it is restored under its name first), the new title waits.
+		const gone = { md: 'C/2026-11-06 Gone.md', title: 'Gone' };
+		const g = await followTitle(app, s, gone, 'Back', 'abc');
+		expect('title follow: a missing note waits for the next sync', g === null && gone.title === 'Gone');
 	}
 
 	console.log(failures ? `\n${failures} FAILED` : '\nAll version tests passed.');
