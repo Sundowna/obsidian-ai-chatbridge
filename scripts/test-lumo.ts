@@ -74,7 +74,12 @@ async function saveLoop() {
 	};
 	const { settings } = normalizeSettings({});
 	settings.maxChatsPerRun = 2;
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+	const renameFile = async (f: { path: string }, to: string) => {
+		if (files.has(to)) throw new Error('exists ' + to);
+		files.set(to, files.get(f.path)!);
+		files.delete(f.path);
+	};
+	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 	const account = settings.lumo[0]!;
 	account.label = 'Main';
 	account.web.projectSubfolders = true;
@@ -114,6 +119,13 @@ async function saveLoop() {
 	expect('loop: the next run saves the one left over', r2.newCount === 1 && r2.unchanged === 2 && reads.join() === 'C1');
 	const r3 = await run();
 	expect('loop: unchanged chats are not read again', r3.unchanged === 3 && !reads.length);
+	// Renamed in Lumo: note and raw file take the new title, nothing fetched again.
+	const twoBefore = index.C2!.md;
+	const renamedList = items.map((it) => (it.uuid === 'C2' ? { ...it, name: 'Chat two' } : it));
+	const rr = await run(renamedList);
+	expect('rename: chat renamed in Lumo -> note and raw file renamed, nothing fetched', !reads.length && index.C2!.md === twoBefore.replace('Chat 2', 'Chat two') && files.has(index.C2!.md) && !files.has(twoBefore) && index.C2!.json.endsWith('2026-03-02 Chat two.json') && files.has(index.C2!.json) && (rr.renamed ?? []).length === 1, JSON.stringify({ md: index.C2!.md, json: index.C2!.json, reads }));
+	items[1] = renamedList[1]!;
+
 
 	const rawBefore = files.get(three.json)!;
 	answer = 'Second answer.';

@@ -203,7 +203,12 @@ async function main() {
 	profile.enabled = true;
 	settings.hermes.profiles = [profile];
 	const { files, vault } = fakeVault();
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+	const renameFile = async (f: { path: string }, to: string) => {
+		if (files.has(to)) throw new Error('exists ' + to);
+		files.set(to, files.get(f.path)!);
+		files.delete(f.path);
+	};
+	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 
 	const r1 = await runHermesSync(plugin, undefined, undefined, node, NOW);
 	expect('sync 1: two new, subagent/private skipped, empty and active counted', r1.newCount === 2 && r1.empty === 1 && r1.active === 1 && !r1.stopped, JSON.stringify({ ...r1, written: r1.written.length }));
@@ -216,6 +221,12 @@ async function main() {
 
 	const r2 = await runHermesSync(plugin, undefined, undefined, node, NOW);
 	expect('sync 2: nothing new (stable)', r2.newCount === 0 && r2.changedCount === 0 && r2.unchanged === 2, JSON.stringify({ ...r2, written: r2.written.length }));
+
+	// Retitled in Hermes (/title): the note and its raw file take the new title, the session is not rewritten.
+	const oldGarden = garden.md;
+	writer.prepare('UPDATE sessions SET title = ? WHERE id = ?').run('Shade garden', 's1-garden');
+	const rt = await runHermesSync(plugin, undefined, undefined, node, NOW);
+	expect('retitled: note and raw file renamed, nothing rewritten', !rt.stopped && rt.changedCount === 0 && garden.md === oldGarden.replace('Plan the garden', 'Shade garden') && files.has(garden.md) && !files.has(oldGarden) && garden.json === `80 Archive/raw/${garden.md.replace(/\.md$/, '.json')}` && files.has(garden.json!) && files.get(garden.md)!.includes(`raw: "[[${garden.json}]]"`) && (rt.renamed ?? []).length === 1, JSON.stringify({ md: garden.md, json: garden.json, rt: { ...rt, written: rt.written.length } }));
 
 	// A new message lands (still only in the -wal file): the session's one note is rewritten.
 	const rawBefore = files.get(garden.json!)!;

@@ -18,8 +18,12 @@ import { profileGone } from './profiles';
 import { isPrivatePath, nodeRequire, pickBackend, type Snapshot, type SqliteBackend } from './reader';
 import { renderHermesTranscript } from './render';
 import type { HermesMessageRow, HermesProfile, HermesSession, HermesSessionRow } from './types';
+import { followTitle, noteRename, renamedLog } from '../title-follow';
 
 export interface HermesSyncResult {
+	/** Notes renamed because the chat was renamed at the provider (title-follow.ts). */
+	renamed?: string[];
+	renameFailed?: string[];
 	listed: number;
 	unchanged: number;
 	newCount: number;
@@ -143,6 +147,7 @@ async function syncProfile(
 	const includeSubagents = plugin.settings.desktop.includeSubagents;
 
 	const candidates: { row: HermesSessionRow; isUpdate: boolean; restoreTo?: string }[] = [];
+	let titled = false;
 	for (const row of rows) {
 		if (!row.messageRows) continue;
 		if ((row.isSubagent && !includeSubagents) || (row.cwd && isPrivatePath(row.cwd))) continue;
@@ -156,6 +161,13 @@ async function syncProfile(
 			continue;
 		}
 		const entry = profile.index[row.id];
+		// Retitled in Hermes since: the note and its files take the new name (title-follow.ts).
+		if (entry) {
+			const seen = entry.title;
+			const moved = await followTitle(app, plugin.settings, entry, row.title, row.id);
+			noteRename(result, moved);
+			if (entry.title !== seen) titled = true;
+		}
 		if (entry && entry.rev === rev) {
 			if (exists(entry.md)) {
 				result.unchanged++;
@@ -168,6 +180,7 @@ async function syncProfile(
 		candidates.push({ row, isUpdate: !!entry });
 	}
 
+	if (titled) await plugin.saveSettings();
 	const messages = await loadMessages(db, messageCols, candidates.map((c) => c.row.id));
 	const todo: Todo[] = [];
 	for (const c of candidates) {
@@ -214,7 +227,7 @@ async function syncProfile(
 		await writeRaw(app, jsonPath, raw);
 		const note = await writeNote(app, path, withVersionInfo(renderHermesTranscript(session, dbPath, rawLink(noteFolder, jsonPath)), versions, noteFolder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(result.edits, note, path);
-		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash };
+		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: session.title.trim() || undefined };
 		await plugin.saveSettings();
 		result.written.push(stem);
 		if (isUpdate) result.changedCount++;
@@ -225,13 +238,14 @@ async function syncProfile(
 
 async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void> {
 	// A skipped profile alone is not worth a log line on every auto-sync; the Hermes tab lists it.
-	if (!r.written.length && !r.restored.length && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.renamed?.length && !r.renameFailed?.length && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`**Hermes:** ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
 	if (r.active) parts.push(`${r.active} still active (next run)`);
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
+	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	let line = `- [[${dailyNoteName(now)}]] ${time} – ${parts.join(', ')}`;
 	if (r.written.length) {

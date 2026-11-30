@@ -80,6 +80,7 @@ const plugin = {
 	app: { vault, fileManager: {
 		processFrontMatter: async () => undefined,
 		renameFile: async (f: TFile, to: string) => {
+			if (renameFails) throw new Error('file is locked');
 			if (files.has(to)) throw new Error('exists ' + to);
 			files.set(to, files.get(f.path)!);
 			files.delete(f.path);
@@ -91,6 +92,10 @@ const plugin = {
 } as never;
 
 let updated = '2026-11-06T10:00:00Z';
+/** The chat's title on claude.ai. */
+let chatName = 'Plan the vault';
+/** Makes the next renames in the vault fail (a locked file). */
+let renameFails = false;
 let project: typeof PROJECT | null = PROJECT;
 let turns = ['First question', 'First answer'];
 const FILE = '55555555-5555-4555-8555-555555555555';
@@ -99,7 +104,7 @@ let oddShape = false;
 let star: boolean | undefined;
 let pastes: Record<string, unknown>[] = [];
 const chat = () => ({
-	uuid: CHAT, name: 'Plan the vault', created_at: '2026-11-06T09:00:00Z', updated_at: updated, model: 'claude-opus-5-5', ...(star === undefined ? {} : { is_starred: star }),
+	uuid: CHAT, name: chatName, created_at: '2026-11-06T09:00:00Z', updated_at: updated, model: 'claude-opus-5-5', ...(star === undefined ? {} : { is_starred: star }),
 	chat_messages: oddShape ? 'not a list' as never : turns.map((text, i) => ({ uuid: `m${i}`, sender: i % 2 ? 'assistant' : 'human', text, content: [{ type: 'text', text }], created_at: '2026-11-06T09:00:00Z',
 		...((attach || pastes.length) && i === 0 ? { attachments: [...(attach ? [{ file_uuid: FILE, file_name: 'notes.txt', size_bytes: 5 }] : []), ...pastes] } : {}) })),
 });
@@ -145,7 +150,7 @@ ClaudeApi.prototype.get = async function (path: string) {
 		}
 		return { json, bytes: bytes(json) };
 	}
-	const current = { uuid: CHAT, name: 'Plan the vault', created_at: '2026-11-06T09:00:00Z', updated_at: updated, project, ...(star === undefined ? {} : { is_starred: star }) };
+	const current = { uuid: CHAT, name: chatName, created_at: '2026-11-06T09:00:00Z', updated_at: updated, project, ...(star === undefined ? {} : { is_starred: star }) };
 	if (path.includes('chat_conversations_v2')) listed.push(path);
 	else bodyRequests++;
 	const json = path.includes('chat_conversations_v2')
@@ -184,20 +189,62 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('sync 3: note says when it was updated and how many earlier versions exist', files.get(md)!.includes('updated: 2026-11-07T15:30:00Z') && files.get(md)!.includes('earlier_versions: 1') && files.get(md)!.includes(`  - "[[${kept}]]"`));
 	expect('sync 3: log names the note', (files.get('log.md') ?? '').includes('[[2026-11-06 Plan the vault]]'));
 
+	{
+		// F-renamed: the chat is renamed on claude.ai: note, raw file and earlier version take the new name.
+		const dir = 'AI/Claude/Chat/2nd Brain';
+		const rawDir = '80 Archive/raw/AI/Claude/Chat/2nd Brain';
+		const stamp = localStamp('2026-11-06T10:00:00Z');
+		const named = (t: string) => ({ md: `${dir}/2026-11-06 ${t}.md`, json: `${rawDir}/2026-11-06 ${t}.json`, kept: `${rawDir}/2026-11-06 ${t} (version ${stamp}).json` });
+		chatName = 'Vault roadmap';
+		updated = '2026-11-07T16:00:00Z';
+		const a = await runSync(plugin, account);
+		const e = account.web.index[CHAT]!;
+		const to = named('Vault roadmap');
+		expect('provider rename: note, raw file and earlier version take the new title', !a.stopped && e.md === to.md && e.json === to.json && e.versions?.[0]?.files[0] === to.kept && files.has(to.md) && files.has(to.json) && files.has(to.kept) && !files.has(md) && !files.has(json) && !files.has(kept) && notes().length === 1, a.stopped ?? [...files.keys()].join(' | '));
+		expect('provider rename: the note links the renamed raw files', files.get(to.md)!.includes(`  - "[[${to.kept}]]"`) && !files.get(to.md)!.includes('Plan the vault'), files.get(to.md));
+		expect('provider rename: remembered, logged', e.title === 'Vault roadmap' && (a.renamed ?? []).join() === '2026-11-06 Vault roadmap' && (files.get('log.md') ?? '').includes('1 renamed after the chat: [[2026-11-06 Vault roadmap]]'));
+		// Renamed without the chat changing otherwise (same updated_at): followed too, nothing refetched.
+		chatName = 'Vault roadmap v2';
+		const before = bodyRequests;
+		const b = await runSync(plugin, account);
+		const to2 = named('Vault roadmap v2');
+		expect('provider rename without a change: followed, the chat is not fetched again', !b.stopped && b.changedCount === 0 && bodyRequests === before && e.md === to2.md && files.has(to2.md) && files.has(to2.json) && !files.has(to.md), b.stopped ?? [...files.keys()].join(' | '));
+		const hashOk = e.noteHash === noteHash(files.get(to2.md)!);
+		expect('provider rename: the relinked note does not count as edited by you', hashOk);
+		// A rename that fails (a locked file) never stops the sync; it is tried again next time.
+		chatName = 'Broken name';
+		renameFails = true;
+		const c = await runSync(plugin, account);
+		expect('provider rename fails: the sync goes on, names it in the log, keeps the old title', !c.stopped && e.md === to2.md && files.has(to2.md) && e.title === 'Vault roadmap v2' && (c.renameFailed ?? []).length === 1 && (files.get('log.md') ?? '').includes('not renamed after the chat, tried again next sync'), c.stopped ?? JSON.stringify(c.renameFailed));
+		renameFails = false;
+		const d = await runSync(plugin, account);
+		expect('provider rename fails: the next sync renames it', !d.stopped && e.md === named('Broken name').md && files.has(named('Broken name').json), d.stopped ?? e.md);
+		// Back to the first title: everything is where the tests below expect it.
+		chatName = 'Plan the vault';
+		const back = await runSync(plugin, account);
+		expect('provider rename back: the first names again', !back.stopped && e.md === md && e.json === json && files.has(kept) && notes().length === 1, back.stopped ?? [...files.keys()].join(' | '));
+	}
+
 	// You renamed the note in Obsidian; the chat continues: the renamed note is the one updated.
 	const renamed = 'AI/Claude/Chat/2nd Brain/Vault plan (mine).md';
 	files.set(renamed, files.get(md)!);
 	files.delete(md);
-	entry.md = renamed;
+	account.web.index[CHAT]!.md = renamed;
 	turns = [...turns, 'Third question'];
 	updated = '2026-11-08T08:00:00Z';
+	// Renamed on claude.ai too: a note you named yourself keeps your name.
+	chatName = 'Garden of notes';
+	// The rename tests above kept one more earlier version (the rename changed the chat on claude.ai).
+	const versionsBefore = account.web.index[CHAT]!.versions?.length ?? 0;
 	const r4 = await runSync(plugin, account);
-	expect('sync 4: your renamed note is updated, no new one', r4.changedCount === 1 && account.web.index[CHAT]!.md === renamed && notes().length === 1 && files.get(renamed)!.includes('Third question') && account.web.index[CHAT]!.versions?.length === 2);
+	expect('sync 4: your renamed note is updated, no new one', r4.changedCount === 1 && account.web.index[CHAT]!.md === renamed && notes().length === 1 && files.get(renamed)!.includes('Third question') && account.web.index[CHAT]!.versions?.length === versionsBefore + 1);
+	expect('sync 4: a note you renamed keeps your name when the chat is renamed', !(r4.renamed ?? []).length && account.web.index[CHAT]!.title === 'Garden of notes');
+	chatName = 'Plan the vault';
 
 	// Deleted note: written again under the same name, with its version info.
 	files.delete(renamed);
 	const r5 = await runSync(plugin, account);
-	expect('sync 5: deleted note restored with its version info', r5.restored.length === 1 && files.get(renamed)!.includes('earlier_versions: 2'));
+	expect('sync 5: deleted note restored with its version info', r5.restored.length === 1 && files.get(renamed)!.includes(`earlier_versions: ${versionsBefore + 1}`));
 
 	// Include archived chats: off by default, so the archived list is never asked for.
 	expect('archived off: only the normal list is read', listed.length > 0 && listed.every((p) => p.includes('archived=false')), listed.join(' | '));

@@ -28,10 +28,14 @@ import { decryptChat, decryptListing, shallowMessages, type LumoEntry } from './
 import { artifactKey, attachmentKey, collectFiles, extraKey, namesFiles, type CollectedFiles, type LumoAssetContent } from './assets';
 import { renderLumoTranscript, type LumoFileLinks } from './transcript';
 import { ASSET_GENERATED_DOC, ASSET_GENERATED_IMAGE, type LumoChat, type LumoWireConversation, type LumoWireSpace } from './types';
+import { followTitles, renamedLog } from '../title-follow';
 
 const MAX_PAGES = 300; // a guard against an endless paging loop
 
 export interface LumoSyncResult {
+	/** Notes renamed because the chat was renamed at the provider (title-follow.ts). */
+	renamed?: string[];
+	renameFailed?: string[];
 	listed: number;
 	filteredOut: number;
 	unchanged: number;
@@ -138,6 +142,9 @@ export async function saveLumoChats(
 	});
 	const noteOf = (chat: LumoChat, link: string): string => tagAccount(renderLumoTranscript(chat, link, linksFor(chat.id), g.showReasoning !== false), account.label);
 
+	// Renamed in Lumo since: the note and its files take the new name (title-follow.ts).
+	const titles = await followTitles(app, plugin.settings, items.map((it) => ({ id: it.uuid, title: it.name })), (id) => g.index[id], result);
+	if (titles.changed) await plugin.saveSettings();
 	const todo = pickTodo(items, g.index);
 	const queued = new Set(todo.map((t) => t.item.uuid));
 	const lost = (it: ListItem): boolean => {
@@ -240,7 +247,7 @@ export async function saveLumoChats(
 		recordEdit(result.edits, note, md);
 		// A star taken away since the last version must not stay in the note as if you had added it.
 		if (starred) await setNoteFlag(app, md, 'starred', starred(item));
-		g.index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, ...(filesChecked ? { outputsChecked: filesChecked } : {}), ...(starred ? { flagged: starred(item) } : {}) };
+		g.index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, title: item.name.trim() || undefined, ...(filesChecked ? { outputsChecked: filesChecked } : {}), ...(starred ? { flagged: starred(item) } : {}) };
 		await plugin.saveSettings();
 		if (isBackfill) {
 			if (gotFiles) result.backfilledChats++;
@@ -343,6 +350,7 @@ async function writeLog(plugin: AIChatBridge, account: LumoAccount, r: LumoSyncR
 	if (r.backfilledChats) parts.push(`files added to ${r.backfilledChats} chat${r.backfilledChats === 1 ? '' : 's'} saved earlier`);
 	if (r.flagChanges) parts.push(`starred updated on ${r.flagChanges} note${r.flagChanges === 1 ? '' : 's'}`);
 	if (r.filesSkipped.length) parts.push(`files skipped: ${r.filesSkipped.slice(0, 10).join('; ')}${r.filesSkipped.length > 10 ? ` +${r.filesSkipped.length - 10} more` : ''}`);
+	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	if (r.failed.length) parts.push(`could not decrypt: ${r.failed.slice(0, 10).join(', ')}`);
 	let line = `- [[${dailyNoteName(now)}]] ${time} – **${withAccount('Lumo', plugin.settings.lumo, account)}:** ${parts.join(', ')}`;

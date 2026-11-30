@@ -5,6 +5,11 @@
 ### Changed
 - **Ready for translation** - every interface text (commands, settings, notices, dialogs) now comes from one English file, `src/i18n/locales/en.json`, and follows Obsidian's language. Nothing looks different yet: no other language is included. A missing translation always shows English.
 
+## 0.57.0 - 2026-11-30
+
+### Added
+- **Renamed chats are renamed in your vault** - rename a chat on claude.ai, ChatGPT, Lumo, Gemini, AI Studio, Claude Code (cloud, local or the desktop app), Codex (cloud or the app) or Hermes, and the next sync renames its note, raw file, earlier versions and saved-files folders to match, keeping the date. Links follow. A note you renamed yourself keeps your name. A rename that cannot be done (a locked file) never stops the sync: the log names it and the next sync tries again.
+
 ## 0.56.2 - 2026-11-27
 
 ### Fixed

@@ -94,7 +94,12 @@ const api = {
 const s = normalizeSettings({ orgId: 'aaaaaaaa-0000-4000-8000-000000000001', maxChatsPerRun: 0}).settings;
 const account = s.claude[0]!;
 expect('settings: cloud sessions on by default', account.web.cloudSessions === true);
-const ctx = (): CloudSyncContext => ({ app: { vault } as never, settings: s, account, api: api as never, delayMs: 0, progress: () => undefined, save: async () => undefined, sleep: async () => undefined });
+const renameFile = async (f: { path: string }, to: string) => {
+	if (files.has(to)) throw new Error('exists ' + to);
+	files.set(to, files.get(f.path)!);
+	files.delete(f.path);
+};
+const ctx = (): CloudSyncContext => ({ app: { vault, fileManager: { renameFile } } as never, settings: s, account, api: api as never, delayMs: 0, progress: () => undefined, save: async () => undefined, sleep: async () => undefined });
 
 sessionList = [listEntry(CLOUD, 'anthropic_cloud', 'idle', '2026-11-10T13:00:09Z'), listEntry(BRIDGE, 'bridge', 'idle', '2026-11-10T13:00:09Z'), listEntry(RUNNING, 'anthropic_cloud', 'running', '2026-11-10T14:00:00Z', 'Busy')];
 eventsOf[CLOUD] = BASE_EVENTS;
@@ -136,6 +141,16 @@ requested.length = 0;
 const r4 = emptyCloudResult();
 await syncClaudeCloud(ctx(), r4);
 expect('restore: deleted transcript written again without asking claude.ai', r4.restored.length === 1 && files.has(latest) && !requested.some((p) => p.includes('/events')));
+
+// Renamed on claude.ai: note and raw file take the new title, nothing fetched again.
+sessionList = [listEntry(CLOUD, 'anthropic_cloud', 'idle', '2026-11-11T09:00:00Z', 'README links fixed')];
+requested.length = 0;
+const rn = emptyCloudResult();
+await syncClaudeCloud(ctx(), rn);
+const en = account.web.cloudIndex![CLOUD]!;
+const mdNew = `${code}/notes-app/2026-11-10 README links fixed.md`;
+expect('rename: session renamed on claude.ai -> note and raw file renamed, no events fetched', en.md === mdNew && files.has(mdNew) && !files.has(latest) && en.json === `${s.rawRoot}/${code}/notes-app/2026-11-10 README links fixed.json` && files.has(en.json) && (rn.renamed ?? []).length === 1 && !requested.some((p) => p.includes('/events')), JSON.stringify({ md: en.md, json: en.json, rn: rn.renamed }));
+expect('rename: earlier version renamed with it', (en.versions?.[0]?.files[0] ?? '').includes('README links fixed (version ') && files.has(en.versions![0]!.files[0]!));
 
 // Moving the folder in Obsidian: the history follows, nothing is restored.
 followRename(s, `${code}/notes-app`, `${code}/notes-app-moved`);
