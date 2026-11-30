@@ -125,13 +125,22 @@ async function testChatGpt() {
 		const h = f.init.headers as Record<string, string>;
 		expect('ChatGPT: generated files go through the browser storage, redirects left to the caller', f.url === href && f.init.redirect === 'manual' && h.Authorization === 'Bearer login-key-456');
 
-		const ready = fakeTransport(answer(200, { 'content-type': 'application/json' }, '{"items":[]}'));
-		const made = GptApi.fromTransport({ provider: 'chatgpt', id: 'g2' }, ready.t, 'dev-2', 'Link/2');
-		Object.assign(made, { token: 'link-key-789' }); // connect() would fetch the page key
+		const KEY = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyJ9.c2lnbmF0dXJlLXZhbHVlLTEyMw';
+		const withPage = (html: string) => {
+			const r = fakeTransport(answer(200, { 'content-type': 'application/json' }, '{"items":[]}'));
+			const t = Object.assign(r.t, { siteValue: async () => null, fetchInBrowser: async () => new Response(html, { status: 200 }) });
+			return { ...r, t };
+		};
+		const ready = withPage(`<script>window.__x={"accessToken":"${KEY}"}</script>`);
+		const made = await GptApi.connectWith({ provider: 'chatgpt', id: 'g2' }, ready.t, 'dev-2', 'Link/2');
 		await made.get(made.listPath(0, false));
 		const r = ready.sent[0]!;
-		expect('GptApi.fromTransport sends list request through the given transport', ready.sent.length === 1 && r.url.startsWith('https://chatgpt.com/backend-api/conversations?') && (made as unknown as { transport: Transport }).transport === ready.t);
-		expect('GptApi.fromTransport: device ID and browser name as given, no cookie', r.headers['OAI-Device-Id'] === 'dev-2' && r.headers['User-Agent'] === 'Link/2' && r.headers.Cookie === '');
+		expect('GptApi.fromTransport sends list request through the given transport', ready.sent.length === 1 && r.url.startsWith('https://chatgpt.com/backend-api/conversations?'));
+		expect('GptApi.connectWith: list request carries the key from the page, device ID and browser name as given, no cookie', r.headers.Authorization === `Bearer ${KEY}` && r.headers['OAI-Device-Id'] === 'dev-2' && r.headers['User-Agent'] === 'Link/2' && r.headers.Cookie === '');
+		expect('GptApi.connectWith: inventory key is made', made.inventoryKey.startsWith('session:') || made.inventoryKey.startsWith('account:'));
+		const noKey = withPage('<html>please log in</html>');
+		const err = await GptApi.connectWith({ provider: 'chatgpt', id: 'g3' }, noKey.t, null, 'Link/3').then(() => null, (e: unknown) => e);
+		expect('GptApi.connectWith: a page without a key stops, as connect does for the Browser link', err instanceof Error && err.name === 'BrowserLinkUnavailable' && noKey.sent.length === 0, String(err));
 	} finally {
 		testHooks.requestUrl = null;
 	}

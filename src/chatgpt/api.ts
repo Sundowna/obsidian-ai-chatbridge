@@ -184,16 +184,40 @@ export class GptApi {
 			if (!cookie) throw new StopError('Not logged in to ChatGPT. Select "Log in" for this account in the plugin settings.');
 			api = new GptApi(login, cookie, null, loginUserAgent(login), null);
 		}
+		api.chosen = transport; // the other branches take the transport made above; fromTransport sets it itself
+		api.mode = viaLink ? 'transport' : pasted ? 'pasted' : 'window';
+		await api.fetchKey();
+		return api;
+	}
+
+	/** What carries the login: the login window, a pasted cookie, or a transport that sends it itself. */
+	private mode: 'window' | 'pasted' | 'transport' = 'transport';
+
+	/** A reader on a ready transport, with its page key fetched. What outside callers (a browser extension) use. */
+	static async connectWith(login: LoginRef, transport: Transport, deviceId: string | null, ua: string): Promise<GptApi> {
+		const api = GptApi.fromTransport(login, transport, deviceId, ua);
+		await api.fetchKey();
+		return api;
+	}
+
+	/**
+	 * Fetches the page key (and the workspace and inventory key from it). Needed once before any
+	 * request that carries the key. Stops, as `connect` does, when the page holds none.
+	 */
+	async fetchKey(): Promise<void> {
+		const transport = this.transport;
+		const login = this.login;
+		const viaLink = this.mode === 'transport';
+		const pasted = this.mode === 'pasted';
 		let html: string;
-		api.chosen = transport;
 		if (!pasted && transport.canFetchInBrowser()) {
 			// Through the login window's own storage, so the renewed login cookie chatgpt.com
 			// sends back is kept there. Before 0.33 it was dropped, and after some days the
 			// stored login no longer counted (seen 2026-11-16).
-			html = await api.loginPage();
-			if (!viaLink) api.cookie = await cookieHeader(login);
+			html = await this.loginPage();
+			if (!viaLink) this.cookie = await cookieHeader(login);
 		} else {
-			html = (await api.request('/', 'text/html', false, false)).text;
+			html = (await this.request('/', 'text/html', false, false)).text;
 		}
 		const token = findAccessToken(html);
 		if (!token && viaLink) throw new BrowserLinkUnavailable('not-logged-in', 'ChatGPT');
@@ -201,19 +225,18 @@ export class GptApi {
 		// window's own login: a pasted cookie or the Browser link says nothing about it (as for Claude).
 		if (!pasted && !viaLink) noteLoginAccepted(login, !!token);
 		if (!token) {
-			recordError(api.source, { service: 'ChatGPT', method: 'GET', url: `${ORIGIN}/`, status: 200, headers: { 'content-type': 'text/html' }, body: html, message: 'the chatgpt.com page held no login key', secrets: api.secrets });
+			recordError(this.source, { service: 'ChatGPT', method: 'GET', url: `${ORIGIN}/`, status: 200, headers: { 'content-type': 'text/html' }, body: html, message: 'the chatgpt.com page held no login key', secrets: this.secrets });
 			const fix = pasted ? 'the pasted session cookie may have expired – paste a fresh one or log in instead' : 'select "Log out", then "Log in" for this account in the plugin settings';
-			throw new StopError(`chatgpt.com did not hand out a login key – ${fix}. If that does not help, send this to Claude: ${api.redact(describePage(html))}`);
+			throw new StopError(`chatgpt.com did not hand out a login key – ${fix}. If that does not help, send this to Claude: ${this.redact(describePage(html))}`);
 		}
-		api.token = token;
+		this.token = token;
 		// Use the workspace cookie from the same snapshot used for requests.
-		const workspace = viaLink ? await transport.siteValue('chatgpt-workspace') : /(?:^|;\s*)_account=([^;]+)/.exec(api.cookie)?.[1] ?? null;
+		const workspace = viaLink ? await transport.siteValue('chatgpt-workspace') : /(?:^|;\s*)_account=([^;]+)/.exec(this.cookie)?.[1] ?? null;
 		const identity = inventoryIdentity(token, workspace);
-		api.workspaceId = identity?.[1];
-		api.inventoryKey = identity
+		this.workspaceId = identity?.[1];
+		this.inventoryKey = identity
 			? 'account:' + await fingerprint(JSON.stringify(identity))
 			: 'session:' + await fingerprint(JSON.stringify([token, workspace]));
-		return api;
 	}
 
 	/** The account, so failed answers land in its error log. */
