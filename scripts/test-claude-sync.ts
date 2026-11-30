@@ -2,6 +2,7 @@
 // and the version before is kept as raw JSON. No network: ClaudeApi.get answers from fixtures.
 // Run: npm run test:claude
 
+import { unboxPrompts } from '../src/prompt-box';
 import { TFile, TFolder, testHooks } from 'obsidian';
 import { isOutputPath, outputFiles, outputKey, OUTPUTS_DIR } from '../src/files';
 import { ClaudeApi, chatViewNotOffered, RateLimitError, StopError } from '../src/api';
@@ -622,7 +623,8 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	updated = '2026-11-11T13:00:00Z';
 	turns = [...turns, 'Ninth question'];
 	const pasted = await runSync(plugin, account);
-	const pNote = files.get(account.web.index[CHAT]!.md) ?? '';
+	// Read as written without its prompt box (prompt-box.ts): these tests are about the pasted text.
+	const pNote = unboxPrompts(files.get(account.web.index[CHAT]!.md) ?? '');
 	const pFile = account.web.fileIndex[LONG_KEY] ?? '';
 	expect('#64: a short paste is in the note, every line quoted', !pasted.stopped && pNote.includes('> [!quote] Pasted text\n> Short pasted line one\n>\n> ## A heading inside the paste\n> line three'), pasted.stopped ?? pNote.slice(pNote.indexOf('Pasted') - 20, pNote.indexOf('Pasted') + 200));
 	expect('#64: a heading in a paste never becomes a transcript heading', !/^## A heading/m.test(pNote));
@@ -644,7 +646,7 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	updated = '2026-11-11T14:00:00Z';
 	turns = [...turns, 'Tenth question'];
 	await runSync(plugin, account);
-	const folded = files.get(account.web.index[CHAT]!.md) ?? '';
+	const folded = unboxPrompts(files.get(account.web.index[CHAT]!.md) ?? '');
 	expect('#64: downloads off: the long paste is folded into the note, all of it', folded.includes('> [!quote]- Pasted text (80 lines)\n> Long paste line 1\n') && folded.includes('> Long paste line 80') && !files.has(account.web.fileIndex[LONG_KEY]!));
 	account.web.downloadFiles = true;
 
@@ -664,12 +666,12 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	oldPlugin();
 	const bodiesBefore = bodyRequests;
 	const redraw = await runSync(plugin, account);
-	const redrawn = files.get(e64().md)!;
+	const redrawn = unboxPrompts(files.get(e64().md)!);
 	expect('#64 redraw: an older note gets its pasted text', redraw.redrawn.length === 1 && redrawn.includes('> [!quote] Pasted text\n> Short pasted line one') && redrawn.includes(`[[${sixFile}|six.txt]] (6 lines)`), JSON.stringify(redraw.redrawn));
 	expect('#64 redraw: nothing is asked of claude.ai', bodyRequests === bodiesBefore);
 	expect('#64 redraw: "unread" keeps your value', redrawn.includes('unread: false'));
 	expect('#64 redraw: the log names the note', (files.get('log.md') ?? '').includes('1 older notes redrawn with their pasted text: [[Vault plan (mine)]]'));
-	expect('#64 redraw: only once', e64().pastes === 1 && (await runSync(plugin, account)).redrawn.length === 0 && files.get(e64().md) === redrawn);
+	expect('#64 redraw: only once', e64().pastes === 1 && (await runSync(plugin, account)).redrawn.length === 0 && unboxPrompts(files.get(e64().md)!) === redrawn);
 	oldPlugin();
 	files.set(e64().md, files.get(e64().md)! + '\nMy own line\n');
 	const edited = await runSync(plugin, account);
@@ -683,7 +685,7 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	for (const entry of Object.values(account.web.index)) delete entry.pastes;
 	const savedBefore = Object.keys(account.web.fileIndex).filter((k) => k.startsWith('pasted:')).length;
 	const toNote = await runSync(plugin, account);
-	const whole = files.get(e64().md)!;
+	const whole = unboxPrompts(files.get(e64().md)!);
 	expect('#64 setting "note": the whole long paste is open in the note, no link', toNote.redrawn.length === 1 && whole.includes('> [!quote] Pasted text (80 lines)\n> Long paste line 1\n') && whole.includes('> Long paste line 80') && whole.includes('> [!quote] six.txt (6 lines)') && !whole.includes(`[[${pFile}|`), JSON.stringify({ r: toNote.redrawn, long: whole.includes('> [!quote] Pasted text (80 lines)\n> Long paste line 1\n'), all: whole.includes('> Long paste line 80'), six: whole.includes('> [!quote] six.txt (6 lines)'), link: whole.includes(`[[${pFile}|`) }));
 	expect('#64 setting "note": no paste files saved', toNote.filesSaved === 0 && Object.keys(account.web.fileIndex).filter((k) => k.startsWith('pasted:')).length === savedBefore);
 	updated = '2026-11-11T15:30:00Z';

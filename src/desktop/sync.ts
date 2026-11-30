@@ -3,6 +3,7 @@
 // Like the other providers, a session has one note: when it goes on, the note is rewritten and
 // a raw copy that no longer contains the earlier one is kept as a version (see versions.ts).
 
+import { asNote } from '../prompt-box';
 import { localEntries, relinkMissing } from '../reindex';
 import { FileSystemAdapter, TFile } from 'obsidian';
 import type AIChatBridge from '../main';
@@ -335,7 +336,7 @@ export async function runDesktopSync(
 					// Transcript deleted from the vault: write it again under the same name, so links stay valid.
 					const folder = entry.md.split('/').slice(0, -1).join('/');
 					await ensureFolder(app, folder);
-					const md = withVersionInfo(tagAccount(renderDesktopTranscript(session, { source: file.path, rawFileName: entry.raw && exists(entry.raw) ? rawLink(folder, entry.raw) : undefined, files: savedFiles(entry) }), owner.label), entry.versions, folder);
+					const md = asNote(withVersionInfo(tagAccount(renderDesktopTranscript(session, { source: file.path, rawFileName: entry.raw && exists(entry.raw) ? rawLink(folder, entry.raw) : undefined, files: savedFiles(entry) }), owner.label), entry.versions, folder));
 					await createNew(app, entry.md, md);
 					entry.noteHash = noteHash(md);
 					result.restored.push(entry.md.split('/').pop()!.replace(/\.md$/, ''));

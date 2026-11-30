@@ -537,6 +537,8 @@
 	"settings.general.notes.edited.name": "Quand une note modifiée reçoit une mise à jour",
 	"settings.general.notes.edited.overwrite": "Écraser",
 	"settings.general.notes.heading": "Notes",
+	"settings.general.notes.promptBox.desc": "Vos messages sont écrits dans un encadré arrondi à droite, comme dans les chats, avec leur titre aussi à droite ; un long message est replié. S'applique aux notes écrites à partir de maintenant ; une note enregistrée change la prochaine fois que sa conversation est écrite. Désactivé : vos messages sont du texte simple.",
+	"settings.general.notes.promptBox.name": "Afficher vos messages dans un encadré",
 	"settings.general.raw.folder.empty": "Vide : les fichiers bruts restent à côté de leurs transcriptions. Tant que ce réglage est actif, les champs de dossier JSON des comptes sont masqués et inutilisés.",
 	"settings.general.raw.folder.name": "Dossier des fichiers bruts",
 	"settings.general.raw.folder.off": "Désactivé : chaque compte choisit ses propres dossiers JSON dans ses paramètres de dossier, ou garde les fichiers bruts à côté des transcriptions.",

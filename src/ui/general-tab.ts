@@ -6,6 +6,7 @@ import { formatClock, reindexText } from '../main';
 import { ConfirmModal } from './modals';
 import { DEFAULT_SETTINGS, MIN_DELAY_SECONDS, MIN_INTERVAL_MINUTES } from '../settings';
 import { allRawMoves } from '../raw-move';
+import { setPromptBox } from '../prompt-box';
 import { rawFolderSetting, rawMoveRow, type PanelContext } from './fields';
 import type { EditedPolicy } from '../versions';
 import { remoteSection } from './remote-section';
@@ -82,6 +83,17 @@ export function generalTab(ctx: PanelContext, el: HTMLElement): void {
 					s.editedNotes = v as EditedPolicy;
 					await save();
 				}),
+		);
+
+	new Setting(el)
+		.setName(t('settings.general.notes.promptBox.name'))
+		.setDesc(t('settings.general.notes.promptBox.desc'))
+		.addToggle((tg) =>
+			tg.setValue(s.promptBox).onChange(async (on) => {
+				s.promptBox = on;
+				setPromptBox(on);
+				await save();
+			}),
 		);
 
 	new Setting(el).setName(t('settings.general.raw.heading')).setHeading();

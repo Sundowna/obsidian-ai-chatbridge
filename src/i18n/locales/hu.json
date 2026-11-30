@@ -512,6 +512,8 @@
 	"settings.general.notes.edited.name": "Ha egy szerkesztett jegyzet frissítést kap",
 	"settings.general.notes.edited.overwrite": "Felülírás",
 	"settings.general.notes.heading": "Jegyzetek",
+	"settings.general.notes.promptBox.desc": "Az üzeneteid jobb oldalon, lekerekített keretben jelennek meg, mint a csevegőablakban, a címsoruk is jobbra kerül; a hosszú üzenet össze van csukva. A mostantól írt jegyzetekre vonatkozik; egy mentett jegyzet akkor változik, amikor a csevegése legközelebb íródik. Ki: az üzeneteid egyszerű szövegek.",
+	"settings.general.notes.promptBox.name": "Üzeneteid megjelenítése keretben",
 	"settings.general.raw.folder.empty": "Üres: a nyers fájlok az átirataik mellett maradnak. Amíg ez be van kapcsolva, a fiókok JSON-mappa mezői rejtve vannak, és nincsenek használatban.",
 	"settings.general.raw.folder.name": "Nyersfájl-mappa",
 	"settings.general.raw.folder.off": "Kikapcsolva: minden fiók a saját mappabeállításaiban választja ki a JSON-mappáit, vagy az átiratok mellett tartja a nyers fájlokat.",

@@ -73,6 +73,7 @@ async function testAutomaticResume() {
 			registerInterval: () => 0,
 			registerEvent: () => {},
 			registerMarkdownPostProcessor: () => {},
+			registerEditorExtension: () => {},
 		});
 		await p.onload();
 		return p;
@@ -257,6 +258,7 @@ async function testOtherProviderRetry() {
 			registerInterval: () => 0,
 			registerEvent: () => {},
 			registerMarkdownPostProcessor: () => {},
+			registerEditorExtension: () => {},
 		});
 		await p.onload();
 		return p;

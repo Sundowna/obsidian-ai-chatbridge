@@ -209,7 +209,7 @@ function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: Paste
 }
 
 function speaker(sender: string): string {
-	if (sender === 'human') return 'Human';
+	if (sender === 'human') return 'You';
 	if (sender === 'assistant') return 'Claude';
 	return sender;
 }

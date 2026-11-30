@@ -3,6 +3,7 @@
 // Optional: DESKTOP_LIVE=1 also runs a sync of the real session files on this computer into an
 // in-memory vault (read-only on disk) and prints where each session would be saved.
 
+import { unboxPrompts } from '../src/prompt-box';
 import { parseClaudeSession, cleanClaudePrompt } from '../src/desktop/claude-code';
 import { codexTitles, parseCodexSession } from '../src/desktop/codex';
 import { renderDesktopTranscript, sessionFolderName } from '../src/desktop/render';
@@ -769,7 +770,7 @@ async function filesTest() {
 	expect('files: file gone from disk rebuilt from the session', saved.some((x) => x.endsWith('/Gone.md') && text(x) === 'Hello vault'));
 	expect('files: image in Attachments', saved.some((x) => x.endsWith('/Attachments/2026-11-12 Fix this/Image 1.png')));
 	const md = [...files.keys()].find((x) => x.endsWith('Fix this.md'))!;
-	const t = text(md);
+	const t = unboxPrompts(text(md)); // about the files, so read without the prompt box
 	expect('files: image shown in your message', /## You[^\n]*\n\n!\[\[[^\]]*Image 1\.png\]\]\n\nFix this/.test(t), t.slice(0, 700));
 	expect('files: vault note linked in place, not copied', t.includes('[[Notes/In vault.md|In vault.md]]'), t.slice(t.indexOf('## Files')));
 	expect('files: online links listed', t.includes('[My page](https://claude.ai/artifact/NEW1)') && t.includes('[Plan doc](https://claude.ai/artifact/DOC1) (Claude Doc)'));
@@ -841,7 +842,7 @@ async function codexFilesTest() {
 	expect('codex files: attached file copied', saved.some((x) => x.endsWith('/Attachments/2026-11-12 Extend the script/notes.ahk') && text(x) === 'F7::Send x'));
 	expect('codex files: changed file from disk, new file from the thread', saved.some((x) => x.endsWith('/Plan.md') && text(x) === '# Plan v2') && saved.some((x) => x.endsWith('/Notes.md') && text(x) === 'Kept'));
 	const md = [...files.keys()].find((x) => x.endsWith('Extend the script.md'))!;
-	const t = text(md);
+	const t = unboxPrompts(text(md)); // about the files, so read without the prompt box
 	expect('codex files: links in your message and Files section', /📎 \[\[[^\]]*notes\.ahk\|notes\.ahk\]\]\nExtend the script/.test(t) && /!\[\[[^\]]*Image 1\.png\]\]/.test(t) && /### Artifacts[\s\S]*Plan\.md[\s\S]*Notes\.md/.test(t), t.slice(t.indexOf('## You')));
 }
 

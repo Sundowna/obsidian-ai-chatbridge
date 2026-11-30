@@ -512,6 +512,8 @@
 	"settings.general.notes.edited.name": "Quando uma nota editada recebe uma atualização",
 	"settings.general.notes.edited.overwrite": "Sobrescrever",
 	"settings.general.notes.heading": "Notas",
+	"settings.general.notes.promptBox.desc": "Suas mensagens são escritas em uma caixa arredondada à direita, como nas telas de chat, com o título também à direita; uma mensagem longa fica recolhida. Vale para as notas escritas a partir de agora; uma nota salva muda na próxima vez que o chat dela for escrito. Desligado: suas mensagens são texto simples.",
+	"settings.general.notes.promptBox.name": "Mostrar suas mensagens em uma caixa",
 	"settings.general.raw.folder.empty": "Vazio: os arquivos brutos ficam junto às transcrições. Enquanto isto estiver ativado, os campos de pasta JSON das contas ficam ocultos e não são usados.",
 	"settings.general.raw.folder.name": "Pasta de arquivos brutos",
 	"settings.general.raw.folder.off": "Desativado: cada conta escolhe as próprias pastas JSON nas configurações de pasta dela, ou mantém os arquivos brutos junto às transcrições.",

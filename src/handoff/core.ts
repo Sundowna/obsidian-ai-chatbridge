@@ -7,6 +7,7 @@
 
 import { withAccount } from '../accounts';
 import { localDateTime } from '../naming';
+import { unboxPrompts } from '../prompt-box';
 import type { Settings } from '../settings';
 
 /** One synced chat note. */
@@ -86,7 +87,8 @@ const ASK_MAX = 160;
 
 /** Your last message in a transcript note, on one line and shortened; '' when there is none. */
 export function lastAsk(note: string): string {
-	const sections = note.replace(/\r\n/g, '\n').split(/^## /m).slice(1);
+	// A message in a prompt box (prompt-box.ts) reads as its plain text.
+	const sections = unboxPrompts(note).split(/^## /m).slice(1);
 	for (let i = sections.length - 1; i >= 0; i--) {
 		const [head, ...rest] = sections[i]!.split('\n');
 		if (!/^(You|Human)\b/.test(head ?? '')) continue;

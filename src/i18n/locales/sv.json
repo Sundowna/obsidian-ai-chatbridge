@@ -512,6 +512,8 @@
 	"settings.general.notes.edited.name": "När en redigerad anteckning får en uppdatering",
 	"settings.general.notes.edited.overwrite": "Skriv över",
 	"settings.general.notes.heading": "Anteckningar",
+	"settings.general.notes.promptBox.desc": "Dina meddelanden skrivs i en rundad ruta till höger, som i chattarna, med rubriken också till höger; ett långt meddelande är hopfällt. Gäller anteckningar som skrivs från och med nu; en sparad anteckning ändras nästa gång dess chatt skrivs. Av: dina meddelanden är vanlig text.",
+	"settings.general.notes.promptBox.name": "Visa dina meddelanden i en ruta",
 	"settings.general.raw.folder.empty": "Tomt: råfiler stannar bredvid sina transkriptioner. Medan detta är på är kontonas JSON-mappfält dolda och används inte.",
 	"settings.general.raw.folder.name": "Råfilsmapp",
 	"settings.general.raw.folder.off": "Av: varje konto väljer sina egna JSON-mappar i sina mappinställningar, eller behåller råfilerna bredvid transkriptionerna.",

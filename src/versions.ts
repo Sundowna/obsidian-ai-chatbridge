@@ -7,6 +7,7 @@
 
 import { normalizePath, TFile, type App } from 'obsidian';
 import { localStamp } from './naming';
+import { asNote, unboxPrompts } from './prompt-box';
 import { dirOf, rawLink } from './raw-folders';
 import type { NoteState, RawVersion } from './types';
 import { createNew, ensureFolder, findFile, writeOver } from './vaultio';
@@ -216,8 +217,9 @@ function turns(body: string): string[] {
  * continued does; a note whose text you changed does not.
  */
 export function continues(oldMd: string, newMd: string): boolean {
-	const kept = new Set(turns(bodyOf(newMd)));
-	return turns(bodyOf(oldMd)).every((t) => kept.has(t));
+	// With or without prompt boxes: a note written before the switch changed still counts as the same text.
+	const kept = new Set(turns(bodyOf(unboxPrompts(newMd))));
+	return turns(bodyOf(unboxPrompts(oldMd))).every((t) => kept.has(t));
 }
 
 /**
@@ -250,7 +252,8 @@ function editsPath(app: App, mdPath: string, now: Date): string {
  * stay. If you edited the text, the setting decides: save your version as a copy first
  * (default), leave the note alone, or overwrite it.
  */
-export async function writeNote(app: App, mdPath: string, md: string, o: NoteWriteOptions): Promise<NoteWrite> {
+export async function writeNote(app: App, mdPath: string, transcript: string, o: NoteWriteOptions): Promise<NoteWrite> {
+	const md = asNote(transcript);
 	const file = fileAt(app, mdPath);
 	if (!file) {
 		await ensureFolder(app, dirOf(mdPath));
