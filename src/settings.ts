@@ -278,6 +278,8 @@ export interface Settings {
 	editedNotes: EditedPolicy;
 	/** Your messages in a rounded box on the right, the heading above it too (see prompt-box.ts). */
 	promptBox: boolean;
+	/** What the saved notes were last brought in line with (undefined = never: notes saved before 0.59.1 have no boxes). */
+	promptBoxNotes?: boolean;
 	/** Always at least one. The first account also receives desktop sessions no account claims. */
 	claude: ClaudeAccount[];
 	chatgpt: ChatgptAccount[];

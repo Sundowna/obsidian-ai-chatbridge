@@ -93,6 +93,7 @@ export function generalTab(ctx: PanelContext, el: HTMLElement): void {
 				s.promptBox = on;
 				setPromptBox(on);
 				await save();
+				void plugin.applyPromptBoxToNotes();
 			}),
 		);
 

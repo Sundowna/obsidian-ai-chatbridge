@@ -13,6 +13,7 @@ import { allEntries, refreshEntries, relinkMissing, webEntries } from '../src/re
 import type { IndexEntry, ListItem } from '../src/types';
 import { addVersion, bodyOf, carryProperties, continues, withFlag, keepNoteAsVersion, keepVersion, noteHash, splitNote, versionPath, wasEdited, withVersionInfo, writeNote } from '../src/versions';
 import { findFile, freeFileName } from '../src/vaultio';
+import { retrofitPromptBoxes } from '../src/prompt-box-retrofit';
 import { boxPrompts, FOLD_TITLE, isBoxedYouHeading, LONG_CHARS, LONG_LINES, setPromptBox, unboxPrompts } from '../src/prompt-box';
 import { followTitle, renamedStem } from '../src/title-follow';
 import { lookupParts, readWrite } from './fake-vault';
@@ -407,6 +408,54 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		expect('prompt box off: your messages are written as plain text', files.get('P/Off.md') === chat('Hello'));
 		setPromptBox(true);
 		expect('prompt box: a note written before the switch changed still holds every old turn (no false "edited")', continues(chat('Hello'), boxPrompts(chat('Hello'))) && continues(boxPrompts(chat('Hello')), chat('Hello')));
+		// Saved notes brought in line (prompt-box-retrofit.ts).
+		{
+			const v = fakeVault();
+			const s = normalizeSettings({}).settings;
+			const plainNote = `---
+uuid: a
+---
+## You · 1
+
+Look at this
+
+![[Attachments/x/photo.png]]
+📎 [[Attachments/x/notes.md|notes.md]]
+
+## Claude · 1
+
+Nice photo
+`;
+			const editedNote = `---
+uuid: b
+---
+## You · 1
+
+Hi
+
+My own remark
+`;
+			v.files.set('C/A.md', plainNote);
+			v.files.set('C/B.md', editedNote);
+			s.claude[0]!.web.index = {
+				a: { updated_at: 'x', md: 'C/A.md', json: 'R/A.json', noteHash: noteHash(plainNote) },
+				b: { updated_at: 'x', md: 'C/B.md', json: 'R/B.json', noteHash: 'not-this-text' },
+				c: { updated_at: 'x', md: 'C/Gone.md', json: 'R/C.json' },
+			} as never;
+			const r = await retrofitPromptBoxes(v.app, s, true);
+			const a = v.files.get('C/A.md')!;
+			expect('retrofit: saved notes get their messages boxed, picture and file links kept inside the box', a.includes('> [!prompt]\n> Look at this\n>\n> ![[Attachments/x/photo.png]]\n> 📎 [[Attachments/x/notes.md|notes.md]]\n\n## Claude · 1\n\nNice photo') && r.changed === 2 && r.checked === 2, a);
+			expect('retrofit: a note as the plugin wrote it still counts as unedited (fingerprint follows)', s.claude[0]!.web.index.a!.noteHash === noteHash(a));
+			expect('retrofit: a note you edited is boxed too but still counts as edited', v.files.get('C/B.md')!.includes('> [!prompt]') && s.claude[0]!.web.index.b!.noteHash === 'not-this-text');
+			expect('retrofit: a missing note is skipped, nothing is created', !v.files.has('C/Gone.md'));
+			expect('retrofit: a second run changes nothing', (await retrofitPromptBoxes(v.app, s, true)).changed === 0);
+			const off = await retrofitPromptBoxes(v.app, s, false);
+			expect('retrofit off: the boxes come out again, the note is exactly as before', off.changed === 2 && v.files.get('C/A.md') === plainNote && v.files.get('C/B.md') === editedNote && s.claude[0]!.web.index.a!.noteHash === noteHash(plainNote));
+			let calls = 0;
+			const stopped = await retrofitPromptBoxes(v.app, s, true, () => calls++ > 0);
+			expect('retrofit: stops when asked (the plugin unloads)', stopped.checked === 1);
+			expect('retrofit: what the notes were brought in line with is remembered in the settings', normalizeSettings({ promptBoxNotes: true, claude: [] }).settings.promptBoxNotes === true && normalizeSettings({}).settings.promptBoxNotes === undefined);
+		}
 		expect('prompt box: the setting is on by default, and a saved "off" stays off', normalizeSettings({}).settings.promptBox === true && normalizeSettings({ promptBox: false, claude: [] }).settings.promptBox === false);
 	}
 

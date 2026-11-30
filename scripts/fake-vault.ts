@@ -23,6 +23,11 @@ export function readWrite<T extends Content>(files: Map<string, T>, asText = tru
 		cachedRead: async (f: Named) => text(files.get(f.path)),
 		readBinary: async (f: Named) => bytes(files.get(f.path)),
 		modify: async (f: Named, d: string) => void files.set(f.path, d as T),
+		process: async (f: Named, fn: (current: string) => string) => {
+			const next = fn(text(files.get(f.path)));
+			files.set(f.path, next as T);
+			return next;
+		},
 		modifyBinary: async (f: Named, d: ArrayBuffer) => void files.set(f.path, (asText ? text(d) : d) as T),
 		createBinary: async (p: string, d: ArrayBuffer) => {
 			if (files.has(p)) throw new Error('exists ' + p);

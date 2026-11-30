@@ -185,6 +185,7 @@ export function normalizeSettings(loaded: unknown): { settings: Settings; migrat
 			rawRoot: saved.rawRoot ?? DEFAULT_SETTINGS.rawRoot,
 			editedNotes: EDITED_POLICIES.includes(saved.editedNotes as EditedPolicy) ? (saved.editedNotes as EditedPolicy) : DEFAULT_SETTINGS.editedNotes,
 			promptBox: saved.promptBox ?? DEFAULT_SETTINGS.promptBox,
+			promptBoxNotes: saved.promptBoxNotes,
 			claude: hydratedClaude,
 			chatgpt: chatgpt.map(hydrateGpt),
 			lumo: saved.lumo?.length ? saved.lumo.map(hydrateLumo) : firstLumo(hydratedClaude[0]!.web.chatFolder),
