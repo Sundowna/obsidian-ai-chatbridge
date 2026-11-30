@@ -5,6 +5,7 @@
 
 import type { Provider } from './login';
 import type { Settings } from './settings';
+import { cancelTimer, startTimer } from './timers';
 
 /** Where the log file is read and written: the subset of Obsidian's DataAdapter this module uses. */
 export interface LogStore {
@@ -139,8 +140,8 @@ function scheduleSave(): void {
 		}
 	}
 	if (!adapter || !path) return;
-	if (timer) window.clearTimeout(timer);
-	timer = window.setTimeout(() => {
+	if (timer) cancelTimer(timer);
+	timer = startTimer(() => {
 		timer = null;
 		void writeNow();
 	}, SAVE_DELAY_MS);
@@ -158,7 +159,7 @@ function writeNow(): Promise<void> {
 /** Writes a pending save now (tests, unload). Never throws. */
 export async function flushErrorLog(): Promise<void> {
 	if (timer) {
-		window.clearTimeout(timer);
+		cancelTimer(timer);
 		timer = null;
 		await writeNow();
 	}
@@ -229,13 +230,13 @@ export async function recordFetchAnswer(
 			headers[k] = v;
 		});
 		const late = new Promise<string>((done) => {
-			timer = window.setTimeout(() => done(`[the body did not arrive within ${Math.round(waitMs / 1000)} s]`), waitMs);
+			timer = startTimer(() => done(`[the body did not arrive within ${Math.round(waitMs / 1000)} s]`), waitMs);
 		});
 		body = await Promise.race([res.clone().arrayBuffer(), late]);
 	} catch {
 		body = undefined;
 	} finally {
-		window.clearTimeout(timer);
+		cancelTimer(timer);
 	}
 	recordError(source, { service, method, url, status: res.status, headers, body, message, secrets });
 }

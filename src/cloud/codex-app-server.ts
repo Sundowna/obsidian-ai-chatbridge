@@ -11,6 +11,7 @@
 // page itself reads them; asking thread/turns/list for full steps hangs on long tasks).
 
 import { StopError } from '../api';
+import { cancelTimer, startTimer } from '../timers';
 
 export const CODEX_APP_SERVER_URL = 'wss://codex-cloud-backend.chatgpt.com/';
 
@@ -70,13 +71,13 @@ export class CodexAppServer implements CodexCloudClient {
 			throw new StopError('Could not open the Codex connection (codex-cloud-backend.chatgpt.com).');
 		}
 		await new Promise<void>((resolve, reject) => {
-			const timer = window.setTimeout(() => reject(new StopError('Codex did not answer within 30 s (codex-cloud-backend.chatgpt.com).')), 30_000);
+			const timer = startTimer(() => reject(new StopError('Codex did not answer within 30 s (codex-cloud-backend.chatgpt.com).')), 30_000);
 			socket.onopen = () => {
-				window.clearTimeout(timer);
+				cancelTimer(timer);
 				resolve();
 			};
 			socket.onerror = () => {
-				window.clearTimeout(timer);
+				cancelTimer(timer);
 				reject(new StopError('Codex refused the connection – log in to ChatGPT again in the plugin settings. If that does not help, chatgpt.com may have changed how Codex connects.'));
 			};
 			socket.onclose = socket.onerror;
@@ -105,7 +106,7 @@ export class CodexAppServer implements CodexCloudClient {
 		if (this.closedReason) return Promise.reject(new StopError(`Codex: ${this.closedReason}.`));
 		const id = `chatbridge-${this.next++}`;
 		return new Promise((resolve, reject) => {
-			const timer = window.setTimeout(() => {
+			const timer = startTimer(() => {
 				this.pending.delete(id);
 				reject(new StopError(`Codex did not answer "${method}" within ${Math.round(this.timeoutMs / 1000)} s.`));
 			}, this.timeoutMs);
@@ -113,7 +114,7 @@ export class CodexAppServer implements CodexCloudClient {
 			try {
 				this.socket.send(JSON.stringify({ id, method, params }));
 			} catch {
-				window.clearTimeout(timer);
+				cancelTimer(timer);
 				this.pending.delete(id);
 				reject(new StopError('Could not send to Codex: the connection is gone.'));
 			}
@@ -133,7 +134,7 @@ export class CodexAppServer implements CodexCloudClient {
 		const p = this.pending.get(m.id);
 		if (!p) return;
 		this.pending.delete(m.id);
-		window.clearTimeout(p.timer);
+		cancelTimer(p.timer);
 		if (m.error) {
 			const what = typeof m.error.message === 'string' ? m.error.message : typeof m.error.code === 'number' ? `code ${m.error.code}` : 'unknown';
 			p.reject(new StopError(`Codex answered with an error: ${what.slice(0, 300)}`));
@@ -145,7 +146,7 @@ export class CodexAppServer implements CodexCloudClient {
 		if (this.closedReason) return;
 		this.closedReason = reason;
 		for (const [id, p] of this.pending) {
-			window.clearTimeout(p.timer);
+			cancelTimer(p.timer);
 			p.reject(new StopError(`Codex: ${reason}.`));
 			this.pending.delete(id);
 		}

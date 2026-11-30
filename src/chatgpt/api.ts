@@ -20,6 +20,7 @@ import { sandboxPath } from './files';
 import { CodexAppServer } from '../cloud/codex-app-server';
 import { describePage, fallbackCookie, findAccessToken, inventoryIdentity, maskSecrets } from './token';
 import { recordAnswer, recordError, recordFetchAnswer, type ErrorSource } from '../error-log';
+import { sleepMs } from '../timers';
 
 const ORIGIN = 'https://chatgpt.com';
 /** The headers that carry the login window's login (its cookies and its browser name). */
@@ -454,7 +455,7 @@ export class GptApi {
 
 	/** Pause before a network retry (tests replace it). */
 	protected pause(ms: number): Promise<void> {
-		return new Promise((r) => window.setTimeout(r, ms));
+		return sleepMs(ms);
 	}
 
 	/** The single request used by everything above. Stops on anything but 200 (and 404 if allowed). */

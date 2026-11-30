@@ -1,7 +1,10 @@
 // The browser-safe core (src/core/index.ts) built for the browser, with no Obsidian alias:
 //   1. it builds, and the output names no obsidian, electron or node: module;
 //   2. it exposes everything the standalone extension needs;
-//   3. it reads a chat through a fake transport and renders the note.
+//   3. it reads a chat through a fake transport and renders the note;
+//   4. with no `window` at all (as in an extension's service worker): a failed request is tried
+//      again, the error log saves through a LogStore, and the browser's failures map to the
+//      shared errors (toError).
 // Run: npm run test:core-bundle
 
 import esbuild from 'esbuild';
@@ -19,6 +22,7 @@ function expect(label, ok, detail = '') {
 const NAMES = [
 	'ClaudeApi', 'StopError', 'RateLimitError', 'GptApi', 'GptRateLimitError', 'activeBranch', 'renderTranscript',
 	'renderGptTranscript', 'chatFiles', 'safeTitle', 'safeFileName', 'BrowserLinkUnavailable', 'setPlainRequester', 'InBrowserTransport',
+	'BrowserLinkError', 'toError', 'initErrorLog', 'flushErrorLog',
 ];
 
 let code = '';
@@ -37,7 +41,10 @@ for (const bad of ['"obsidian"', '"electron"', '"node:']) expect(`core: output h
 const dir = mkdtempSync(join(tmpdir(), 'core-bundle-'));
 try {
 	if (code) {
-		globalThis.window = globalThis;
+		// No window stub: the core must run where there is none (a service worker). A service
+		// worker's global scope is `self`; Node has no `self`, so it gets one here, as in a worker.
+		expect('setup: no window is defined', typeof globalThis.window === 'undefined');
+		globalThis.self ??= globalThis;
 		const file = join(dir, 'core.mjs');
 		writeFileSync(file, code);
 		const core = await import(pathToFileURL(file).href);
@@ -71,6 +78,58 @@ try {
 		// The note does not repeat the title (the file name carries it); it carries the chat's ID and link.
 		expect('behaviour: the chat list names the chat, the note links it', page.json[0].name === 'Core bundle chat' && note.includes(`url: https://claude.ai/chat/${UUID}`));
 		expect('behaviour: the note has both messages', note.includes('What is the capital of France?') && note.includes('Paris is the capital.'));
+		expect('behaviour: the second request asks for that chat', typeof asked[1] === 'string' && asked[1].includes(`/chat_conversations/${UUID}`), asked[1]);
+
+		// A request that gets no answer once is tried again (net-retry's pause, about 2 s), without window.
+		let tries = 0;
+		const flaky = {
+			request: async (req) => {
+				tries++;
+				if (tries === 1) throw new Error('connection reset');
+				return transport.request(req);
+			},
+		};
+		const retried = await new core.ClaudeApi(ORG, () => 'k', undefined, flaky).get(api.chatPath(UUID));
+		expect('no window: a failed request is tried again and then succeeds', tries === 2 && retried.json.uuid === UUID, `tries=${tries}`);
+
+		// The error log saves through a LogStore by its own timer, without window.
+		const files = new Map();
+		const store = {
+			exists: async (p) => files.has(p),
+			read: async (p) => files.get(p),
+			write: async (p, d) => { files.set(p, d); },
+		};
+		await core.initErrorLog(store, 'plugin-dir', 'core bundle test');
+		const refusing = { request: async () => ({ status: 500, headers: { 'content-type': 'text/plain' }, arrayBuffer: new TextEncoder().encode('server trouble').buffer, text: 'server trouble', json: null }) };
+		let stopped = false;
+		try {
+			await new core.ClaudeApi(ORG, () => 'k', { provider: 'claude', accountId: 'a1' }, refusing).get(api.chatPath(UUID));
+		} catch (e) {
+			stopped = e instanceof core.StopError;
+		}
+		await new Promise((r) => setTimeout(r, 800)); // longer than the log's save delay (500 ms)
+		const saved = files.get('plugin-dir/error-log.json') ?? '';
+		expect('no window: a 500 stops the read', stopped);
+		expect('no window: the error log saved itself through the LogStore', saved.includes('claude.ai answered 500') && saved.includes('server trouble'), saved.slice(0, 200));
+
+		// The browser's failures, as the extension reports them, become the shared errors.
+		const notLoggedIn = core.toError('not-logged-in', 'whatever');
+		expect('toError: not-logged-in is BrowserLinkUnavailable (not-logged-in)', notLoggedIn instanceof core.BrowserLinkUnavailable && notLoggedIn.reason === 'not-logged-in');
+		const late = core.toError('timeout', '');
+		const noTab = core.toError('no-tab', '');
+		expect('toError: timeout and no-tab are BrowserLinkUnavailable (tab-failed)', late instanceof core.BrowserLinkUnavailable && late.reason === 'tab-failed' && noTab instanceof core.BrowserLinkUnavailable && noTab.reason === 'tab-failed');
+		const refused = core.toError('not-allowed', '');
+		const failed = core.toError('failed', 'Failed to fetch https://claude.ai/x?y=1');
+		expect('toError: not-allowed and failed are BrowserLinkError', refused instanceof core.BrowserLinkError && failed instanceof core.BrowserLinkError
+			&& failed.message === 'The browser could not do this request (failed: Failed to fetch (address)).', failed.message);
+		const linked = new core.InBrowserTransport(async () => { throw core.toError('not-logged-in', ''); });
+		let skipped;
+		try {
+			await linked.openPage('https://claude.ai/new', 'claude', 1000);
+		} catch (e) {
+			skipped = e;
+		}
+		expect('toError: through InBrowserTransport a not-logged-in page names the site', skipped instanceof core.BrowserLinkUnavailable && skipped.reason === 'not-logged-in' && skipped.message.includes('claude.ai'), skipped?.message);
 	}
 } catch (e) {
 	expect('core: loads and reads a chat', false, e instanceof Error ? e.stack ?? e.message : String(e));

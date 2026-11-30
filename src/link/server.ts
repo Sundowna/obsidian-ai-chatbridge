@@ -5,7 +5,7 @@
 // Never logged or shown: tokens, codes, request or answer bodies, headers.
 
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { BrowserLinkError, BrowserLinkUnavailable } from './errors';
+import { BrowserLinkError, BrowserLinkUnavailable, toError } from './errors';
 import { browserKind, isBrowserId, LEGACY_BROWSER, readTokens, writeTokens } from './account';
 import { isExtensionOrigin, isLinkImage, isLinkPage, isLinkTarget, LINK_OPEN_PATH } from './sites';
 import {
@@ -338,7 +338,8 @@ export class LinkServer {
 				return;
 			}
 			if (msg.ok === false) {
-				done(() => p.reject(toError(msg as LinkFailure)));
+				const f = msg as LinkFailure;
+				done(() => p.reject(toError(f.error?.kind, f.error?.message)));
 				return;
 			}
 			const head = msg as FetchHead;
@@ -430,16 +431,5 @@ export class LinkServer {
 	async status(site: string, browser?: string): Promise<boolean> {
 		if (!isLinkPage(site)) throw new BrowserLinkError('Blocked: not a site the Browser link may open.');
 		return ((await this.send({ op: 'status', site }, 15_000, browser)) as StatusAnswer).tabOpen;
-	}
-}
-
-function toError(f: LinkFailure): Error {
-	switch (f.error?.kind) {
-		case 'not-logged-in': return new BrowserLinkUnavailable('not-logged-in');
-		case 'no-tab':
-		case 'timeout': return new BrowserLinkUnavailable('tab-failed');
-		case 'not-allowed': return new BrowserLinkError('The browser refused this request: not on its list of allowed sites.');
-		// The browser's own short reason (e.g. "Failed to fetch"); it never carries an address or a login.
-		default: return new BrowserLinkError(`The browser could not do this request (${f.error?.kind === 'blocked' ? 'blocked' : 'failed'}${typeof f.error?.message === 'string' && f.error.message ? `: ${f.error.message.replace(/https?:\/\/\S+/g, '(address)').slice(0, 120)}` : ''}).`);
 	}
 }

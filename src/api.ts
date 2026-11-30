@@ -121,7 +121,7 @@ export class ClaudeApi {
 		private readonly getKey: () => string | null,
 		/** The account, so failed answers land in its error log. */
 		private readonly source?: ErrorSource,
-		/** How requests reach claude.ai (the account's transport); the login window's by default. */
+		/** How requests reach claude.ai (the account's transport); by default plainRequest (in Obsidian: the login window's requestUrl). */
 		private readonly transport: Pick<Transport, 'request'> = { request: plainRequest },
 		/** The login window whose login is used, so its settings row learns what claude.ai said (#43). Not for a pasted key or the Browser link. */
 		private readonly login?: LoginRef,

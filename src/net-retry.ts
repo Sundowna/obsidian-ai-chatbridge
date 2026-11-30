@@ -4,12 +4,14 @@
 // ChatGPT has done this since 0.41.3 (chatgpt/api.ts, issue #48); this is the same rule
 // for Claude, Gemini, AI Studio and Lumo.
 
+import { sleepMs } from './timers';
+
 /** Pauses before the second and the third try. */
 export const NETWORK_RETRY_WAITS_MS: readonly number[] = [2000, 5000];
 
 /** Replaced by tests so they do not wait. */
 export const netRetry = {
-	pause: (ms: number): Promise<void> => new Promise((r) => window.setTimeout(r, ms)),
+	pause: (ms: number): Promise<void> => sleepMs(ms),
 };
 
 /** Every try failed. `cause` is the last failure. */

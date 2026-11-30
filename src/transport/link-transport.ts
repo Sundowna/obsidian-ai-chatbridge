@@ -7,7 +7,10 @@ import { toBase64, type FetchRequest, type LinkAnswer, type LinkAnswers, type Li
 import type { PastedCookies } from '../login';
 import type { PageAnswer, PageCall, PageValue, ReadyCheck, SitePage, SiteRequest, SiteResponse, SiteValue, Transport } from './types';
 
-/** Performs one request in the browser and gives back its answer. `timeoutMs`: missing = the sender's own. */
+/**
+ * Performs one request in the browser and gives back its answer. The sender owns the timeout:
+ * `timeoutMs` is a hint it must enforce itself (missing = the sender's own).
+ */
 export type LinkSend = (req: LinkRequest, timeoutMs?: number) => Promise<LinkAnswer>;
 
 /** The site each named site value is read from. */
