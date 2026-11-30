@@ -170,6 +170,7 @@
 	"main.reindex.result_other": "Index actualisé : {{n}} chats vérifiés, {{found}}.",
 	"main.reindex.result_many": "Index actualisé : {{n}} chats vérifiés, {{found}}.",
 	"main.reindex.syncRunning": "Une synchronisation est en cours. Actualisez l'index une fois qu'elle est terminée.",
+	"main.relink.found": "AI ChatBridge : {{found}} éléments enregistrés ({{label}}) trouvés à un nouvel emplacement (renommés ou déplacés sur un autre appareil ou en dehors d’Obsidian). L’historique de synchronisation pointe désormais vers eux.",
 	"main.result.archived": "Chats archivés : {{moved}} déplacés, {{skipped}} ignorés, {{failed}} en échec.",
 	"main.result.counts": "{{label}} : {{newCount}} nouveaux, {{changed}} modifiés, {{unchanged}} inchangés{{extra}}.",
 	"main.result.leftForLater": ", {{count}} reportés au prochain passage",
@@ -801,5 +802,6 @@
 	"settings.web.studio.raw.what": "le .json de chaque prompt",
 	"settings.web.studio.sync.desc": "AI Studio conserve vos chats et prompts sous forme de fichiers dans votre Google Drive. Si activé, « Synchroniser » sur ce compte et « Tout synchroniser » les enregistrent aussi.",
 	"settings.web.studio.sync.name": "Synchroniser AI Studio",
-	"settings.web.syncNow": "Synchroniser maintenant"
+	"settings.web.syncNow": "Synchroniser maintenant",
+	"sync.missing.stopped": "{{missing}} sur {{saved}} éléments enregistrés ({{label}}) ne sont pas dans ce coffre, donc rien n’a été restauré ni retéléchargé. Ils ont été recherchés par ID de conversation, comme le fait « Actualiser l’index », sans être trouvés. Si ce coffre se synchronise encore depuis un autre appareil, attendez la fin ; sinon, vérifiez le dossier, puis synchronisez à nouveau."
 }

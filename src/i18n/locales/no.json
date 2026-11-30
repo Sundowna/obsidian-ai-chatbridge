@@ -164,6 +164,7 @@
 	"main.reindex.result_one": "Indeks oppdatert: {{n}} chat sjekket, {{found}}.",
 	"main.reindex.result_other": "Indeks oppdatert: {{n}} chatter sjekket, {{found}}.",
 	"main.reindex.syncRunning": "En synkronisering kjører. Oppdater indeksen når den er ferdig.",
+	"main.relink.found": "AI ChatBridge: {{found}} lagrede ({{label}}) funnet på et nytt sted (omdøpt eller flyttet på en annen enhet eller utenfor Obsidian). Synkroniseringshistorikken peker nå dit.",
 	"main.result.archived": "Arkiverte chatter: {{moved}} flyttet, {{skipped}} hoppet over, {{failed}} mislyktes.",
 	"main.result.counts": "{{label}}: {{newCount}} nye, {{changed}} endret, {{unchanged}} uendret{{extra}}.",
 	"main.result.leftForLater": ", {{count}} venter til neste kjøring",
@@ -762,5 +763,6 @@
 	"settings.web.studio.raw.what": ".json-filen for hver prompt",
 	"settings.web.studio.sync.desc": "AI Studio lagrer chattene og promptene dine som filer i Google Disk. Når dette er på, lagrer \"Synkroniser\" på denne kontoen og \"Synkroniser alle\" også disse.",
 	"settings.web.studio.sync.name": "Synkroniser AI Studio",
-	"settings.web.syncNow": "Synkroniser nå"
+	"settings.web.syncNow": "Synkroniser nå",
+	"sync.missing.stopped": "{{missing}} av {{saved}} lagrede ({{label}}) finnes ikke i dette hvelvet, så ingenting ble gjenopprettet eller lastet ned på nytt. De ble søkt etter med chat-ID, slik «Oppdater indeks» gjør, og ikke funnet. Hvis hvelvet fortsatt synkroniseres fra en annen enhet, vent til det er ferdig; ellers sjekk mappen og synkroniser på nytt."
 }

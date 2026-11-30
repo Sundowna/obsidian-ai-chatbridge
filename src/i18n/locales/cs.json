@@ -176,6 +176,7 @@
 	"main.reindex.result_many": "Index obnoven: zkontrolováno {{n}} chatů, {{found}}.",
 	"main.reindex.result_other": "Index obnoven: zkontrolováno {{n}} chatů, {{found}}.",
 	"main.reindex.syncRunning": "Probíhá synchronizace. Obnovte index, až skončí.",
+	"main.relink.found": "AI ChatBridge: {{found}} uložených položek ({{label}}) nalezeno na novém místě (přejmenováno nebo přesunuto na jiném zařízení či mimo Obsidian). Historie synchronizace teď ukazuje tam.",
 	"main.result.archived": "Archivované chaty: přesunuté {{moved}}, přeskočené {{skipped}}, neúspěšné {{failed}}.",
 	"main.result.counts": "{{label}}: nové {{newCount}}, změněné {{changed}}, beze změny {{unchanged}}{{extra}}.",
 	"main.result.leftForLater": ", ponecháno na příště {{count}}",
@@ -840,5 +841,6 @@
 	"settings.web.studio.raw.what": "soubor .json každého promptu",
 	"settings.web.studio.sync.desc": "AI Studio uchovává vaše chaty a prompty jako soubory na vašem Disku Google. Když je zapnuto, „Synchronizovat“ u tohoto účtu i „Synchronizovat vše“ je uloží také.",
 	"settings.web.studio.sync.name": "Synchronizovat AI Studio",
-	"settings.web.syncNow": "Synchronizovat nyní"
+	"settings.web.syncNow": "Synchronizovat nyní",
+	"sync.missing.stopped": "{{missing}} z {{saved}} uložených položek ({{label}}) v tomto trezoru není, proto nebylo nic obnoveno ani znovu staženo. Hledaly se podle ID chatu, stejně jako u příkazu „Obnovit index“, a nenašly se. Pokud se tento trezor ještě synchronizuje z jiného zařízení, počkejte, až to skončí; jinak zkontrolujte složku a pak synchronizujte znovu."
 }

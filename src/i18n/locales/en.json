@@ -164,6 +164,7 @@
 	"main.reindex.result_one": "Index refreshed: {{n}} chat checked, {{found}}.",
 	"main.reindex.result_other": "Index refreshed: {{n}} chats checked, {{found}}.",
 	"main.reindex.syncRunning": "A sync is running. Refresh the index when it has finished.",
+	"main.relink.found": "AI ChatBridge: {{found}} saved {{label}} found in a new place (renamed or moved on another device or outside Obsidian). The sync history now points there.",
 	"main.result.archived": "Archived chats: {{moved}} moved, {{skipped}} skipped, {{failed}} failed.",
 	"main.result.counts": "{{label}}: {{newCount}} new, {{changed}} changed, {{unchanged}} unchanged{{extra}}.",
 	"main.result.leftForLater": ", {{count}} left for next run",
@@ -762,5 +763,6 @@
 	"settings.web.studio.raw.what": "the .json of each prompt",
 	"settings.web.studio.sync.desc": "AI Studio keeps your chats and prompts as files in your Google Drive. When on, \"Sync\" on this account and \"Sync all\" also save those.",
 	"settings.web.studio.sync.name": "Sync AI Studio",
-	"settings.web.syncNow": "Sync now"
+	"settings.web.syncNow": "Sync now",
+	"sync.missing.stopped": "{{missing}} of {{saved}} saved {{label}} are not in this vault, so nothing was restored or downloaded again. They were looked for by chat ID, as Refresh index does, and not found. If this vault is still syncing from another device, wait until it is done; otherwise check the folder, then sync again."
 }

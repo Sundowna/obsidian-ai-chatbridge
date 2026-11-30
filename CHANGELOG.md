@@ -7,6 +7,7 @@
 
 ### Fixed
 - **Typo** - "the the" in the Active Context folder description.
+- **Two texts still in English** - the "found in a new place" notice and the stop when many saved chats are missing now show in your language too.
 
 ## 0.57.4 - 2026-11-30
 

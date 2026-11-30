@@ -170,6 +170,7 @@
 	"main.reindex.result_few": "Index reîmprospătat: {{n}} conversații verificate, {{found}}.",
 	"main.reindex.result_other": "Index reîmprospătat: {{n}} de conversații verificate, {{found}}.",
 	"main.reindex.syncRunning": "O sincronizare rulează. Reîmprospătați indexul după ce s-a terminat.",
+	"main.relink.found": "AI ChatBridge: elemente salvate ({{label}}) găsite într-un loc nou: {{found}} (redenumite sau mutate pe alt dispozitiv ori în afara Obsidian). Istoricul sincronizării indică acum acolo.",
 	"main.result.archived": "Conversații arhivate: mutate {{moved}}, omise {{skipped}}, eșuate {{failed}}.",
 	"main.result.counts": "{{label}}: {{newCount}} noi, {{changed}} modificate, {{unchanged}} neschimbate{{extra}}.",
 	"main.result.leftForLater": ", {{count}} amânate pentru rularea următoare",
@@ -801,5 +802,6 @@
 	"settings.web.studio.raw.what": "fișierul .json al fiecărui prompt",
 	"settings.web.studio.sync.desc": "AI Studio păstrează conversațiile și prompturile dvs. ca fișiere în Google Drive. Când este activat, \"Sincronizați\" pe acest cont și \"Sincronizați tot\" le salvează și pe acestea.",
 	"settings.web.studio.sync.name": "Sincronizați AI Studio",
-	"settings.web.syncNow": "Sincronizați acum"
+	"settings.web.syncNow": "Sincronizați acum",
+	"sync.missing.stopped": "Elemente salvate ({{label}}) care lipsesc din acest seif: {{missing}} din {{saved}}, așa că nu s-a restaurat și nu s-a descărcat nimic din nou. Au fost căutate după ID-ul conversației, ca la „Reîmprospătați indexul”, și nu au fost găsite. Dacă acest seif încă se sincronizează de pe alt dispozitiv, așteptați să termine; altfel verificați dosarul, apoi sincronizați din nou."
 }

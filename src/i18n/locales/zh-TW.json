@@ -158,6 +158,7 @@
 	"main.reindex.nothingMoved": "沒有任何內容被移動",
 	"main.reindex.result_other": "索引已重新整理：已檢查 {{n}} 個對話，{{found}}。",
 	"main.reindex.syncRunning": "同步正在執行。完成後再重新整理索引。",
+	"main.relink.found": "AI ChatBridge：已儲存的{{label}}中有 {{found}} 項在新位置找到（在其他裝置上或 Obsidian 之外被重新命名或移動）。同步紀錄現在指向那裡。",
 	"main.result.archived": "已封存的對話：移動 {{moved}} 個，略過 {{skipped}} 個，失敗 {{failed}} 個。",
 	"main.result.counts": "{{label}}：新增 {{newCount}} 個，變更 {{changed}} 個，未變更 {{unchanged}} 個{{extra}}。",
 	"main.result.leftForLater": ", {{count}} 個留待下次執行",
@@ -723,5 +724,6 @@
 	"settings.web.studio.raw.what": "每個提示詞的 .json",
 	"settings.web.studio.sync.desc": "AI Studio 將你的對話和提示詞作為檔案存放在你的 Google Drive 中。開啟後，此帳號的「同步」和「全部同步」也會儲存這些內容。",
 	"settings.web.studio.sync.name": "同步 AI Studio",
-	"settings.web.syncNow": "立即同步"
+	"settings.web.syncNow": "立即同步",
+	"sync.missing.stopped": "已儲存的{{label}}中，{{saved}} 項裡有 {{missing}} 項不在此儲存庫中，因此沒有還原或重新下載任何內容。已依聊天 ID 尋找（與「重新整理索引」相同），但未找到。如果此儲存庫仍在從其他裝置同步，請等待完成；否則請檢查資料夾，然後重新同步。"
 }
