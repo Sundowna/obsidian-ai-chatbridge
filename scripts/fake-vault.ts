@@ -58,9 +58,13 @@ function frontMatter(t: string): Record<string, string> | undefined {
 export function metadataOver(paths: () => string[], content: (path: string) => string) {
 	return {
 		getFileCache: (f: Named) => ({ frontmatter: frontMatter(content(f.path)) }),
-		// A link resolves to the one file with that name (or that name plus an extension).
+		// A link resolves to the one file with that name (or that name plus an extension); a link
+		// with a folder in it (as the plugin writes raw: links) to that path, as Obsidian does.
 		getFirstLinkpathDest: (link: string) => {
-			const hit = paths().find((p) => { const n = p.split('/').pop()!; return n === link || n.replace(/\.[^.]+$/, '') === link; });
+			const hit = paths().find((p) => {
+				const n = link.includes('/') ? p : p.split('/').pop()!;
+				return n === link || n.replace(/\.[^.]+$/, '') === link;
+			});
 			return hit ? listed(hit) : null;
 		},
 	};

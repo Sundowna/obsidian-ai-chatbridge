@@ -256,6 +256,35 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('relink: a note renamed elsewhere is found by chat ID, not restored, no duplicate', r5b.relinked === 1 && !r5b.restored.length && account.web.index[CHAT]!.md === elsewhere && !files.has(renamed) && notes().length === 1, JSON.stringify({ relinked: r5b.relinked, restored: r5b.restored, notes: notes() }));
 	expect('relink: the claude.ai log line counts it', (files.get('log.md') ?? '').includes('1 found in a new place'));
 
+	{
+		// Audit 2026-11-30: renamed at the provider and synced on the laptop first. The laptop renamed
+		// the note, raw file and earlier versions (0.57.0); Obsidian Sync brings that here as deletes
+		// plus new files, and the laptop's history has not reached this computer. This computer
+		// still remembers the old paths and the old title.
+		const e = account.web.index[CHAT]!;
+		files.set(md, files.get(elsewhere)!);
+		files.delete(elsewhere);
+		e.md = md;
+		const oldStem = '2026-11-06 Plan the vault';
+		const newStem = '2026-11-06 Laptop title';
+		const swap = (p: string) => p.replace(`/${oldStem}`, `/${newStem}`);
+		const oldPaths = [...files.keys()].filter((p) => p.includes(`/${oldStem}`));
+		for (const p of oldPaths) {
+			files.set(swap(p), files.get(p)!.split(oldStem).join(newStem));
+			files.delete(p);
+		}
+		chatName = 'Laptop title';
+		const x = await runSync(plugin, account);
+		const versionsThere = (e.versions ?? []).flatMap((v) => v.files).every((p) => files.has(p));
+		expect('renamed on the other computer: found by chat ID, nothing restored or written twice', !x.stopped && x.relinked >= 1 && !x.restored.length && e.md === swap(md) && e.json === swap(json) && notes().length === 1 && ![...files.keys()].some((p) => p.includes(`/${oldStem}`)), x.stopped ?? JSON.stringify({ relinked: x.relinked, restored: x.restored, files: [...files.keys()] }));
+		expect('renamed on the other computer: the new title is remembered, nothing renamed again', e.title === 'Laptop title' && !(x.renamed ?? []).length && !(x.renameFailed ?? []).length, JSON.stringify({ title: e.title, renamed: x.renamed, failed: x.renameFailed }));
+		expect('renamed on the other computer: earlier versions point at the renamed files', versionsThere, JSON.stringify(e.versions));
+		// Back to the first title on claude.ai: this computer renames everything back.
+		chatName = 'Plan the vault';
+		const back = await runSync(plugin, account);
+		expect('renamed on the other computer, then back: the first names again', !back.stopped && e.md === md && e.json === json && notes().length === 1 && (e.versions ?? []).flatMap((v) => v.files).every((p) => files.has(p) && p.includes(oldStem)), back.stopped ?? JSON.stringify({ md: e.md, versions: e.versions }));
+	}
+
 	// Include archived chats: off by default, so the archived list is never asked for.
 	expect('archived off: only the normal list is read', listed.length > 0 && listed.every((p) => p.includes('archived=false')), listed.join(' | '));
 	listed.length = 0;
