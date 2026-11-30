@@ -22,6 +22,7 @@ import { claudeAuth } from '../src/claude-auth';
 import { followRename } from '../src/follow';
 import { desktopRawMoves } from '../src/raw-move';
 import { lookupParts, readWrite } from './fake-vault';
+import { TRAP_TEXT, trapChecks } from './note-text-cases';
 import { type ChatgptAccount, type ClaudeAccount, type Settings } from '../src/settings';
 import { FileSystemAdapter, TFile, TFolder } from 'obsidian';
 import { newestFirst } from '../src/select';
@@ -88,6 +89,29 @@ const codexFile = jl(
 	item('2026-11-06T11:53:09.000Z', { type: 'AgentMessage', content: [{ type: 'Text', text: 'Fixed.' }], phase: 'final_answer' }),
 	item('2026-11-06T11:54:00.000Z', { type: 'UserMessage', content: [{ type: 'text', text: 'Thanks' }, { type: 'image' }] }),
 );
+// --- Text shown as written (note-text.ts), Claude Code and Codex ----------
+{
+	const trapClaude = parseClaudeSession(jl(
+		{ type: 'user', sessionId: 'trap', timestamp: '2026-11-06T10:00:00.000Z', message: { role: 'user', content: [
+			{ type: 'text', text: TRAP_TEXT },
+			{ type: 'text', text: '<pasted_content id="p">\nPasted <b> $5\n</pasted_content>' },
+			{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+		] } },
+		{ type: 'assistant', timestamp: '2026-11-06T10:00:02.000Z', message: { role: 'assistant', content: [{ type: 'text', text: TRAP_TEXT }, { type: 'tool_use', name: 'Read' }] } },
+	), 'trap')!;
+	const cmd = renderDesktopTranscript(trapClaude, { source: 'x.jsonl' });
+	for (const part of cmd.split(/\n## (?:You|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude code text as written: ${label}`, ok, ok ? '' : part);
+	expect('claude code text as written: pasted text quoted and shown as written, image and tool lines kept', cmd.includes('> [!quote] Pasted\n> Pasted \\<b> \\$5') && cmd.includes('*[image]*') && !cmd.includes('\uE000') && cmd.includes('*(1 tool step)*'), cmd);
+	const trapCodex = parseCodexSession(jl(
+		{ timestamp: '2026-11-06T11:51:22.000Z', type: 'session_meta', payload: { id: 'trap-codex', timestamp: '2026-11-06T11:51:22.000Z', cwd: 'D:\\x', thread_source: 'user' } },
+		item('2026-11-06T11:53:00.000Z', { type: 'UserMessage', content: [{ type: 'text', text: TRAP_TEXT }] }),
+		item('2026-11-06T11:53:09.000Z', { type: 'AgentMessage', content: [{ type: 'Text', text: TRAP_TEXT }], phase: 'final_answer' }),
+	))!;
+	const xmd = renderDesktopTranscript(trapCodex, { source: 'x.jsonl' });
+	for (const part of xmd.split(/\n## (?:You|Codex)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`codex text as written: ${label}`, ok, ok ? '' : part);
+	expect('codex text as written: both turns there', (xmd.match(/\n## (?:You|Codex)/g) ?? []).length === 2, xmd);
+}
+
 const titles = codexTitles(jl({ id: TID, thread_name: 'Old name' }, { id: TID, thread_name: 'Fix ChatBridge sync' }));
 const cx = parseCodexSession(codexFile, titles)!;
 expect('codex: parsed', !!cx && cx.id === TID);

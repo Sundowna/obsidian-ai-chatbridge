@@ -5,6 +5,17 @@
 ### Fixed
 - **Pictures, diagrams and sources in claude.ai chats** - what Claude shows in a chat through a tool step now reaches the note, instead of only "(1 tool step)": pictures from an image search (linked to their pages), pictures a tool returned (saved in the chat's `Artifacts` folder), drawn widgets and SVG diagrams (saved as `.svg`, shown in the note; interactive ones saved as `.html` and linked), and the web sources Claude read, in a folded **Sources** list. Your own pasted screenshots no longer add a "see raw JSON" line. The raw file now keeps every tool step, with very long tool output cut at 50,000 characters, so nothing is lost when the note learns to show more. Chats saved before are read once more and their notes filled in, up to 100 per sync ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 
+## 0.58.4 - 2026-11-30
+
+### Fixed
+- **Chat text shows as written** - for every provider, text in your messages, the answers and the reasoning no longer turns into something else in the note: `<div>` and other tags show as text instead of vanishing or drawing real boxes, `[[x]]` is no longer a link to a note that does not exist, `#F7AC3B` and `#main` are no longer tags, `%% … %%` no longer hides text, `== … ==` (such as `=== BEGIN … ===` lines) is no longer highlighted, and `$5 … $10` no longer pairs up into a formula (also across lines). Real math such as `$x^2# Changelog
+
+ and `$ … $` stays math, and ChatGPT's `\( … \)` and `\[ … \]` math now shows as math. Code blocks and inline code are left exactly as they are.
+- **Answer headings stay under the speaker** - headings inside a message move two levels down (`#` becomes `###`), so `## You` and `## Claude` (or ChatGPT, Gemini …) stay the top level of the note's outline and fold as one.
+- **Hermes: JSON answers in a code block** - an answer that is one JSON object or list is shown in a `json` code block, as written.
+
+Saved notes change when they are next redrawn: ChatGPT notes at the next sync (as after every update), the others when their chat changes. Notes you edited follow your setting for edited notes.
+
 ## 0.58.3 - 2026-11-30
 
 ### Fixed

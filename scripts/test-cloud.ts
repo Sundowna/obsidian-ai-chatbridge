@@ -9,6 +9,8 @@ import { normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import { followRename } from '../src/follow';
 import { lookupParts, readWrite } from './fake-vault';
+import { renderDesktopTranscript } from '../src/desktop/render';
+import { TRAP_TEXT, trapChecks } from './note-text-cases';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -52,6 +54,16 @@ expect('list: odd shape stops', threw);
 const events = checkCloudEvents({ data: newestFirst(BASE_EVENTS), resume_cursor: 'r' }).events;
 const parsed = parseCloudSession(list.sessions[0]!, events)!;
 expect('parse: session found', !!parsed);
+{
+	// Text shown as written (note-text.ts), drawn the way the sync draws a cloud session.
+	const trapEvents = checkCloudEvents({ data: newestFirst([
+		ev('user', { type: 'user', uuid: 'tu', message: { role: 'user', content: TRAP_TEXT } }, '2026-11-10T13:00:05Z'),
+		ev('assistant', { type: 'assistant', uuid: 'ta', timestamp: '2026-11-10T13:00:09Z', message: { role: 'assistant', content: [{ type: 'text', text: TRAP_TEXT }] } }),
+	]) }).events;
+	const trapMd = renderDesktopTranscript(parseCloudSession(list.sessions[0]!, trapEvents)!, { source: 'https://claude.ai/code/x', appLabel: 'Claude Code cloud' });
+	for (const part of trapMd.split(/\n## (?:You|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude code cloud text as written: ${label}`, ok, ok ? '' : part);
+	expect('claude code cloud text as written: both turns there', (trapMd.match(/\n## (?:You|Claude)/g) ?? []).length === 2, trapMd);
+}
 expect('parse: title from claude.ai', parsed.title === 'Fix the README');
 expect('parse: oldest first, prompt cleaned', parsed.turns[0]!.role === 'user' && 'text' in parsed.turns[0]!.parts[0]! && parsed.turns[0]!.parts[0].text === 'Please fix the README');
 expect('parse: prompt time from the event', parsed.turns[0]!.time === '2026-11-10T13:00:05Z');

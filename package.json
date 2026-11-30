@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-ai-chatbridge",
-	"version": "0.58.3",
+	"version": "0.58.4",
 	"description": "Obsidian plugin: sync claude.ai, ChatGPT, Proton Lumo, Gemini, AI Studio and Hermes Agent chats into the vault as raw JSON plus a Markdown transcript",
 	"private": true,
 	"main": "main.js",
@@ -13,7 +13,7 @@
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
 		"lint": "eslint .",
 		"test": "npm run test:offline && npm run test:ci",
-		"test:ci": "npm run test:versions && npm run test:merge && npm run test:claude && npm run test:desktop && npm run test:hermes && npm run test:memory && npm run test:cloud && npm run test:codex-cloud && npm run test:gemini && npm run test:lumo && npm run test:inventory && npm run test:sync && npm run test:mobile && npm run test:remote && npm run test:computers && npm run test:handoff && npm run test:error-log && npm run test:transport && npm run test:channel && npm run test:browser-link && npm run test:login-row && npm run test:i18n && npm run test:bundle && npm run test:core-bundle",
+		"test:ci": "npm run test:note-text && npm run test:versions && npm run test:merge && npm run test:claude && npm run test:desktop && npm run test:hermes && npm run test:memory && npm run test:cloud && npm run test:codex-cloud && npm run test:gemini && npm run test:lumo && npm run test:inventory && npm run test:sync && npm run test:mobile && npm run test:remote && npm run test:computers && npm run test:handoff && npm run test:error-log && npm run test:transport && npm run test:channel && npm run test:browser-link && npm run test:login-row && npm run test:i18n && npm run test:bundle && npm run test:core-bundle",
 		"test:sync": "esbuild scripts/test-chatgpt-sync.ts --bundle --platform=node --conditions=browser --format=cjs --alias:obsidian=./scripts/obsidian-test-stub.ts --log-level=warning --outfile=scripts/.test-chatgpt-sync.cjs && node scripts/.test-chatgpt-sync.cjs",
 		"test:inventory": "esbuild scripts/test-chatgpt-inventory.ts --bundle --platform=node --format=cjs --log-level=warning --outfile=scripts/.test-chatgpt-inventory.cjs && node scripts/.test-chatgpt-inventory.cjs",
 		"test:offline": "esbuild scripts/test-offline.ts --bundle --platform=node --format=cjs --log-level=warning --outfile=scripts/.test-offline.cjs && node scripts/.test-offline.cjs",
@@ -41,7 +41,8 @@
 		"test:extension": "npm run build:extension && esbuild scripts/test-extension.ts --bundle --platform=node --format=cjs --alias:obsidian=./scripts/obsidian-test-stub.ts --log-level=warning --outfile=scripts/.test-extension.cjs && node scripts/.test-extension.cjs",
 		"live:browser-link": "esbuild scripts/live-browser-link.ts --bundle --platform=node --format=cjs --alias:obsidian=./scripts/obsidian-test-stub.ts --log-level=warning --outfile=scripts/.live-browser-link.cjs && node scripts/.live-browser-link.cjs",
 		"test:extension-firefox": "npm run build:extension && esbuild scripts/test-extension-firefox.ts --bundle --platform=node --format=cjs --alias:obsidian=./scripts/obsidian-test-stub.ts --log-level=warning --outfile=scripts/.test-extension-firefox.cjs && node scripts/.test-extension-firefox.cjs",
-		"test:i18n": "esbuild scripts/test-i18n.ts --bundle --platform=node --format=cjs --alias:obsidian=./scripts/obsidian-test-stub.ts --log-level=warning --outfile=scripts/.test-i18n.cjs && node scripts/.test-i18n.cjs"
+		"test:i18n": "esbuild scripts/test-i18n.ts --bundle --platform=node --format=cjs --alias:obsidian=./scripts/obsidian-test-stub.ts --log-level=warning --outfile=scripts/.test-i18n.cjs && node scripts/.test-i18n.cjs",
+		"test:note-text": "esbuild scripts/test-note-text.ts --bundle --platform=node --format=cjs --log-level=warning --outfile=scripts/.test-note-text.cjs && node scripts/.test-note-text.cjs"
 	},
 	"keywords": [
 		"obsidian",
