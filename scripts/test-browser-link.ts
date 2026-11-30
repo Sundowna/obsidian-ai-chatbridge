@@ -22,7 +22,8 @@ import { ACCOUNT, ClaudeApi } from '../src/api';
 import { GptApi } from '../src/chatgpt/api';
 import { runSync } from '../src/sync';
 import { runGptSync } from '../src/chatgpt/sync';
-import { asFirefoxHeaders, isGoogleSignIn, openLogin } from '../src/login';
+import { asFirefoxHeaders, isGoogleSignIn, loginRefused, logout, openLogin } from '../src/login';
+import { loginStatusText } from '../src/ui/login-status';
 import { isLinkOpenPage, LINK_OPEN_PATH } from '../src/link/sites';
 import { pageCall, pageRead, readyCheck } from '../extension/src/page';
 import { GeminiApi, geminiBase } from '../src/gemini/api';
@@ -473,6 +474,45 @@ async function testGoogleMode() {
 	}
 }
 
+// ---- 6b. "Logged in." only while chatgpt.com accepts the stored login (#43) -----------------
+
+async function testLoginRefused() {
+	// A login window holding ChatGPT's login cookie, whose start page answers with or without a login key.
+	let html = '<html>logged out</html>';
+	const ses = {
+		fetch: async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html' } }),
+		cookies: { get: async () => [{ name: '__Secure-next-auth.session-token.0', value: 'stored-login' }], set: async () => undefined },
+		clearStorageData: async () => undefined,
+		setUserAgent: () => undefined,
+		getUserAgent: () => 'Mozilla/5.0 Chrome/142.0.0.0',
+		webRequest: { onBeforeSendHeaders: () => undefined, onSendHeaders: () => undefined, onCompleted: () => undefined },
+	};
+	class FakeWin {}
+	const g = globalThis as unknown as Record<string, unknown>;
+	const keepElectron = g.electron;
+	g.electron = { remote: { BrowserWindow: FakeWin, session: { fromPartition: () => ses } } };
+	const ref = { provider: 'chatgpt' as const, id: 'r43' };
+	try {
+		expect('#43 untried stored login: "Logged in."', !loginRefused(ref) && loginStatusText(true, loginRefused(ref), 'ChatGPT') === 'Logged in.');
+		const e = await rejection(GptApi.connect(ref));
+		expect('#43 chatgpt.com hands out no login key: the sync stops and says to log out and in again', e instanceof StopError && /"Log out".*"Log in"/.test(e.message), e?.message);
+		expect('#43 ...and the stored login counts as refused', loginRefused(ref));
+		const text = loginStatusText(true, loginRefused(ref), 'ChatGPT');
+		expect('#43 the login row no longer says "Logged in." but that ChatGPT refused the stored login', !/^Logged in\./.test(text) && /ChatGPT/.test(text) && /"Log out"/.test(text) && /"Log in"/.test(text), text);
+		expect('#43 another account of the same site is not affected', !loginRefused({ provider: 'chatgpt', id: 'other' }));
+		html = `<script>window.__x={"accessToken":"${JWT}"}</script>`;
+		await GptApi.connect(ref);
+		expect('#43 a login chatgpt.com accepts again clears it', !loginRefused(ref) && loginStatusText(true, loginRefused(ref), 'ChatGPT') === 'Logged in.');
+		html = '<html>logged out</html>';
+		await rejection(GptApi.connect(ref));
+		await logout(ref);
+		expect('#43 "Log out" clears it', !loginRefused(ref));
+		expect('#43 no login stored: "Not logged in" as before', /^Not logged in\./.test(loginStatusText(false, false, 'ChatGPT')));
+	} finally {
+		if (keepElectron === undefined) delete g.electron; else g.electron = keepElectron;
+	}
+}
+
 // ---- 7. The local page behind "Open in browser" ----------------------------------------------
 
 async function testOpenPage() {
@@ -759,6 +799,7 @@ async function main() {
 	await testSkip();
 	await testClaudeAndGpt();
 	await testGoogleMode();
+	await testLoginRefused();
 	await testOpenPage();
 	await testSeveralBrowsers();
 	testLoginCheck();

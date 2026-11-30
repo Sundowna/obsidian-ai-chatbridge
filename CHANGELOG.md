@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.57.4 - 2026-11-30
+
+### Fixed
+- **ChatGPT: "Logged in." while ChatGPT refuses the login** - the login row only checked that a login was stored, so it kept saying "Logged in." while "Fetch projects" and the sync failed. Once chatgpt.com refuses the stored login, the row now says so and tells you to select **Log out**, then **Log in** again; the error message says the same. A login ChatGPT accepts again clears it ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+
 ## 0.57.3 - 2026-11-30
 
 ### Fixed

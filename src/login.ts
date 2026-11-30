@@ -322,6 +322,7 @@ export async function openLogin(login: LoginRef, accountLabel?: string): Promise
 			if (win.isDestroyed()) break;
 			if (site.loginCookie && (await isLoggedIn(login)) && (await loginDone(win, site))) {
 				win.close();
+				refused.delete(refusedKey(login));
 				return 'logged-in';
 			}
 			if (Date.now() - started > MAX_WAIT_MS) {
@@ -530,8 +531,28 @@ export async function isLoggedIn(login: LoginRef): Promise<boolean> {
 	}
 }
 
+/**
+ * Accounts whose stored login the site refused at the last try: the login cookie is there, but
+ * chatgpt.com answered without a login (#43). Kept until Obsidian closes; cleared by an
+ * accepted login, "Log out" or a new "Log in".
+ */
+const refused = new Set<string>();
+const refusedKey = (login: LoginRef) => `${login.provider}:${login.id}`;
+
+/** Notes whether the site took the login stored in this account's login window. */
+export function noteLoginAccepted(login: LoginRef, accepted: boolean): void {
+	if (accepted) refused.delete(refusedKey(login));
+	else refused.add(refusedKey(login));
+}
+
+/** True when a login is stored but the site refused it at the last try. */
+export function loginRefused(login: LoginRef): boolean {
+	return refused.has(refusedKey(login));
+}
+
 /** Forgets the login: clears that window's cookies and storage. */
 export async function logout(login: LoginRef): Promise<void> {
+	refused.delete(refusedKey(login));
 	await session(login).clearStorageData();
 }
 
