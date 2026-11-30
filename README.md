@@ -27,6 +27,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 - **0.51:** Gemini pictures saved
 - **0.50:** reasoning switch for Gemini, AI Studio and Lumo
 - **0.49:** the [Browser link](#browser-link-google-logins): Gemini, AI Studio and Google-made Claude or ChatGPT accounts sync through your own browser
+- **0.40:** **Use browser login…** for ChatGPT accounts made with Google ([FAQ](#faq))
 
 
 **Default sorting structure:**
