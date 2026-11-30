@@ -15,6 +15,7 @@ import { tagAccount } from '../src/naming';
 import type { IndexEntry, ListItem } from '../src/types';
 import { noteHash } from '../src/versions';
 import { lookupParts, readWrite } from './fake-vault';
+import { TRAP_TEXT, trapChecks } from './note-text-cases';
 import { pictureUrl } from '../src/gemini/api';
 import { chatPictures, studioPictures } from '../src/gemini/transcript';
 import { isLinkImage, isLinkTarget } from '../src/link/sites';
@@ -413,6 +414,25 @@ async function quickLists() {
 	expect('file gone: a deleted raw file', fileGone(app, { a: entry }));
 }
 
+/** Text shown as written (note-text.ts), with Gemini's picture tags still turned into links. */
+function textAsWritten() {
+	const turn = { rid: 'r1', createdAt: '2026-03-01T10:00:00.000Z', prompt: TRAP_TEXT, answer: `${TRAP_TEXT}\n\n<Image alt="A red car" src="image_agent_tag_1"/>\n\nhttp://googleusercontent.com/image_generation_content/0`, reasoning: 'Weigh <div> and $5', images: [], generated: [] };
+	const chat = { id: 'c_1', title: 'T', createdAt: '2026-03-01T10:00:00.000Z', updatedAt: '2026-03-01T10:00:00.000Z', turns: [turn] } as unknown as GeminiChat;
+	const md = renderGeminiTranscript(chat, 'x.json');
+	for (const part of md.split(/\n## (?:You|Gemini)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`gemini text as written: ${label}`, ok, ok ? '' : part);
+	expect('gemini text as written: picture tags still become links', md.includes('*(Image: A red car, not saved)*') && !md.includes('<Image') && md.includes('*(Generated image, not saved)*'), md);
+	expect('gemini text as written: reasoning too', md.includes('> Weigh \\<div> and \\$5'), md);
+	const prompt = { id: 'prompts/x', updatedAt: '2026-03-01T10:00:00.000Z', messages: [
+		{ role: 'user', text: TRAP_TEXT },
+		{ role: 'model', text: 'Think <b> $1', thought: true },
+		{ role: 'model', text: TRAP_TEXT },
+		{ role: 'model', text: '', code: { language: 'python', text: 'print("<x> $5")' } },
+	] } as unknown as StudioPrompt;
+	const smd = renderStudioTranscript(prompt, 'x.json');
+	for (const part of smd.split(/\n## (?:You|Model)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`ai studio text as written: ${label}`, ok, ok ? '' : part);
+	expect('ai studio text as written: thinking too, the code it ran untouched', smd.includes('> Think \\<b> \\$1') && smd.includes('print("<x> $5")'), smd);
+}
+
 function reasoningSwitch() {
 	const turn = { rid: 'r1', createdAt: '2026-03-01T10:00:00.000Z', prompt: 'Q', answer: 'A', reasoning: 'Deep thoughts.', images: [], generated: [] };
 	const chat = { id: 'c_1', title: 'T', createdAt: '2026-03-01T10:00:00.000Z', updatedAt: '2026-03-01T10:00:00.000Z', turns: [turn] } as unknown as GeminiChat;
@@ -607,6 +627,7 @@ async function main() {
 	await saveLoop();
 	await quickLists();
 	reasoningSwitch();
+	textAsWritten();
 	await geminiPictures();
 	studioCode();
 

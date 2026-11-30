@@ -3,6 +3,7 @@
 import type { Chat, ChatMessage, ContentBlock, FileRef } from './types';
 import { localDateTime, modelProperty } from './naming';
 import { fitsInline, PASTE_PREVIEW_LINES, pastedLines, pastedText, type PastedText, type PasteMode } from './files';
+import { noteText } from './note-text';
 
 const ROOT_PARENT = '00000000-0000-4000-8000-000000000000';
 
@@ -48,14 +49,14 @@ function blockToPart(b: ContentBlock, showReasoning = false): Part {
 		case 'text': {
 			const t = typeof b.text === 'string' ? b.text.trim() : '';
 			if (!t) return null;
-			return TOOL_PLACEHOLDER.test(t) ? { kind: 'tool' } : { kind: 'text', md: t };
+			return TOOL_PLACEHOLDER.test(t) ? { kind: 'tool' } : { kind: 'text', md: noteText(t) };
 		}
 		case 'tool_use':
 			return { kind: 'tool' };
 		case 'thinking': {
 			// Claude's reasoning: always in the raw JSON; in the note only when the account's switch is on.
 			const t = showReasoning && typeof b.thinking === 'string' ? b.thinking.trim() : '';
-			return t ? { kind: 'text', md: reasoningCallout(t) } : null;
+			return t ? { kind: 'text', md: reasoningCallout(noteText(t)) } : null;
 		}
 		case 'redacted_thinking': // Reasoning claude.ai does not show: kept in the raw JSON, left out here.
 		case 'tool_result': // Machine output: kept in the raw JSON.
@@ -129,7 +130,7 @@ function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: Paste
 		}
 		flushTools();
 	} else if (typeof m.text === 'string' && m.text.trim()) {
-		out.push(m.text.trim());
+		out.push(noteText(m.text.trim()));
 	}
 	out.push(...attachmentLines(m.attachments, filePaths, mode), ...fileLines(m.files, filePaths));
 	return out.join('\n\n') || '*(no text)*';
