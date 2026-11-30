@@ -20,6 +20,7 @@ import {
 	checkCloudEvents, checkCloudList, cloudFolderName, cloudRaw, cloudUrl, isCloudSession, isRunning, parseCloudRaw, parseCloudSession, versionOf,
 	type CloudEvent, type CloudSession,
 } from './claude-cloud';
+import { followTitle, followTitles, noteRename } from '../title-follow';
 
 const MAX_LIST_PAGES = 50;
 const MAX_EVENT_PAGES = 200;
@@ -29,6 +30,9 @@ const stemOf = (p: string) => (p.split('/').pop() ?? '').replace(/\.md$/, '');
 export const CLOUD_APP_LABEL = 'Claude Code (cloud)';
 
 export interface CloudSyncResult {
+	/** Notes renamed because the chat was renamed at the provider (title-follow.ts). */
+	renamed?: string[];
+	renameFailed?: string[];
 	listed: number;
 	unchanged: number;
 	/** Still working on claude.ai: saved once they are done. */
@@ -139,6 +143,10 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 	const saved = Object.values(index).filter((e) => e.md);
 	guardMissing('Claude Code cloud sessions', saved.length, saved.filter((e) => !exists(e.md) || !exists(e.json)).length);
 
+	// Renamed on claude.ai since: the note and its files take the new name (title-follow.ts).
+	const titles = await followTitles(app, c.settings, sessions.map((x) => ({ id: x.id, title: x.title })), (id) => index[id], r);
+	if (titles.changed) await c.save();
+
 	const todoAll: { session: CloudSession; entry?: CloudIndexEntry }[] = [];
 	for (const session of sessions) {
 		const entry = index[session.id];
@@ -170,6 +178,10 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 		}
 		// A session that goes on keeps its one note, where it is now; only a new one is given a place.
 		const before = entry?.md ? entry : undefined;
+		if (before) {
+			const moved = await followTitle(app, c.settings, before, parsed.title, session.id);
+			noteRename(r, moved);
+		}
 		const isUpdate = !!before;
 		const today = cloudFolders(c.settings, account, session, parsed);
 		const folder = before ? dirOf(before.md) : today.md;
@@ -186,7 +198,7 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, session, parsed, folder, jsonPath, files.files), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(r.edits, note, mdPath);
 
-		index[session.id] = { updated: versionOf(session), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash };
+		index[session.id] = { updated: versionOf(session), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.title.trim() || undefined };
 		await c.save();
 		r.written.push(stem);
 		if (isUpdate) r.changedCount++;

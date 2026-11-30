@@ -18,8 +18,12 @@ import type { IndexEntry, ListItem } from '../types';
 import { createNew, ensureFolder, findFile, freeStem } from '../vaultio';
 import { dirOf, rawLink } from '../raw-folders';
 import { addVersion, editsLog, keepVersion, noEdits, recordEdit, setNoteFlag, withVersionInfo, writeNote, writeRaw, type EditedReport } from '../versions';
+import { followTitles, renamedLog } from '../title-follow';
 
 export interface GoogleSyncResult {
+	/** Notes renamed because the chat was renamed at the provider (title-follow.ts). */
+	renamed?: string[];
+	renameFailed?: string[];
 	listed: number;
 	unchanged: number;
 	newCount: number;
@@ -158,6 +162,9 @@ export async function saveChats(
 ): Promise<void> {
 	const app = plugin.app;
 	const exists = (path: string): boolean => findFile(app, path) instanceof TFile;
+	// Renamed at Google since: the note and its files take the new name (title-follow.ts).
+	const titles = await followTitles(app, plugin.settings, items.map((it) => ({ id: it.uuid, title: it.name })), (id) => index[id], result);
+	if (titles.changed) await plugin.saveSettings();
 	const todo = pickTodo(items, index);
 	const queued = new Set(todo.map((t) => t.item.uuid));
 	const lost = (it: ListItem): boolean => {
@@ -209,7 +216,7 @@ export async function saveChats(
 		recordEdit(result.edits, note, md);
 		// A pin taken away since the last version must not stay in the note as if you had added it.
 		if (o.flag) await setNoteFlag(app, md, o.flag.key, o.flag.of(item));
-		index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, ...(o.flag ? { flagged: o.flag.of(item) } : {}) };
+		index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, title: item.name.trim() || undefined, ...(o.flag ? { flagged: o.flag.of(item) } : {}) };
 		await plugin.saveSettings();
 		if (isRecovery) result.restored.push(stem);
 		else {
@@ -233,6 +240,7 @@ export async function writeLog(plugin: AIChatBridge, site: string, account: Gemi
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion`);
 	if (r.flagChanges) parts.push(`pinned updated on ${r.flagChanges} note${r.flagChanges === 1 ? '' : 's'}`);
+	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	if (r.picturesSaved) parts.push(`${r.picturesSaved} picture${r.picturesSaved === 1 ? '' : 's'} saved`);
 	if (r.picturesSkipped) parts.push(`${r.picturesSkipped} picture${r.picturesSkipped === 1 ? '' : 's'} not available (linked instead)`);

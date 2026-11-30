@@ -24,8 +24,12 @@ import { APP_LABEL, type DesktopApp, type DesktopIndexEntry, type DesktopSession
 import type { DesktopAccount } from '../accounts';
 import type { Provider } from '../login';
 import type { ChatgptAccount, ClaudeAccount, Settings } from '../settings';
+import { followTitle, noteRename, renamedLog } from '../title-follow';
 
 export interface DesktopSyncResult {
+	/** Notes renamed because the chat was renamed at the provider (title-follow.ts). */
+	renamed?: string[];
+	renameFailed?: string[];
 	listed: number;
 	unchanged: number;
 	newCount: number;
@@ -221,7 +225,38 @@ export async function runDesktopSync(
 			// Skipped files are skipped for every account, so one list is enough.
 			const ignored = (accounts[0]!.desktop.ignored ??= {});
 			const bySource = new Map<string, DesktopIndexEntry>();
-			for (const a of accounts) for (const e of Object.values(a.desktop.index)) bySource.set(e.source.toLowerCase(), e);
+			const idBySource = new Map<string, string>();
+			for (const a of accounts) {
+				for (const [id, e] of Object.entries(a.desktop.index)) {
+					bySource.set(e.source.toLowerCase(), e);
+					idBySource.set(e.source.toLowerCase(), id);
+				}
+			}
+			/** The name the app shows for a session (renamed there), when it keeps one apart from the session file. */
+			const appTitle = async (id: string): Promise<string | undefined> => {
+				try {
+					return await readAppTitle(id);
+				} catch {
+					return undefined; // the app's records cannot be read now: the title is checked next run
+				}
+			};
+			const readAppTitle = async (id: string): Promise<string | undefined> => {
+				if (which === 'claude') {
+					claude ??= await loadClaude();
+					return claude.byCli.get(id)?.title;
+				}
+				if (!codexTitleMap || !codexProjects) {
+					const codex = await loadCodex(extraFolders);
+					codexTitleMap = codex.titles;
+					codexProjects = codex.projects;
+				}
+				return codexTitleMap.get(id);
+			};
+			/** Renamed in the app since: the note and its files take the new name (title-follow.ts). */
+			const follow = async (entry: DesktopIndexEntry, title: string | undefined, id: string): Promise<void> => {
+				const moved = await followTitle(app, s, entry, title, id);
+				noteRename(result, moved);
+			};
 
 			for (const file of files) {
 				if (now - file.mtime < quietMs) {
@@ -235,6 +270,9 @@ export async function runDesktopSync(
 				}
 				const known = bySource.get(key);
 				if (known && known.size === file.size && known.mtime === file.mtime && exists(known.md) && !filesDue(known)) {
+					// The session file is the same, but the app may have renamed it in its own records.
+					const id = idBySource.get(key);
+					if (id) await follow(known, await appTitle(id), id);
 					result.unchanged++;
 					continue;
 				}
@@ -273,8 +311,9 @@ export async function runDesktopSync(
 				const conf = owner.desktop;
 				const entry = conf.index[session.id];
 				if (entry && entry.updated === session.updated) {
-					// Same conversation (only moved, or bookkeeping lines added).
+					// Same conversation (only moved, or bookkeeping lines added, such as a new title).
 					Object.assign(entry, { size: file.size, mtime: file.mtime, source: file.path });
+					await follow(entry, session.title, session.id);
 					if (exists(entry.md)) {
 						result.unchanged++;
 						if (filesDue(entry) && fileCtx) {
@@ -321,6 +360,10 @@ export async function runDesktopSync(
 			if (d.keepRaw) await ensureFolder(app, rawFolder);
 			// A session that goes on keeps its one note, where it is now; only a new one is given a place.
 			const before = isUpdate ? conf.index[session.id] : undefined;
+			if (before) {
+				const moved = await followTitle(app, s, before, session.title, session.id);
+				noteRename(result, moved);
+			}
 			const noteFolder = before ? dirOf(before.md) : folder;
 			const stem = before ? stemOf(before.md) : freeStem(folder, baseName(session.created, session.title), session.id, rawFolder);
 			const mdPath = before?.md ?? `${folder}/${stem}.md`;
@@ -346,7 +389,7 @@ export async function runDesktopSync(
 			conf.index[session.id] = {
 				updated: session.updated, size: file.size, mtime: file.mtime, source: file.path, md: mdPath, raw: rawPath, synced: new Date().toISOString(),
 				...(files ? { files: { ...before?.files, ...files }, filesChecked: session.updated } : {}),
-				versions, noteHash: note.hash,
+				versions, noteHash: note.hash, title: session.title.trim() || undefined,
 			};
 			await plugin.saveSettings();
 			result.written.push(stem);
@@ -363,7 +406,7 @@ export async function runDesktopSync(
 
 async function writeLog(plugin: AIChatBridge, r: DesktopSyncResult): Promise<void> {
 	// Quiet runs (nothing written, nothing wrong) leave no log line.
-	if (!r.written.length && !r.restored.length && !r.filesSaved && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.renamed?.length && !r.renameFailed?.length && !r.filesSaved && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`Desktop apps: ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
@@ -371,6 +414,7 @@ async function writeLog(plugin: AIChatBridge, r: DesktopSyncResult): Promise<voi
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved${r.filesBackfilled ? ` (${r.filesBackfilled} older session${r.filesBackfilled === 1 ? '' : 's'})` : ''}`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
+	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	let line = `- [[${dailyNoteName(now)}]] ${time} – ${parts.join(', ')}`;
 	if (r.written.length) {

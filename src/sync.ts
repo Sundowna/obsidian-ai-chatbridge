@@ -32,6 +32,7 @@ import { emptyCloudResult, syncClaudeCloud, type CloudSyncResult } from './cloud
 import { archiveRoot } from './archive-folders';
 import { ArchiveObservations } from './archive-state';
 import { archiveLog, emptyArchiveReport, newArchiveFolders, reconcileArchived, rememberArchiveObservations, type ArchiveReport } from './archive-move';
+import { addRenames, followTitles, renamedLog } from './title-follow';
 
 /** The chat's own files: downloadable ones, and long pasted texts kept in its JSON (issue #64). */
 const ownFiles = (chat: Chat, mode?: PasteMode): FileTask[] => [...chatFiles(chat), ...pastedFiles(chat, mode)];
@@ -39,6 +40,9 @@ const ownFiles = (chat: Chat, mode?: PasteMode): FileTask[] => [...chatFiles(cha
 const MAX_PAGES = 200; // 6000 chats; a guard against an endless paging loop
 
 export interface SyncResult {
+	/** Notes renamed because the chat was renamed at the provider (title-follow.ts). */
+	renamed?: string[];
+	renameFailed?: string[];
 	listed: number;
 	filteredOut: number;
 	unchanged: number;
@@ -409,6 +413,9 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		result.leftForLater = todoAll.length - todo.length;
 		// Starred or unstarred since: where the chat list says so, only that property changes in the note.
 		result.flagChanges = await keepFlags(plugin, kept.filter((it) => typeof it.is_starred === 'boolean'), s.index, new Set(todoAll.map((t) => t.item.uuid)), { key: 'starred', of: (it) => it.is_starred === true });
+		// Renamed on claude.ai since: the note and its files take the new name (title-follow.ts).
+		const titles = await followTitles(app, plugin.settings, kept.map((it) => ({ id: it.uuid, title: it.name })), (id) => (s.index[id]?.archiveMove ? undefined : s.index[id]), result);
+		if (titles.changed) await plugin.saveSettings();
 		/** Transcript and raw folders for a chat, as the settings say today. */
 		const foldersOf = (item: ListItem) => {
 			const target = targetFor(item);
@@ -483,7 +490,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const archive = before ? before.archive : archived(item) ? { root, active: filing(item).active } : undefined;
 			const observed = observations?.get(item.uuid);
 			const archiveObservation = observed !== undefined ? observed : typeof chat.is_archived === 'boolean' ? chat.is_archived : before?.archiveObservation;
-			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, flagged: chat.is_starred === true, archiveObservation, pastes: 1, ...(archive ? { archive } : {}) };
+			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, title: (chat.name || item.name).trim() || undefined, flagged: chat.is_starred === true, archiveObservation, pastes: 1, ...(archive ? { archive } : {}) };
 			await plugin.saveSettings();
 			result.written.push(stemOf(mdPath));
 			if (isUpdate) result.changedCount++;
@@ -701,6 +708,7 @@ function addCloud(r: SyncResult, c: CloudSyncResult): void {
 	r.leftForLater += c.leftForLater;
 	r.written.push(...c.written);
 	r.restored.push(...c.restored);
+	addRenames(r, c);
 	r.edits.copies.push(...c.edits.copies);
 	r.edits.kept.push(...c.edits.kept);
 	r.filesSaved += c.filesSaved;
@@ -717,6 +725,7 @@ async function writeLog(plugin: AIChatBridge, account: ClaudeAccount, r: SyncRes
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.redrawn.length) parts.push(`${r.redrawn.length} older notes redrawn with their pasted text: ${r.redrawn.map((w) => `[[${w}]]`).join(', ')}`);
+	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	if (r.filesSaved) parts.push(`${r.filesSaved} files saved${r.backfilledChats ? ` (incl. files for ${r.backfilledChats} older chats)` : ''}`);
 	if (r.filesDeduped) parts.push(`${r.filesDeduped} files already there under another ID (not copied)`);

@@ -78,7 +78,14 @@ async function saveLoop() {
 	const { settings } = normalizeSettings({});
 	settings.maxChatsPerRun = 2;
 	const { files, vault } = fakeVault();
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+	let renameFails = false;
+	const renameFile = async (f: { path: string }, to: string) => {
+		if (renameFails) throw new Error('file is locked');
+		if (files.has(to)) throw new Error('exists ' + to);
+		files.set(to, files.get(f.path)!);
+		files.delete(f.path);
+	};
+	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 	const index: Record<string, IndexEntry> = {};
 	const day = (d: number) => `2026-03-${String(d).padStart(2, '0')}T10:00:00.000Z`;
 	const chatOf = (item: ListItem, answer: string): GeminiChat => ({ id: item.uuid, title: item.name, createdAt: item.created_at, updatedAt: item.updated_at, turns: [{ rid: 'r1', createdAt: item.created_at, prompt: `Question of ${item.name}`, answer }], raw: [] } as unknown as GeminiChat);
@@ -203,6 +210,37 @@ async function saveLoop() {
 	const pr = emptyResult();
 	await saveChats(plugin, [laterPin], pIndex, 'G/Chat', 'Raw/G', read, () => undefined, pr, { label: 'Gemini chats', fromRaw: geminiFromRaw('Main'), flag: { key: 'pinned', of: (it) => pins.has(it.uuid) } });
 	expect('pinned: a chat that changed and was unpinned loses the property', pr.changedCount === 1 && !files.get(pMd)!.split('---')[1]!.includes('pinned'), files.get(pMd)!.split('---')[1]);
+
+	// Renamed at Google (Gemini and AI Studio share this loop): note and raw file take the new title,
+	// with or without the chat changing; a note you renamed keeps your name; a failed rename never stops the sync.
+	{
+		settings.maxChatsPerRun = 0;
+		const rIndex: Record<string, IndexEntry> = {};
+		const one = (name: string, updated = day(20)): ListItem[] => [{ uuid: 'c_ren', name, created_at: day(20), updated_at: updated }];
+		await run(one('Trip ideas'), rIndex);
+		const e = () => rIndex.c_ren!;
+		const first = e().md;
+		expect('rename: first sync remembers the title', e().title === 'Trip ideas' && first === 'G/Chat/2026-03-20 Trip ideas.md', `${e().title} ${first}`);
+		const a = await run(one('Trip to Lisbon'), rIndex);
+		expect('rename: unchanged chat renamed at Google takes the new name, nothing fetched', !reads.length && e().md === 'G/Chat/2026-03-20 Trip to Lisbon.md' && e().json === 'Raw/G/2026-03-20 Trip to Lisbon.json' && files.has(e().md) && files.has(e().json) && !files.has(first) && (a.renamed ?? []).join() === '2026-03-20 Trip to Lisbon', JSON.stringify({ md: e().md, reads, a }));
+		expect('rename: the note links its renamed raw file', files.get(e().md)!.includes('raw: "[[Raw/G/2026-03-20 Trip to Lisbon.json]]"'), files.get(e().md)!.slice(0, 300));
+		const b = await run(one('Lisbon in May', day(21)), rIndex);
+		expect('rename: a chat renamed and changed keeps one note under the new name', b.changedCount === 1 && e().md === 'G/Chat/2026-03-20 Lisbon in May.md' && files.get(e().md)!.includes('earlier_versions: 1') && (e().versions?.[0]?.files[0] ?? '').startsWith('Raw/G/2026-03-20 Lisbon in May (version '), JSON.stringify(e()));
+		renameFails = true;
+		const c = await run(one('Porto instead', day(21)), rIndex);
+		expect('rename: a failed rename does not stop the sync, is reported and kept for next time', (c.renameFailed ?? []).length === 1 && e().md === 'G/Chat/2026-03-20 Lisbon in May.md' && e().title === 'Lisbon in May', JSON.stringify(c));
+		renameFails = false;
+		await run(one('Porto instead', day(21)), rIndex);
+		expect('rename: tried again at the next sync', e().md === 'G/Chat/2026-03-20 Porto instead.md' && files.has(e().md));
+		// You renamed the note yourself: it keeps your name.
+		const mine = 'G/Chat/Porto (mine).md';
+		files.set(mine, files.get(e().md)!);
+		files.delete(e().md);
+		e().md = mine;
+		const d = await run(one('Faro after all', day(21)), rIndex);
+		expect('rename: a note you renamed keeps your name', !(d.renamed ?? []).length && e().md === mine && files.has(mine) && e().title === 'Faro after all');
+		for (const p of [...files.keys()].filter((k) => k.includes('Porto') || k.includes('Lisbon'))) files.delete(p);
+	}
 
 	// Safety stop: many saved chats missing stops before anything is read or written.
 	settings.maxChatsPerRun = 0;

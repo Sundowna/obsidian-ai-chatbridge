@@ -294,7 +294,12 @@ expect('layout: root next to or above the chat folder', layoutRoot('S/Claude Cha
 	expect('reindex: a name found twice is not guessed', ambiguous.raws[0] === 'Gone/c.json');
 	expect('reindex: counts', r.checked === 4 && r.relinked === 3 && r.missing === 1 && lost.md === 'Old/d.md', JSON.stringify(r));
 }
-const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+const renameFile = async (f: { path: string }, to: string) => {
+	if (vaultFiles.has(to)) throw new Error('exists ' + to);
+	vaultFiles.set(to, vaultFiles.get(f.path)!);
+	vaultFiles.delete(f.path);
+};
+const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 
 (async () => {
 	const fs = new FakeFs();
@@ -338,6 +343,24 @@ const plugin = { app: { vault, fileManager: { processFrontMatter: async () => un
 	const r2 = await runDesktopSync(plugin, undefined, fs, NOW);
 	expect('sync 2: nothing new, unchanged counted', r2.newCount === 0 && r2.changedCount === 0 && r2.unchanged === 4, JSON.stringify(r2));
 	expect('sync 2: groups cached for when the app storage is unreadable', settings.claude[0]!.desktop.groupCache?.local_abc === 'Obsidian');
+
+	// Renamed in the app while the session file stays the same: the note follows the app's title.
+	{
+		const codexMd = '30 Sources/AI Chats/ChatGPT/Codex-Local/This computer/2nd Brain/2026-11-06 Fix ChatBridge sync.md';
+		const codexNew = codexMd.replace('Fix ChatBridge sync', 'Sync fix for ChatBridge');
+		fs.put('C:/Users/W/.codex/session_index.jsonl', jl({ id: TID, thread_name: 'Fix ChatBridge sync' }, { id: TID, thread_name: 'Sync fix for ChatBridge' }), old + 500);
+		const sidebar = `${appData}/claude-code-sessions/acc/org/local_abc.json`;
+		fs.put(sidebar, JSON.stringify({ sessionId: 'local_abc', cliSessionId: SID, title: 'Sidebar renamed', titleSource: 'user' }), old + 500);
+		const rr = await runDesktopSync(plugin, undefined, fs, NOW);
+		const claudeNew = claudeMd.replace('Sidebar title', 'Sidebar renamed');
+		expect('app rename: Codex thread renamed in the app -> its note renamed, nothing rewritten', !rr.stopped && rr.changedCount === 0 && vaultFiles.has(codexNew) && !vaultFiles.has(codexMd), [...vaultFiles.keys()].join(' | '));
+		expect('app rename: Claude Code session renamed in the desktop app -> its note renamed', vaultFiles.has(claudeNew) && !vaultFiles.has(claudeMd) && settings.claude[0]!.desktop.index[SID]!.md === claudeNew && (rr.renamed ?? []).length === 2, JSON.stringify(rr.renamed));
+		// Back to the first titles, where the tests below expect the notes.
+		fs.put('C:/Users/W/.codex/session_index.jsonl', jl({ id: TID, thread_name: 'Fix ChatBridge sync' }), old + 600);
+		fs.put(sidebar, JSON.stringify({ sessionId: 'local_abc', cliSessionId: SID, title: 'Sidebar title', titleSource: 'user' }), old + 600);
+		const back = await runDesktopSync(plugin, undefined, fs, NOW);
+		expect('app rename: renamed back', !back.stopped && vaultFiles.has(claudeMd) && vaultFiles.has(codexMd));
+	}
 
 	// Session continues: the same note is rewritten with the whole session; no second note.
 	const more1 = claudeFile + '\n' + jl({ type: 'user', timestamp: '2026-11-07T09:00:00.000Z', message: { role: 'user', content: 'One more thing' } });

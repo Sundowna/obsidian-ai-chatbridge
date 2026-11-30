@@ -40,6 +40,7 @@ import { CodexCloudShapeError } from '../cloud/codex-cloud';
 import { syncCodexCloud } from '../cloud/codex-sync';
 import { recordError } from '../error-log';
 import { emptyCloudResult, type CloudSyncResult } from '../cloud/sync';
+import { addRenames, followTitles, renamedLog } from '../title-follow';
 
 const MAX_PAGES = 300; // 6000 chats per list; a guard against an endless paging loop
 const MAX_OLDER = 200; // older parts per chat (10 turns each)
@@ -47,6 +48,9 @@ const SKIPPED = 'skipped: ';
 const MAX_ASSET_ATTEMPTS = 24;
 
 export interface GptSyncResult {
+	/** Notes renamed because the chat was renamed at the provider (title-follow.ts). */
+	renamed?: string[];
+	renameFailed?: string[];
 	archive?: ArchiveReport;
 	listed: number;
 	filteredOut: number;
@@ -344,6 +348,8 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			.filter((row) => row.generation === inventory.generation)
 			.map((row) => row.item), projectList));
 		const kept = catalog.filter((item) => g.index[item.uuid]);
+		// Renamed on chatgpt.com since: the note and its files take the new name (title-follow.ts).
+		await followTitles(app, plugin.settings, kept.map((it) => ({ id: it.uuid, title: it.name })), (id) => (g.index[id]?.archiveMove ? undefined : g.index[id]), result);
 		const catalogIds = new Set(catalog.map((item) => item.uuid));
 		const counts = { inventoryKey: a.inventoryKey, scope, saved: kept.length, total: catalog.length };
 		g.chatProgress = counts;
@@ -515,7 +521,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			recordEdit(result.edits, note, entry.md);
 			// An unpin since the last version must not stay in the note as if you had added it (as Claude's starred).
 			await setNoteFlag(app, entry.md, 'pinned', isPinned(item.uuid));
-			g.index[item.uuid] = { ...entry, view: entry.md, viewHash: await viewHash(view), noteHash: note.hash, archiveObservation };
+			g.index[item.uuid] = { ...entry, view: entry.md, viewHash: await viewHash(view), noteHash: note.hash, title: item.name.trim() || undefined, archiveObservation };
 			if (!before && catalogIds.has(item.uuid)) counts.saved++;
 			delete pending[item.uuid];
 			await plugin.saveSettings();
@@ -732,6 +738,7 @@ function addCodexCloud(r: GptSyncResult, c: CloudSyncResult): void {
 	r.leftForLater += c.leftForLater;
 	r.written.push(...c.written);
 	r.restored.push(...c.restored);
+	addRenames(r, c);
 	r.edits.copies.push(...c.edits.copies);
 	r.edits.kept.push(...c.edits.kept);
 }
@@ -750,6 +757,7 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	if (r.pendingAssets) parts.push(`${r.pendingAssets} known assets pending`);
 	parts.push('selected branches only');
 	if (r.refreshedViews) parts.push(`${r.refreshedViews} refreshed transcripts`);
+	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	if (r.filesSkipped.length) parts.push(`${r.filesSkipped.length} asset attempts failed: ${r.filesSkipped.slice(0, 10).join(', ')}`);
 	if (r.oddChats.length) parts.push(`could not read (will retry): ${r.oddChats.join(', ')}`);
