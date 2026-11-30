@@ -186,8 +186,9 @@ export class GptApi {
 		}
 		const token = findAccessToken(html);
 		if (!token && viaLink) throw new BrowserLinkUnavailable('not-logged-in', 'ChatGPT');
-		// The settings then say the stored login was refused, not "Logged in." (#43).
-		if (!pasted) noteLoginAccepted(login, !!token);
+		// The settings then say the stored login was refused, not "Logged in." (#43). Only the login
+		// window's own login: a pasted cookie or the Browser link says nothing about it (as for Claude).
+		if (!pasted && !viaLink) noteLoginAccepted(login, !!token);
 		if (!token) {
 			recordError(api.source, { service: 'ChatGPT', method: 'GET', url: `${ORIGIN}/`, status: 200, headers: { 'content-type': 'text/html' }, body: html, message: 'the chatgpt.com page held no login key', secrets: api.secrets });
 			const fix = pasted ? 'the pasted session cookie may have expired – paste a fresh one or log in instead' : 'select "Log out", then "Log in" for this account in the plugin settings';
