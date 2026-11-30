@@ -743,6 +743,7 @@
 	"settings.web.login.name": "Login",
 	"settings.web.login.noLoginNotice": "{{account}}: window closed, no login found.",
 	"settings.web.login.notLoggedIn": "Not logged in. Select \"{{button}}\" and sign in to the {{site}} account you want here.",
+	"settings.web.login.refused": "Login stored, but {{site}} did not accept it at the last try. Select \"{{logOut}}\", then \"{{logIn}}\" again.",
 	"settings.web.lumo.chatFolder.desc": "Where Lumo chats are saved.",
 	"settings.web.lumo.downloadFiles.desc": "Files Lumo made go to Artifacts/, files you uploaded to Attachments/, next to the chat. Chats saved earlier get theirs over the next syncs. Lumo keeps a reduced copy of a picture, so that is what is saved.",
 	"settings.web.lumo.downloadFiles.name": "Download files and images",
