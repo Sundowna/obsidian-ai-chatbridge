@@ -89,7 +89,7 @@ export class MergeModal extends Modal {
 			for (const p of g.remove) ul.createEl('li', { text: t('merge.group.trashed', { name: nameOf(p) }) });
 			for (const o of [...g.olderRaws, ...g.olderNotes]) ul.createEl('li', { text: t('merge.group.versionKept', { name: nameOf(o.path) }) });
 			if (g.fileMoves.length) ul.createEl('li', { text: t('merge.group.fileMoves', { files: g.fileMoves.length }) });
-			for (const [source, refs] of g.links) ul.createEl('li', refs.length ? { text: t('merge.group.linksRewritten', { links: refs.length, source }) } : { cls: 'ccs-merge-warn', text: t('merge.group.linksByHand', { source }) });
+			for (const [source, refs] of g.links) ul.createEl('li', refs.length ? { text: t('merge.group.linksRewritten', { count: refs.length, source }) } : { cls: 'ccs-merge-warn', text: t('merge.group.linksByHand', { source }) });
 			for (const n of g.notes) ul.createEl('li', { cls: 'ccs-merge-warn', text: n });
 		}
 		if (chosen.length > SHOWN) list.createEl('p', { cls: 'setting-item-description', text: t('merge.more', { more: chosen.length - SHOWN }) });
