@@ -15,9 +15,7 @@ Saved notes change when they are next redrawn: ChatGPT notes at the next sync (a
 ## 0.58.4 - 2026-11-30
 
 ### Fixed
-- **Chat text shows as written** - for every provider, text in your messages, the answers and the reasoning no longer turns into something else in the note: `<div>` and other tags show as text instead of vanishing or drawing real boxes, `[[x]]` is no longer a link to a note that does not exist, `#F7AC3B` and `#main` are no longer tags, `%% … %%` no longer hides text, `== … ==` (such as `=== BEGIN … ===` lines) is no longer highlighted, and `$5 … $10` no longer pairs up into a formula (also across lines). Real math such as `$x^2# Changelog
-
- and `$ … $` stays math, and ChatGPT's `\( … \)` and `\[ … \]` math now shows as math. Code blocks and inline code are left exactly as they are.
+- **Chat text shows as written** - for every provider, text in your messages, the answers and the reasoning no longer turns into something else in the note: `<div>` and other tags show as text instead of vanishing or drawing real boxes, `[[x]]` is no longer a link to a note that does not exist, `#F7AC3B` and `#main` are no longer tags, `%% … %%` no longer hides text, `== … ==` (such as `=== BEGIN … ===` lines) is no longer highlighted, and `$5 … $10` no longer pairs up into a formula (also across lines). Real math such as `$x^2$` and `$$ … $$` stays math, and ChatGPT's `\( … \)` and `\[ … \]` math now shows as math. Code blocks and inline code are left exactly as they are.
 - **Answer headings stay under the speaker** - headings inside a message move two levels down (`#` becomes `###`), so `## You` and `## Claude` (or ChatGPT, Gemini …) stay the top level of the note's outline and fold as one.
 - **Hermes: JSON answers in a code block** - an answer that is one JSON object or list is shown in a `json` code block, as written.
 
