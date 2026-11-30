@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.57.3 - 2026-11-30
+
+### Fixed
+- **ChatGPT, renamed on another computer** - after a chat was renamed on another computer, ChatGPT now remembers its new title at the same sync, like the other providers (it took one more sync before). Nothing was renamed wrongly either way.
+
 ## 0.57.2 - 2026-11-30
 
 ### Fixed
