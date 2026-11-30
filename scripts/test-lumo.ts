@@ -433,6 +433,36 @@ async function fileTests(enc: CryptoKey, entry: LumoEntry) {
 	const rebuilt = await run(source(['A1', 'A2', 'A3']), [{ ...item, updated_at: more.updatedAt }], more);
 	expect('a deleted note is rebuilt from the raw file, with its file links, without a request', rebuilt.restored.length === 1 && reads === 0 && !fetched.length && note().includes(`![[${catPath}]]`), `${reads} ${fetched.join()}`);
 
+	{
+		// Audit 2026-11-30: renamed in Lumo and synced on the laptop first (0.57.0 renamed the note,
+		// raw file and its Attachments/Artifacts folders there). Obsidian Sync brings that here as
+		// deletes plus new files; this computer still remembers the old paths and the old title.
+		const savedEntry = JSON.parse(JSON.stringify(g.index[item.uuid])) as typeof g.index[string];
+		const savedFiles = { ...g.fileIndex };
+		const newStem = stem.replace('Cat chat', 'Laptop cat');
+		const moves = [...files.keys()].filter((p) => p.includes(`/${stem}`)).map((p) => [p, p.split(`/${stem}`).join(`/${newStem}`)] as const);
+		const snapshot = moves.map(([from]) => [from, files.get(from)!] as const);
+		for (const [from, to] of moves) {
+			const v = files.get(from)!;
+			files.set(to, typeof v === 'string' ? v.split(stem).join(newStem) : v);
+			files.delete(from);
+		}
+		const count = files.size;
+		const elsewhere = await run(source(['A1', 'A2', 'A3']), [{ ...item, name: 'Laptop cat', updated_at: more.updatedAt }], more);
+		const e = g.index[item.uuid]!;
+		expect('renamed on the other computer: found by chat ID, nothing restored, read or saved twice', elsewhere.relinked === 1 && !elsewhere.restored.length && reads === 0 && !fetched.length && files.size === count && e.md.includes(newStem) && e.json.includes(newStem), `${fetched.join()} | ${JSON.stringify(elsewhere)} | ${[...files.keys()].join(' | ')}`);
+		expect('renamed on the other computer: saved files point at the renamed folders', Object.values(g.fileIndex).filter((p) => p.includes('/Attachments/') || p.includes('/Artifacts/')).every((p) => files.has(p)), JSON.stringify(g.fileIndex));
+		// The chat goes on: its files are already here, under the new folder name, so none is fetched again.
+		const later: LumoChat = { ...more, updatedAt: '2026-03-06T09:00:00.000Z' };
+		const goesOn = await run(source(['A1', 'A2', 'A3']), [{ ...item, name: 'Laptop cat', updated_at: later.updatedAt }], later);
+		expect('renamed on the other computer, then the chat goes on: no file fetched or saved twice, no "(my edits …)" copy', goesOn.changedCount === 1 && !fetched.length && goesOn.filesSaved === 0 && !goesOn.edits.copies.length && ![...files.keys()].some((p) => / \(2\)\.(png|csv|md)$/.test(p)), `${fetched.join()} | ${JSON.stringify(goesOn)} | ${[...files.keys()].filter((p) => p.includes(newStem)).join(' | ')}`);
+		// Back as it was, for the tests below.
+		for (const p of [...files.keys()].filter((k) => k.includes(`/${newStem}`))) files.delete(p);
+		for (const [from, v] of snapshot) files.set(from, v);
+		g.index[item.uuid] = savedEntry;
+		g.fileIndex = savedFiles;
+	}
+
 	// An unreadable file: the chat is saved, the file is named and tried again next run.
 	const second: ListItem = { uuid: 'C-second', name: 'Second', created_at: '2026-03-06T10:00:00.000Z', updated_at: '2026-03-06T10:00:00.000Z' };
 	const secondChat: LumoChat = { ...chat, id: 'C-second', title: 'Second', messages: [] };

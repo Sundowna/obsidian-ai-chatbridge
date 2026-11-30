@@ -133,7 +133,7 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 
 	// Before anything is written: missing tasks are looked for by ID and relinked; many still
 	// missing means a wrong sync history or a vault still syncing, not deletions.
-	r.relinked = relinkMissing(app, 'Codex cloud tasks', webEntries(index), true);
+	r.relinked = await relinkMissing(app, 'Codex cloud tasks', webEntries(index), true);
 
 	// Renamed in Codex since: the note and its files take the new name (title-follow.ts). A list
 	// title that only starts the saved one is the prompt cut off, not a new name.

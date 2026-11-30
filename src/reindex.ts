@@ -10,6 +10,9 @@ import type { Settings } from './settings';
 import type { NoteState } from './types';
 import { findFile } from './vaultio';
 import { guardMissing } from './missing-guard';
+import { KIND_FOLDER } from './files';
+import { dirOf } from './raw-folders';
+import { noteHash } from './versions';
 
 /** One saved item's paths, as the indexes keep them. Updated in place. */
 export interface IndexedPaths {
@@ -19,6 +22,8 @@ export interface IndexedPaths {
 	raws: string[];
 	setMd(path: string): void;
 	setRaw(index: number, path: string): void;
+	/** The index entry itself, for its note hash. */
+	state?: NoteState;
 }
 
 /** What the vault can tell about where things are now. */
@@ -41,12 +46,14 @@ export interface ReindexResult {
 }
 
 const nameOf = (p: string) => p.split('/').pop() ?? p;
+const stemOf = (p: string) => nameOf(p).replace(/\.[^.]+$/, '');
 
 /** Repoints every entry whose files are gone to where they are now. Pure, testable offline. */
 export function refreshEntries(entries: readonly IndexedPaths[], vault: VaultLookup): ReindexResult {
 	const r: ReindexResult = { checked: entries.length, relinked: 0, missing: 0 };
 	for (const e of entries) {
 		let md = e.md;
+		const oldStem = stemOf(md);
 		if (!vault.exists(md)) {
 			const found = vault.transcriptOf(e.id);
 			if (found) {
@@ -58,9 +65,19 @@ export function refreshEntries(entries: readonly IndexedPaths[], vault: VaultLoo
 				continue;
 			}
 		}
+		// Renamed after the chat on another device (0.57.0 there): its raw files, older parts and
+		// earlier versions took the note's new name too, "<old name><rest>" became "<new name><rest>".
+		const newStem = stemOf(md);
+		const renamedName = (raw: string): string | null => {
+			const name = nameOf(raw);
+			if (newStem === oldStem || !name.startsWith(oldStem)) return null;
+			const next = newStem + name.slice(oldStem.length);
+			const beside = `${dirOf(raw) ? `${dirOf(raw)}/` : ''}${next}`;
+			return vault.exists(beside) ? beside : vault.uniqueByName(next);
+		};
 		e.raws.forEach((raw, i) => {
 			if (!raw || vault.exists(raw)) return;
-			const found = (i === 0 ? vault.rawLinkOf(md) : null) ?? vault.uniqueByName(nameOf(raw));
+			const found = (i === 0 ? vault.rawLinkOf(md) : null) ?? vault.uniqueByName(nameOf(raw)) ?? renamedName(raw);
 			if (found && found !== raw) {
 				e.setRaw(i, found);
 				r.relinked++;
@@ -105,6 +122,7 @@ export function webEntries(index: Record<string, WebLike>): IndexedPaths[] {
 		out.push({
 			id,
 			md: e.md,
+			state: e,
 			setMd: (p) => {
 				// ChatGPT's refreshed transcript is the same note unless it was saved separately.
 				if (e.view === e.md) e.view = p;
@@ -123,7 +141,7 @@ export function webEntries(index: Record<string, WebLike>): IndexedPaths[] {
 export function localEntries<E extends NoteState & { md: string }>(index: Record<string, E>, raw: (e: E) => string | undefined, setRaw: (e: E, p: string) => void): IndexedPaths[] {
 	return Object.entries(index).map(([id, e]) => {
 		const own = raw(e);
-		return { id, md: e.md, setMd: (p: string) => (e.md = p), ...withVersions(own ? [own] : [], e, (_i, p) => setRaw(e, p)) };
+		return { id, md: e.md, state: e, setMd: (p: string) => (e.md = p), ...withVersions(own ? [own] : [], e, (_i, p) => setRaw(e, p)) };
 	});
 }
 
@@ -199,23 +217,56 @@ export function refreshIndex(app: App, s: Settings): ReindexResult {
  * Then the missing-guard counts again: still too many stops the sync (MassMissingError).
  * Returns how many chats were found in a new place.
  */
-export function relinkMissing(app: App, label: string, entries: readonly IndexedPaths[], withRaw: boolean): number {
+export async function relinkMissing(app: App, label: string, entries: readonly IndexedPaths[], withRaw: boolean, fileIndex?: Record<string, string>): Promise<number> {
 	const exists = (p: string) => !!p && findFile(app, p) instanceof TFile;
 	const gone = (e: IndexedPaths) => !exists(e.md) || (withRaw && !!e.raws[0] && !exists(e.raws[0]));
 	// Copies whose paths follow the relinking, so they can be counted again afterwards.
 	const missing = entries.filter(gone).map((e): IndexedPaths => {
 		const t: IndexedPaths = {
-			id: e.id, md: e.md, raws: [...e.raws],
+			id: e.id, md: e.md, raws: [...e.raws], state: e.state,
 			setMd: (p) => { e.setMd(p); t.md = p; },
 			setRaw: (i, p) => { e.setRaw(i, p); t.raws[i] = p; },
 		};
 		return t;
 	});
 	if (!missing.length) return 0;
+	const was = new Map(missing.map((t) => [t, t.md]));
 	refreshEntries(missing, vaultLookup(app));
+	for (const t of missing) await followFound(app, t, was.get(t)!, fileIndex);
 	const still = missing.filter(gone).length;
 	guardMissing(label, entries.length, still);
 	const found = missing.length - still;
 	if (found) new Notice(`AI ChatBridge: ${found} saved ${label} found in a new place (renamed or moved on another device or outside Obsidian). The sync history now points there.`);
 	return found;
+}
+
+/**
+ * A note found under another name or folder: its saved files (Artifacts/Attachments, named after
+ * the note) are looked for in the matching new folders, and when the other device only rewrote
+ * the note's own links for that rename (title-follow), the note still counts as unedited.
+ */
+async function followFound(app: App, t: IndexedPaths, oldMd: string, fileIndex: Record<string, string> | undefined): Promise<void> {
+	if (t.md === oldMd) return;
+	const note = findFile(app, t.md);
+	if (!(note instanceof TFile)) return;
+	const oldStem = stemOf(oldMd);
+	const newStem = stemOf(t.md);
+	const oldDir = dirOf(oldMd);
+	const newDir = dirOf(t.md);
+	const exists = (p: string) => findFile(app, p) instanceof TFile;
+	if (fileIndex) {
+		for (const kind of Object.values(KIND_FOLDER)) {
+			const from = `${oldDir ? `${oldDir}/` : ''}${kind}/${oldStem}/`;
+			const to = `${newDir ? `${newDir}/` : ''}${kind}/${newStem}/`;
+			for (const [key, path] of Object.entries(fileIndex)) {
+				if (!path.startsWith(from) || exists(path)) continue;
+				const next = to + path.slice(from.length);
+				if (exists(next)) fileIndex[key] = next;
+			}
+		}
+	}
+	const state = t.state;
+	if (state?.noteHash === undefined || oldStem === newStem) return;
+	const text = await app.vault.read(note);
+	if (noteHash(text) !== state.noteHash && noteHash(text.split(newStem).join(oldStem)) === state.noteHash) state.noteHash = noteHash(text);
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Notice, Platform, TFile, TFolder, testHooks } from 'obsidian';
+import { listFiles, metadataOver } from './fake-vault';
 import { BlockedLinkError, GptApi, NETWORK_RETRY_WAITS_MS, sandboxLink } from '../src/chatgpt/api';
 import { runGptSync } from '../src/chatgpt/sync';
 import { GptRateLimitError, retryDeadline } from '../src/chatgpt/recovery';
@@ -1611,6 +1612,19 @@ function testPluginBrowserWiring() {
 	expect('browser names (plugin): no kind, no name made up', !('new-01' in names));
 	plugin.setBrowserName('edge-01', '   ');
 	expect('browser names (plugin): Rename to blanks keeps the old name', plugin.browserNames()['edge-01'] === 'Edge');
+
+	// Audit 2026-11-30 (0.56.2): a name typed in the pairing window is used, unless it is made up
+	// or another browser's; then the browser's kind names it when it connects.
+	const namePaired = (b: string, typed: string) => {
+		plugin.pendingBrowserName = typed;
+		(plugin as unknown as { namePairedBrowser(b: string): void }).namePairedBrowser(b);
+	};
+	namePaired('typed-01', 'Laptop Firefox');
+	namePaired('typed-02', 'Browser 7');
+	namePaired('typed-03', 'edge');
+	const typed = plugin.browserNames();
+	expect('browser names (plugin): a name typed when pairing is used', typed['typed-01'] === 'Laptop Firefox', typed['typed-01']);
+	expect('browser names (plugin): a made-up or taken name typed when pairing is not used', typed['typed-02'] !== 'Browser 7' && typed['typed-03'] !== 'edge' && plugin.pendingBrowserName === null, JSON.stringify(typed));
 }
 
 
@@ -1722,6 +1736,92 @@ async function testPinnedProperty() {
 	console.log('Pinned passed: a pinned ChatGPT chat is marked pinned: true, and a pin or unpin shows at the next sync.');
 }
 
+/** Audit 2026-11-30: renamed in ChatGPT = renamed in the vault (0.57.0), through ChatGPT's own sync. */
+async function testProviderRename() {
+	const chatId = '44444444-5555-6666-7777-888888888888';
+	const chat = {
+		conversation_id: chatId, title: 'First title', create_time: 1793955600, update_time: 1793955600, gizmo_id: null,
+		messages: [
+			{ id: 'u1', author: { role: 'user' }, create_time: 1793955600, content: { content_type: 'text', parts: ['Name me'] } },
+			{ id: 'a1', author: { role: 'assistant' }, create_time: 1793955610, content: { content_type: 'text', parts: ['Named'] }, recipient: 'all', channel: 'final' },
+		],
+		page_info: { has_previous_page: false },
+	};
+	const row = { id: chatId, title: 'First title', create_time: date, update_time: date, gizmo_id: null };
+	const h = harness();
+	const connect = GptApi.connect;
+	let chatReads = 0;
+	GptApi.connect = async () => ({
+		inventoryKey: 'account:rename-test',
+		listPath: (offset: number, tpp: boolean, archived: boolean, pin = false) => 'list:' + [offset, tpp, archived].join(':') + (pin ? ':pinned' : ''),
+		projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+		chatPath: (id: string) => 'chat:' + id,
+		olderPath: () => 'older',
+		redact: (value: string) => value,
+		get: async (path: string) => {
+			if (path === 'list:0:false:false') return raw({ items: [row], offset: 0, total: 1 });
+			if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+			if (path.startsWith('projects:')) return raw({ items: [] });
+			if (path === 'chat:' + chatId) { chatReads++; return raw(chat); }
+			throw new Error('Unexpected request ' + path);
+		},
+	} as unknown as GptApi);
+	try {
+		const account = h.settings.chatgpt[0]!;
+		const web = account.web;
+		h.settings.maxChatsPerRun = 0;
+		const first = await runGptSync(h.plugin, account);
+		assert.equal(first.stopped, undefined);
+		const md = web.index[chatId]!.md;
+		const json = web.index[chatId]!.json;
+		assert(md.endsWith(' First title.md') && h.entries.has(md) && h.entries.has(json), md);
+		// Renamed in ChatGPT, nothing else changed: the note and raw file follow, the chat is not read again.
+		row.title = 'Second title';
+		chat.title = 'Second title';
+		const reads = chatReads;
+		const second = await runGptSync(h.plugin, account);
+		assert.equal(second.stopped, undefined);
+		const e = web.index[chatId]!;
+		assert.equal(e.md, md.replace('First title', 'Second title'), 'the note takes the new title');
+		assert.equal(e.json, json.replace('First title', 'Second title'), 'the raw file takes the new title');
+		assert(h.entries.has(e.md) && h.entries.has(e.json) && !h.entries.has(md) && !h.entries.has(json), 'renamed, not copied');
+		assert.equal(e.title, 'Second title');
+		assert.equal(chatReads, reads, 'a rename alone reads nothing again');
+		assert.deepEqual(second.renamed, [e.md.split('/').pop()!.replace(/\.md$/, '')]);
+		assert(h.read('Logs/sync.md').includes('1 renamed after the chat'), 'the log says so');
+
+		// Renamed again, synced on the other computer first: here the files arrive under the new
+		// name (a delete plus a new file) while this history keeps the old one. Found by chat ID.
+		const app = h.plugin.app as unknown as { vault: { getFiles: () => TFile[] }; metadataCache: unknown };
+		const paths = () => [...h.entries.values()].filter((f) => f instanceof TFile).map((f) => f.path);
+		Object.assign(app.vault, { getFiles: () => listFiles(paths()) });
+		app.metadataCache = metadataOver(paths, (p) => (h.contents.has(p) ? h.read(p) : ''));
+		const third = { md: e.md.replace('Second title', 'Third title'), json: e.json.replace('Second title', 'Third title') };
+		for (const [from, to] of [[e.md, third.md], [e.json, third.json]] as const) {
+			const text = h.read(from).split('Second title').join('Third title');
+			h.entries.delete(from);
+			h.contents.delete(from);
+			await h.plugin.app.vault.create(to, text);
+		}
+		row.title = 'Third title';
+		chat.title = 'Third title';
+		const fourth = await runGptSync(h.plugin, account);
+		assert.equal(fourth.stopped, undefined);
+		assert.equal(web.index[chatId]!.md, third.md, 'found by chat ID under the name the other computer gave it');
+		assert.equal(web.index[chatId]!.json, third.json, 'its raw file too');
+		assert.equal(fourth.relinked, 1);
+		assert(!fourth.restored.length && paths().filter((p) => p.endsWith('.md') && p !== 'Logs/sync.md').length === 1, 'nothing restored, no second note');
+		// ChatGPT looks at titles before this look-up, so the new title is remembered one sync later;
+		// the note already has that name, so nothing is renamed then either.
+		const fifth = await runGptSync(h.plugin, account);
+		assert.equal(web.index[chatId]!.title, 'Third title');
+		assert(!fifth.renamed?.length && web.index[chatId]!.md === third.md && h.entries.has(third.md), 'nothing renamed again');
+	} finally {
+		GptApi.connect = connect;
+	}
+	console.log('Provider rename passed: a chat renamed in ChatGPT renames its note and raw file at the next sync.');
+}
+
 async function main() {
 	testPluginBrowserWiring();
 	await testFileForbiddenSkipsFile();
@@ -1741,6 +1841,7 @@ async function main() {
 	await testOddChatAndReasoning();
 	await testLoginCheckSync();
 	await testPinnedProperty();
+	await testProviderRename();
 	await testLibraryFileSync();
 	await testRefusedDownloadAndGoneFile();
 	await testResizedPhotoSaved();

@@ -9,7 +9,7 @@ import { localStamp, modelProperty } from '../src/naming';
 import { renderGptTranscript } from '../src/chatgpt/transcript';
 import { renderTranscript } from '../src/transcript';
 import { hermesRawMoves, googleRawMoves } from '../src/raw-move';
-import { allEntries, refreshEntries } from '../src/reindex';
+import { allEntries, refreshEntries, relinkMissing, webEntries } from '../src/reindex';
 import type { IndexEntry, ListItem } from '../src/types';
 import { addVersion, bodyOf, carryProperties, continues, withFlag, keepNoteAsVersion, keepVersion, noteHash, splitNote, versionPath, wasEdited, withVersionInfo, writeNote } from '../src/versions';
 import { findFile, freeFileName } from '../src/vaultio';
@@ -337,6 +337,37 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		const gone = { md: 'C/2026-11-06 Gone.md', title: 'Gone' };
 		const g = await followTitle(app, s, gone, 'Back', 'abc');
 		expect('title follow: a missing note waits for the next sync', g === null && gone.title === 'Gone');
+	}
+
+	{
+		// Audit 2026-11-30: what another computer's title follow left in the vault, seen by this
+		// computer, whose history still has the old names (relinkMissing, run before every restore).
+		const stem = '2026-11-06 Plan the vault';
+		const ns = '2026-11-06 Vault roadmap';
+		const before = `---\nuuid: c1\nraw: "[[C/${stem}.json]]"\nearlier_raw:\n  - "[[C/${stem} (version 2026-11-06 1100).json]]"\n---\n![[C/Artifacts/${stem}/plan.png]]\n`;
+		const setup = (edit: string) => {
+			const files = new Map<string, string>([
+				[`C/${ns}.md`, before.split(stem).join(ns) + edit],
+				[`C/${ns}.json`, '{}'],
+				[`C/${ns} (version 2026-11-06 1100).json`, '{"old":1}'],
+				[`C/Artifacts/${ns}/plan.png`, 'png'],
+			]);
+			const app = {
+				vault: { getAbstractFileByPath: (p: string) => (files.has(p) ? new TFile(p, { size: 0 }) : null), getFiles: lookupParts(files).getFiles, read: async (f: { path: string }) => files.get(f.path) ?? '' },
+				metadataCache: lookupParts(files).metadataCache,
+			} as never;
+			const entry: IndexEntry = { updated_at: 'x', md: `C/${stem}.md`, json: `C/${stem}.json`, versions: [{ at: 'x', files: [`C/${stem} (version 2026-11-06 1100).json`] }], noteHash: noteHash(before), title: 'Plan the vault' };
+			const fileIndex: Record<string, string> = { f1: `C/Artifacts/${stem}/plan.png` };
+			return { files, app, entry, fileIndex };
+		};
+		const a = setup('');
+		const found = await relinkMissing(a.app, 'chats', webEntries({ c1: a.entry }), true, a.fileIndex);
+		expect('renamed on another computer: note, raw file and earlier version found under the new name', found === 1 && a.entry.md === `C/${ns}.md` && a.entry.json === `C/${ns}.json` && a.entry.versions![0]!.files[0] === `C/${ns} (version 2026-11-06 1100).json`, JSON.stringify(a.entry));
+		expect('renamed on another computer: saved files found in the renamed folder', a.fileIndex.f1 === `C/Artifacts/${ns}/plan.png`, a.fileIndex.f1);
+		expect('renamed on another computer: a note with only its links renamed still counts as unedited', a.entry.noteHash === noteHash(a.files.get(`C/${ns}.md`)!));
+		const b = setup('My own line\n');
+		await relinkMissing(b.app, 'chats', webEntries({ c1: b.entry }), true, b.fileIndex);
+		expect('renamed on another computer: a note you edited there still counts as edited', b.entry.md === `C/${ns}.md` && b.entry.noteHash === noteHash(before));
 	}
 
 	console.log(failures ? `\n${failures} FAILED` : '\nAll version tests passed.');

@@ -389,7 +389,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 
 		// Before anything is written: missing chats are looked for by chat ID and relinked; many
 		// still missing means a wrong sync history or a vault still syncing, not deletions.
-		result.relinked = relinkMissing(app, 'claude.ai chats', webEntries(s.index), true);
+		result.relinked = await relinkMissing(app, 'claude.ai chats', webEntries(s.index), true, s.fileIndex);
 		if (result.relinked) await plugin.saveSettings();
 
 		// 4. Make sure the folders exist: both base folders, and (if mirroring)
