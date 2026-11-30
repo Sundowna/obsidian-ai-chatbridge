@@ -8,7 +8,7 @@ import { emptyCloudResult, syncClaudeCloud, type CloudSyncContext } from '../src
 import { normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import { followRename } from '../src/follow';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -73,6 +73,7 @@ const vault = {
 	create: async (p: string, d: string) => void files.set(p, d),
 	createBinary: async (p: string, d: ArrayBuffer) => void files.set(p, new TextDecoder().decode(d)),
 	...readWrite(files),
+	getFiles: lookupParts(files).getFiles,
 	adapter: { read: async (p: string) => files.get(p) ?? '' },
 };
 let sessionList: unknown[] = [];
@@ -99,7 +100,7 @@ const renameFile = async (f: { path: string }, to: string) => {
 	files.set(to, files.get(f.path)!);
 	files.delete(f.path);
 };
-const ctx = (): CloudSyncContext => ({ app: { vault, fileManager: { renameFile } } as never, settings: s, account, api: api as never, delayMs: 0, progress: () => undefined, save: async () => undefined, sleep: async () => undefined });
+const ctx = (): CloudSyncContext => ({ app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { renameFile } } as never, settings: s, account, api: api as never, delayMs: 0, progress: () => undefined, save: async () => undefined, sleep: async () => undefined });
 
 sessionList = [listEntry(CLOUD, 'anthropic_cloud', 'idle', '2026-11-10T13:00:09Z'), listEntry(BRIDGE, 'bridge', 'idle', '2026-11-10T13:00:09Z'), listEntry(RUNNING, 'anthropic_cloud', 'running', '2026-11-10T14:00:00Z', 'Busy')];
 eventsOf[CLOUD] = BASE_EVENTS;
@@ -157,15 +158,27 @@ followRename(s, `${code}/notes-app`, `${code}/notes-app-moved`);
 const moved = account.web.cloudIndex![CLOUD]!;
 expect('follow: moved transcript and files are found', moved.md.startsWith(`${code}/notes-app-moved/`) && Object.values(moved.files ?? {}).every((p) => p.startsWith(`${code}/notes-app-moved/`)));
 
+// Renamed on another device (no rename event here): found by session ID, relinked, not restored.
+await syncClaudeCloud(ctx(), emptyCloudResult()); // settles the index after the index-only move above
+const renamedFrom = account.web.cloudIndex![CLOUD]!.md;
+const renamedTo = `${code}/Renamed on laptop.md`;
+files.set(renamedTo, files.get(renamedFrom)!);
+files.delete(renamedFrom);
+const notesBefore = [...files.keys()].filter((p) => p.endsWith('.md')).length;
+requested.length = 0;
+const rRel = emptyCloudResult();
+await syncClaudeCloud(ctx(), rRel);
+expect('relink: a transcript renamed elsewhere is found by session ID, not restored', rRel.relinked === 1 && !rRel.restored.length && account.web.cloudIndex![CLOUD]!.md === renamedTo && !files.has(renamedFrom) && [...files.keys()].filter((p) => p.endsWith('.md')).length === notesBefore && !requested.some((p) => p.includes('/events')), JSON.stringify(rRel));
+
 // Many saved sessions missing: stop instead of restoring them all.
 for (let i = 0; i < 12; i++) account.web.cloudIndex![`cse_gone${i}`] = { updated: 'x', md: `gone/${i}.md`, json: `gone/${i}.json`, synced: 'x' };
 let stopped = '';
 try {
 	await syncClaudeCloud(ctx(), emptyCloudResult());
 } catch (e) {
-	stopped = e instanceof MassMissingError ? 'stop' : String(e);
+	stopped = e instanceof MassMissingError && e.message.includes('not in this vault') && e.message.includes('still syncing') ? 'stop' : String(e);
 }
-expect('guard: mass missing stops the run', stopped === 'stop', stopped);
+expect('guard: mass missing stops the run, saying the chats are not in this vault', stopped === 'stop', stopped);
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll passed');
 if (failures) process.exit(1);

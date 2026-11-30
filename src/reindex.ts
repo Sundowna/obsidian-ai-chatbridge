@@ -5,10 +5,11 @@
 // Transcripts are found by the chat ID in their front matter (uuid:, or session: for desktop
 // sessions); raw files by the transcript's raw: link, else by a file name that is unique in the vault.
 
-import { TFile, type App } from 'obsidian';
+import { Notice, TFile, type App } from 'obsidian';
 import type { Settings } from './settings';
 import type { NoteState } from './types';
 import { findFile } from './vaultio';
+import { guardMissing } from './missing-guard';
 
 /** One saved item's paths, as the indexes keep them. Updated in place. */
 export interface IndexedPaths {
@@ -86,46 +87,55 @@ function withVersions(own: string[], state: NoteState, set: (i: number, p: strin
 	};
 }
 
+/** Index entries that can move: the web chats' and the cloud sessions' (md, a main raw file, earlier versions). */
+interface WebLike extends NoteState {
+	md: string;
+	json: string;
+	older?: string[];
+	view?: string;
+	archiveMove?: unknown;
+}
+
+/** One web index (claude.ai, ChatGPT, Lumo, Gemini, AI Studio) or cloud index, as IndexedPaths. */
+export function webEntries(index: Record<string, WebLike>): IndexedPaths[] {
+	const out: IndexedPaths[] = [];
+	for (const [id, e] of Object.entries(index)) {
+		if (e.archiveMove) continue; // The relocation journal owns these paths until the move finishes.
+		if (!e.md) continue; // Empty cloud sessions wrote nothing.
+		out.push({
+			id,
+			md: e.md,
+			setMd: (p) => {
+				// ChatGPT's refreshed transcript is the same note unless it was saved separately.
+				if (e.view === e.md) e.view = p;
+				e.md = p;
+			},
+			...withVersions([e.json, ...(e.older ?? [])], e, (i, p) => {
+				if (i === 0) e.json = p;
+				else if (e.older) e.older[i - 1] = p;
+			}),
+		});
+	}
+	return out;
+}
+
+/** A desktop app or Hermes index (md, and one raw copy that may be missing), as IndexedPaths. */
+export function localEntries<E extends NoteState & { md: string }>(index: Record<string, E>, raw: (e: E) => string | undefined, setRaw: (e: E, p: string) => void): IndexedPaths[] {
+	return Object.entries(index).map(([id, e]) => {
+		const own = raw(e);
+		return { id, md: e.md, setMd: (p: string) => (e.md = p), ...withVersions(own ? [own] : [], e, (_i, p) => setRaw(e, p)) };
+	});
+}
+
 /** Every index entry of every account, as IndexedPaths. */
 export function allEntries(s: Settings): IndexedPaths[] {
-	const out: IndexedPaths[] = [];
-	const webIndexes = [...s.claude, ...s.chatgpt, ...s.lumo, ...s.gemini].map((a) => a.web.index);
+	const webIndexes: Record<string, WebLike>[] = [...s.claude, ...s.chatgpt, ...s.lumo, ...s.gemini].map((a) => a.web.index);
 	for (const a of s.gemini) webIndexes.push(a.studio.index);
-	for (const index of webIndexes) {
-		for (const [id, e] of Object.entries(index)) {
-			if (e.archiveMove) continue; // The relocation journal owns these paths until the move finishes.
-			out.push({
-				id,
-				md: e.md,
-				setMd: (p) => {
-					// ChatGPT's refreshed transcript is the same note unless it was saved separately.
-					if (e.view === e.md) e.view = p;
-					e.md = p;
-				},
-				...withVersions([e.json, ...(e.older ?? [])], e, (i, p) => {
-					if (i === 0) e.json = p;
-					else if (e.older) e.older[i - 1] = p;
-				}),
-			});
-		}
-	}
-	// Cloud sessions: Claude Code and Codex ("session:" in the front matter is their ID). Empty ones wrote nothing.
-	for (const idx of [...s.claude.map((a) => a.web.cloudIndex), ...s.chatgpt.map((a) => a.web.codexCloudIndex)]) {
-		for (const [id, e] of Object.entries(idx ?? {})) {
-			if (!e.md) continue;
-			out.push({ id, md: e.md, setMd: (p) => (e.md = p), ...withVersions([e.json], e, (_i, p) => (e.json = p)) });
-		}
-	}
-	for (const a of [...s.claude, ...s.chatgpt]) {
-		for (const [id, e] of Object.entries(a.desktop.index)) {
-			out.push({
-				id,
-				md: e.md,
-				setMd: (p) => (e.md = p),
-				...withVersions(e.raw ? [e.raw] : [], e, (_i, p) => (e.raw = p)),
-			});
-		}
-	}
+	// Cloud sessions: Claude Code and Codex ("session:" in the front matter is their ID).
+	for (const idx of [...s.claude.map((a) => a.web.cloudIndex), ...s.chatgpt.map((a) => a.web.codexCloudIndex)]) if (idx) webIndexes.push(idx);
+	const out = webIndexes.flatMap((index) => webEntries(index));
+	for (const a of [...s.claude, ...s.chatgpt]) out.push(...localEntries(a.desktop.index, (e) => e.raw, (e, p) => (e.raw = p)));
+	for (const p of s.hermes.profiles) out.push(...localEntries(p.index, (e) => e.json, (e, path) => (e.json = path)));
 	return out;
 }
 
@@ -136,8 +146,10 @@ export function vaultLookup(app: App): VaultLookup {
 	for (const f of app.vault.getFiles()) {
 		byName.set(f.name, byName.has(f.name) ? null : f.path);
 		if (f.extension !== 'md') continue;
+		// Your edited version saved as a copy carries the chat's ID too; it is never the chat's note.
+		if (/ \(my edits [^)]*\)$/.test(f.basename)) continue;
 		const fm: Record<string, unknown> | undefined = app.metadataCache.getFileCache(f)?.frontmatter;
-		const id: unknown = fm?.uuid ?? fm?.session;
+		const id: unknown = fm?.uuid ?? fm?.session ?? fm?.session_id; // session_id: Hermes
 		if (typeof id === 'string' && id && !byId.has(id)) byId.set(id, f.path);
 	}
 	return {
@@ -177,4 +189,33 @@ export function refreshIndex(app: App, s: Settings): ReindexResult {
 	const r = refreshEntries(allEntries(s), vault);
 	r.relinked += refreshFiles(s, vault);
 	return r;
+}
+
+/**
+ * Before a sync restores anything: saved chats of one source whose note (or, with `withRaw`, main
+ * raw file) is missing are looked up by chat ID, as Refresh index does, and relinked where found.
+ * Obsidian Sync shows a rename on another device as a delete plus a new file, so this computer's
+ * index can point at the old name. Reads the metadata cache only when something is missing.
+ * Then the missing-guard counts again: still too many stops the sync (MassMissingError).
+ * Returns how many chats were found in a new place.
+ */
+export function relinkMissing(app: App, label: string, entries: readonly IndexedPaths[], withRaw: boolean): number {
+	const exists = (p: string) => !!p && findFile(app, p) instanceof TFile;
+	const gone = (e: IndexedPaths) => !exists(e.md) || (withRaw && !!e.raws[0] && !exists(e.raws[0]));
+	// Copies whose paths follow the relinking, so they can be counted again afterwards.
+	const missing = entries.filter(gone).map((e): IndexedPaths => {
+		const t: IndexedPaths = {
+			id: e.id, md: e.md, raws: [...e.raws],
+			setMd: (p) => { e.setMd(p); t.md = p; },
+			setRaw: (i, p) => { e.setRaw(i, p); t.raws[i] = p; },
+		};
+		return t;
+	});
+	if (!missing.length) return 0;
+	refreshEntries(missing, vaultLookup(app));
+	const still = missing.filter(gone).length;
+	guardMissing(label, entries.length, still);
+	const found = missing.length - still;
+	if (found) new Notice(`AI ChatBridge: ${found} saved ${label} found in a new place (renamed or moved on another device or outside Obsidian). The sync history now points there.`);
+	return found;
 }

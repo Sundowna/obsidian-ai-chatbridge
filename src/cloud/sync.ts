@@ -5,7 +5,7 @@
 
 import { TFile, type App } from 'obsidian';
 import { type ClaudeApi, StopError } from '../api';
-import { guardMissing } from '../missing-guard';
+import { relinkMissing, webEntries } from '../reindex';
 import { baseName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
 import { masterRaw, mirrorRaw, rawBase, rawLink } from '../raw-folders';
@@ -42,11 +42,13 @@ export interface CloudSyncResult {
 	leftForLater: number;
 	written: string[];
 	restored: string[];
+	/** Saved sessions found by ID in a new place (renamed or moved elsewhere) and relinked. */
+	relinked: number;
 	filesSaved: number;
 	edits: EditedReport;
 }
 
-export const emptyCloudResult = (): CloudSyncResult => ({ listed: 0, unchanged: 0, running: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], filesSaved: 0, edits: noEdits() });
+export const emptyCloudResult = (): CloudSyncResult => ({ listed: 0, unchanged: 0, running: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, filesSaved: 0, edits: noEdits() });
 
 export interface CloudSyncContext {
 	app: App;
@@ -139,9 +141,9 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 	const sessions = (await listSessions(c)).filter(isCloudSession);
 	r.listed = sessions.length;
 
-	// Before anything is written: many saved sessions missing means a wrong sync history, not deletions.
-	const saved = Object.values(index).filter((e) => e.md);
-	guardMissing('Claude Code cloud sessions', saved.length, saved.filter((e) => !exists(e.md) || !exists(e.json)).length);
+	// Before anything is written: missing sessions are looked for by ID and relinked; many still
+	// missing means a wrong sync history or a vault still syncing, not deletions.
+	r.relinked = relinkMissing(app, 'Claude Code cloud sessions', webEntries(index), true);
 
 	// Renamed on claude.ai since: the note and its files take the new name (title-follow.ts).
 	const titles = await followTitles(app, c.settings, sessions.map((x) => ({ id: x.id, title: x.title })), (id) => index[id], r);

@@ -16,7 +16,7 @@ import { netRetry, NetworkFailure, sendWithRetry, triedText } from '../src/net-r
 import { OddChats, readOrSkip } from '../src/odd-chats';
 import { FULL_LIST_EVERY, ListRead, needsFullList, type ListCatalog } from '../src/quick-list';
 import { ShapeError } from '../src/schema';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 import { noteHash } from '../src/versions';
 import { restoreSavedChats, separateSavedChats } from '../src/archive-local';
 
@@ -70,6 +70,7 @@ const vault = {
 		},
 	},
 	...readWrite(files),
+	getFiles: lookupParts(files).getFiles,
 };
 
 const settings = normalizeSettings({ maxChatsPerRun: 0, logPath: 'log.md' }).settings;
@@ -77,7 +78,7 @@ const account = settings.claude[0]!;
 Object.assign(account.web, { orgId: ORG, secretId: 'key', chatFolder: 'AI/Claude/Chat', downloadFiles: false, cloudSessions: false });
 const plugin = {
 	manifest: { dir: PLUGIN_DIR, version: 'test' },
-	app: { vault, fileManager: {
+	app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: {
 		processFrontMatter: async () => undefined,
 		renameFile: async (f: TFile, to: string) => {
 			if (renameFails) throw new Error('file is locked');
@@ -245,6 +246,15 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	files.delete(renamed);
 	const r5 = await runSync(plugin, account);
 	expect('sync 5: deleted note restored with its version info', r5.restored.length === 1 && files.get(renamed)!.includes(`earlier_versions: ${versionsBefore + 1}`));
+
+	// Renamed on another device: Obsidian Sync shows a delete plus a new file, so no rename event
+	// reaches this computer's index. The sync finds it by chat ID, relinks it and saves nothing twice.
+	const elsewhere = 'AI/Claude/Chat/2nd Brain/Renamed on the laptop.md';
+	files.set(elsewhere, files.get(renamed)!);
+	files.delete(renamed);
+	const r5b = await runSync(plugin, account);
+	expect('relink: a note renamed elsewhere is found by chat ID, not restored, no duplicate', r5b.relinked === 1 && !r5b.restored.length && account.web.index[CHAT]!.md === elsewhere && !files.has(renamed) && notes().length === 1, JSON.stringify({ relinked: r5b.relinked, restored: r5b.restored, notes: notes() }));
+	expect('relink: the claude.ai log line counts it', (files.get('log.md') ?? '').includes('1 found in a new place'));
 
 	// Include archived chats: off by default, so the archived list is never asked for.
 	expect('archived off: only the normal list is read', listed.length > 0 && listed.every((p) => p.includes('archived=false')), listed.join(' | '));

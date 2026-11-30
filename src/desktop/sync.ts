@@ -3,7 +3,7 @@
 // Like the other providers, a session has one note: when it goes on, the note is rewritten and
 // a raw copy that no longer contains the earlier one is kept as a version (see versions.ts).
 
-import { guardMissing } from '../missing-guard';
+import { localEntries, relinkMissing } from '../reindex';
 import { FileSystemAdapter, TFile } from 'obsidian';
 import type AIChatBridge from '../main';
 import { appendLog } from '../log';
@@ -46,6 +46,8 @@ export interface DesktopSyncResult {
 	elsewhere: Record<string, number>;
 	written: string[];
 	restored: string[];
+	/** Saved sessions found by ID in a new place (renamed or moved elsewhere) and relinked. */
+	relinked: number;
 	/** Pasted images and files Claude made, copied into the vault. */
 	filesSaved: number;
 	/** Sessions synced before files were saved, whose files were added now. */
@@ -132,7 +134,7 @@ export async function runDesktopSync(
 	const app = plugin.app;
 	const s = plugin.settings;
 	const d = s.desktop;
-	const result: DesktopSyncResult = { listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, active: 0, empty: 0, elsewhere: {}, written: [], restored: [], filesSaved: 0, filesBackfilled: 0, edits: noEdits() };
+	const result: DesktopSyncResult = { listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, active: 0, empty: 0, elsewhere: {}, written: [], restored: [], relinked: 0, filesSaved: 0, filesBackfilled: 0, edits: noEdits() };
 	const exists = (p: string | undefined): boolean => !!p && findFile(app, p) instanceof TFile;
 	const quietMs = Math.max(0, d.quietMinutes) * 60_000;
 	const adapter = app.vault.adapter;
@@ -156,11 +158,13 @@ export async function runDesktopSync(
 
 	try {
 		if (!fs) throw new Error('Desktop app chats can only be read on a computer.');
-		// Many saved transcripts missing means a wrong sync history, not deletions: restore nothing.
+		// Missing transcripts are looked for by session ID and relinked first; many still missing
+		// means a wrong sync history or a vault still syncing, not deletions: restore nothing.
 		for (const which of APPS) {
-			const saved = accountsFor(s, which).filter((a) => a.desktop.enabled).flatMap((a) => Object.values(a.desktop.index));
-			guardMissing(`${APP_LABEL[which]} sessions`, saved.length, saved.filter((e) => !exists(e.md)).length);
+			const saved = accountsFor(s, which).filter((a) => a.desktop.enabled).flatMap((a) => localEntries(a.desktop.index, (e) => e.raw, (e, p) => (e.raw = p)));
+			result.relinked += relinkMissing(app, `${APP_LABEL[which]} sessions`, saved, false);
 		}
+		if (result.relinked) await plugin.saveSettings();
 		const todo: Todo[] = [];
 		let codexTitleMap: Map<string, string> | null = null;
 		let codexProjects: CodexProjects | null = null;
@@ -406,7 +410,7 @@ export async function runDesktopSync(
 
 async function writeLog(plugin: AIChatBridge, r: DesktopSyncResult): Promise<void> {
 	// Quiet runs (nothing written, nothing wrong) leave no log line.
-	if (!r.written.length && !r.restored.length && !r.renamed?.length && !r.renameFailed?.length && !r.filesSaved && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.filesSaved && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`Desktop apps: ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
@@ -415,6 +419,7 @@ async function writeLog(plugin: AIChatBridge, r: DesktopSyncResult): Promise<voi
 	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved${r.filesBackfilled ? ` (${r.filesBackfilled} older session${r.filesBackfilled === 1 ? '' : 's'})` : ''}`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));
+	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	parts.push(...editsLog(r.edits));
 	let line = `- [[${dailyNoteName(now)}]] ${time} – ${parts.join(', ')}`;
 	if (r.written.length) {

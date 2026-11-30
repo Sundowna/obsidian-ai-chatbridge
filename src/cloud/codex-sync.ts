@@ -5,7 +5,7 @@
 
 import { TFile, type App } from 'obsidian';
 import { StopError } from '../api';
-import { guardMissing } from '../missing-guard';
+import { relinkMissing, webEntries } from '../reindex';
 import { baseName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
 import { masterRaw, mirrorRaw, rawBase, rawLink } from '../raw-folders';
@@ -131,9 +131,9 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 	const tasks = await listTasks(c);
 	r.listed = tasks.length;
 
-	// Before anything is written: many saved tasks missing means a wrong sync history, not deletions.
-	const saved = Object.values(index).filter((e) => e.md);
-	guardMissing('Codex cloud tasks', saved.length, saved.filter((e) => !exists(e.md) || !exists(e.json)).length);
+	// Before anything is written: missing tasks are looked for by ID and relinked; many still
+	// missing means a wrong sync history or a vault still syncing, not deletions.
+	r.relinked = relinkMissing(app, 'Codex cloud tasks', webEntries(index), true);
 
 	// Renamed in Codex since: the note and its files take the new name (title-follow.ts). A list
 	// title that only starts the saved one is the prompt cut off, not a new name.

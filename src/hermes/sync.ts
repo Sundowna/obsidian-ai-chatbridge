@@ -6,7 +6,7 @@
 import { TFile } from 'obsidian';
 import type AIChatBridge from '../main';
 import { appendLog } from '../log';
-import { guardMissing } from '../missing-guard';
+import { localEntries, relinkMissing } from '../reindex';
 import { baseName, dailyNoteName, safeTitle } from '../naming';
 import type { ProgressFn } from '../progress';
 import { cleanFolder } from '../settings';
@@ -34,6 +34,8 @@ export interface HermesSyncResult {
 	empty: number;
 	written: string[];
 	restored: string[];
+	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
+	relinked: number;
 	/** Which SQLite reader was used. */
 	backend?: string;
 	/** Profiles turned on whose state.db is gone: skipped, the others still sync. */
@@ -81,7 +83,7 @@ export async function runHermesSync(
 	const app = plugin.app;
 	const s = plugin.settings;
 	const h = s.hermes;
-	const result: HermesSyncResult = { listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, active: 0, empty: 0, written: [], restored: [], missing: [], edits: noEdits() };
+	const result: HermesSyncResult = { listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, active: 0, empty: 0, written: [], restored: [], relinked: 0, missing: [], edits: noEdits() };
 	const exists = (p: string | undefined): boolean => !!p && findFile(app, p) instanceof TFile;
 	const quietMs = Math.max(0, s.desktop.quietMinutes) * 60_000;
 	let budget = s.maxChatsPerRun > 0 ? s.maxChatsPerRun : Infinity;
@@ -102,11 +104,12 @@ export async function runHermesSync(
 		const reader = backend === undefined ? await pickBackend(h.pythonPath, profiles.map((p) => p.path)) : backend;
 		if (!reader) throw new Error('No way to read SQLite here: Obsidian has no built-in SQLite and no working Python was found. Set one under Hermes → Advanced → Python.');
 		result.backend = reader.name;
-		// Before anything is written: many saved chats missing means a wrong sync history, not deletions.
+		// Before anything is written: missing chats are looked for by session ID and relinked; many
+		// still missing means a wrong sync history or a vault still syncing, not deletions.
 		for (const p of profiles) {
-			const saved = Object.values(p.index);
-			guardMissing(`Hermes chats of "${p.label}"`, saved.length, saved.filter((e) => !exists(e.md)).length);
+			result.relinked += relinkMissing(app, `Hermes chats of "${p.label}"`, localEntries(p.index, (e) => e.json, (e, path) => (e.json = path)), false);
 		}
+		if (result.relinked) await plugin.saveSettings();
 
 		for (const profile of profiles) {
 			progress(`Hermes ${profile.label}: reading sessions…`);
@@ -238,7 +241,7 @@ async function syncProfile(
 
 async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void> {
 	// A skipped profile alone is not worth a log line on every auto-sync; the Hermes tab lists it.
-	if (!r.written.length && !r.restored.length && !r.renamed?.length && !r.renameFailed?.length && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`**Hermes:** ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
@@ -246,6 +249,7 @@ async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));
+	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	parts.push(...editsLog(r.edits));
 	let line = `- [[${dailyNoteName(now)}]] ${time} – ${parts.join(', ')}`;
 	if (r.written.length) {
