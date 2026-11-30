@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.58.3 - 2026-11-30
+
+### Fixed
+- **ChatGPT on the Browser link** - a ChatGPT account syncing through your browser no longer marks the login stored in its login window as accepted. Switched back to the login window in the same Obsidian session, its login row now checks that login instead of saying "Logged in." unchecked, like Claude, Gemini and AI Studio already did ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+
+### Changed
+- **More tests** - from the fresh-eyes audit: the login row itself ("Checking…", one check per session, none while syncing or paused, live updates), which requests tell it and which do not, and Lumo's 401/403 during a sync.
+
 ## 0.58.2 - 2026-11-30
 
 ### Fixed
