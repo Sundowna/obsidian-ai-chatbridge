@@ -9,7 +9,8 @@
 
 import { requestUrl, RequestUrlResponse } from 'obsidian';
 import { StopError } from '../api';
-import { cookieHeader, cookieValue, deviceUserAgent, loginUserAgent, noteLoginAccepted, type LoginRef } from '../login';
+import { cookieHeader, cookieValue, deviceUserAgent, hasLoginFetch, isLoggedIn, loginFetch, loginUserAgent, noteLoginAccepted, type LoginRef } from '../login';
+import { readGpt, type Answer } from '../mobile/probe';
 import { BrowserLinkUnavailable } from '../link/errors';
 import { transportFor, type Transport } from '../transport';
 import { checkGptFileInfo, isChatId, isFileId, isGptFileGone, isMessageId } from './schema';
@@ -132,6 +133,33 @@ export async function probeAuthSession(cookie: string, ua: string): Promise<{ st
 		text = '';
 	}
 	return { status: res.status, headers: res.headers, text };
+}
+
+/**
+ * The light login check behind the settings' login row (#43): one GET of /api/auth/session
+ * with the login window's login, instead of the whole start page a sync reads. Through the
+ * window's own storage where it can, so a renewed login cookie is kept. Returns true
+ * (accepted), false (refused) or null (no login stored, or no clear answer: nothing noted).
+ * Login-window accounts only; the caller skips Browser link accounts.
+ */
+export async function checkStoredLogin(login: LoginRef): Promise<boolean | null> {
+	if (!(await isLoggedIn(login))) return null;
+	let answer: Answer;
+	try {
+		if (hasLoginFetch(login)) {
+			const res = await loginFetch(login, `${ORIGIN}/api/auth/session`, { method: 'GET', headers: { Accept: 'application/json', 'User-Agent': loginUserAgent(login) }, credentials: 'include' }, 20_000);
+			answer = { status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? '' }, text: await res.text() };
+		} else {
+			answer = await probeAuthSession(await cookieHeader(login), loginUserAgent(login));
+		}
+	} catch {
+		return null; // offline or no answer: leave the row as it is
+	}
+	const r = readGpt('', answer);
+	if (r.challenge || (r.login !== 'accepted' && r.login !== 'refused')) return null;
+	const accepted = r.login === 'accepted';
+	noteLoginAccepted(login, accepted);
+	return accepted;
 }
 
 export class GptApi {

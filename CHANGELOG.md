@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.57.5 - 2026-11-30
+
+### Fixed
+- **ChatGPT login row: checked when you look, updated at once** - the first time you open a ChatGPT account's settings after starting Obsidian, the login row asks ChatGPT once whether it still takes the stored login (one small request) and shows "Logged in." or that ChatGPT did not accept it. After that it follows every answer right away: when "Fetch projects" or a sync fails because ChatGPT refuses the login, the row above says so at once, not only after reopening the settings. No check at Obsidian start, during a sync or a pause after too many requests, and none for Browser link accounts ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+
 ## Unreleased
 
 ### Added

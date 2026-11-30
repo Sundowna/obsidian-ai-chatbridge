@@ -22,7 +22,8 @@ import { ACCOUNT, ClaudeApi } from '../src/api';
 import { GptApi } from '../src/chatgpt/api';
 import { runSync } from '../src/sync';
 import { runGptSync } from '../src/chatgpt/sync';
-import { asFirefoxHeaders, isGoogleSignIn, loginRefused, logout, openLogin } from '../src/login';
+import { asFirefoxHeaders, isGoogleSignIn, loginChecked, loginRefused, logout, noteLoginAccepted, onLoginNoted, openLogin } from '../src/login';
+import { checkStoredLogin } from '../src/chatgpt/api';
 import { loginStatusText } from '../src/ui/login-status';
 import { isLinkOpenPage, LINK_OPEN_PATH } from '../src/link/sites';
 import { pageCall, pageRead, readyCheck } from '../extension/src/page';
@@ -513,6 +514,61 @@ async function testLoginRefused() {
 	}
 }
 
+// ---- 6c. The light login check when the settings open, and the row that follows every answer (#43, 0.57.5) ----
+
+async function testLoginCheck43() {
+	let answer = { status: 200, body: '{}' };
+	const asked: string[] = [];
+	const ses = {
+		fetch: async (url: string) => { asked.push(url); return new Response(answer.body, { status: answer.status, headers: { 'content-type': 'application/json' } }); },
+		cookies: { get: async () => [{ name: '__Secure-next-auth.session-token', value: 'stored-login' }], set: async () => undefined },
+		clearStorageData: async () => undefined,
+		setUserAgent: () => undefined,
+		getUserAgent: () => 'Mozilla/5.0 Chrome/142.0.0.0',
+		webRequest: { onBeforeSendHeaders: () => undefined, onSendHeaders: () => undefined, onCompleted: () => undefined },
+	};
+	class FakeWin {}
+	const g = globalThis as unknown as Record<string, unknown>;
+	const keepElectron = g.electron;
+	g.electron = { remote: { BrowserWindow: FakeWin, session: { fromPartition: () => ses } } };
+	const ref = { provider: 'chatgpt' as const, id: 'c43' };
+	const heard: string[] = [];
+	const stop = onLoginNoted((l) => heard.push(`${l.provider}:${l.id}`));
+	try {
+		expect('0.57.5 a login not checked yet this session is not known', !loginChecked(ref));
+		const refused = await checkStoredLogin(ref);
+		expect('0.57.5 the light check asks chatgpt.com/api/auth/session through the login window (renewed cookies are kept)', asked.length === 1 && asked[0] === 'https://chatgpt.com/api/auth/session', JSON.stringify(asked));
+		expect('0.57.5 no login key in the answer: refused, and the row is told', refused === false && loginRefused(ref) && loginChecked(ref) && heard.includes('chatgpt:c43'), JSON.stringify(heard));
+		heard.length = 0;
+		answer = { status: 200, body: `{"accessToken":"${JWT}"}` };
+		const ok = await checkStoredLogin(ref);
+		expect('0.57.5 a login key in the answer: accepted, and the row is told', ok === true && !loginRefused(ref) && heard.includes('chatgpt:c43'));
+		heard.length = 0;
+		answer = { status: 503, body: 'busy' };
+		const unclear = await checkStoredLogin(ref);
+		expect('0.57.5 an unclear answer changes nothing (no warning, no news)', unclear === null && !loginRefused(ref) && heard.length === 0);
+		answer = { status: 401, body: '' };
+		expect('0.57.5 a 401 counts as refused', (await checkStoredLogin(ref)) === false && loginRefused(ref));
+		heard.length = 0;
+		await logout(ref);
+		expect('0.57.5 "Log out" forgets the check and tells the row', !loginChecked(ref) && !loginRefused(ref) && heard.includes('chatgpt:c43'));
+		heard.length = 0;
+		noteLoginAccepted(ref, false);
+		expect('0.57.5 a failed Fetch projects or sync (noteLoginAccepted) tells the row at once', heard.includes('chatgpt:c43') && loginRefused(ref));
+		stop();
+		heard.length = 0;
+		noteLoginAccepted(ref, true);
+		expect('0.57.5 a row that stopped listening hears nothing more', heard.length === 0);
+		g.electron = { remote: { BrowserWindow: FakeWin, session: { fromPartition: () => ({ ...ses, cookies: { get: async () => [], set: async () => undefined } }) } } };
+		asked.length = 0;
+		await logout(ref);
+		expect('0.57.5 no login stored: no check is sent', (await checkStoredLogin(ref)) === null && asked.length === 0);
+	} finally {
+		stop();
+		if (keepElectron === undefined) delete g.electron; else g.electron = keepElectron;
+	}
+}
+
 // ---- 7. The local page behind "Open in browser" ----------------------------------------------
 
 async function testOpenPage() {
@@ -800,6 +856,7 @@ async function main() {
 	await testClaudeAndGpt();
 	await testGoogleMode();
 	await testLoginRefused();
+	await testLoginCheck43();
 	await testOpenPage();
 	await testSeveralBrowsers();
 	testLoginCheck();
