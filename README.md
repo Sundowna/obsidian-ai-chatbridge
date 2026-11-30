@@ -17,11 +17,16 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
-- **0.58:** the interface in 19 languages, following Obsidian's; the ChatGPT login row asks ChatGPT when you open the settings and says when it no longer takes your login ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+- **0.58:** 19 interface languages · ChatGPT login checked when you open the settings ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+- **0.57:** chats renamed at the source are renamed in your vault · renames from another computer found
+- **0.56:** Firefox add-on that stays installed · paired browsers named · coding tools start off
+- **0.55:** AI Studio code and pictures
+- **0.54:** personal and work accounts through the Browser link · login check · several Google accounts in one browser
+- **0.53:** ChatGPT pinned chats marked
+- **0.52:** AI memory for Gemini
+- **0.51:** Gemini pictures saved
+- **0.50:** reasoning switch for Gemini, AI Studio and Lumo
 - **0.49:** the [Browser link](#browser-link-google-logins): Gemini, AI Studio and Google-made Claude or ChatGPT accounts sync through your own browser
-- **0.41:** changing a chat folder moves the notes already saved there
-- **0.40:** **Use browser login…** for ChatGPT accounts made with Google ([FAQ](#faq))
-- **0.39:** an **Error logs** tab with a **Copy** button for bug reports
 
 
 **Default sorting structure:**
