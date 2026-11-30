@@ -124,6 +124,14 @@ async function testChatGpt() {
 		const f = fetched[0]!;
 		const h = f.init.headers as Record<string, string>;
 		expect('ChatGPT: generated files go through the browser storage, redirects left to the caller', f.url === href && f.init.redirect === 'manual' && h.Authorization === 'Bearer login-key-456');
+
+		const ready = fakeTransport(answer(200, { 'content-type': 'application/json' }, '{"items":[]}'));
+		const made = GptApi.fromTransport({ provider: 'chatgpt', id: 'g2' }, ready.t, 'dev-2', 'Link/2');
+		Object.assign(made, { token: 'link-key-789' }); // connect() would fetch the page key
+		await made.get(made.listPath(0, false));
+		const r = ready.sent[0]!;
+		expect('GptApi.fromTransport sends list request through the given transport', ready.sent.length === 1 && r.url.startsWith('https://chatgpt.com/backend-api/conversations?') && (made as unknown as { transport: Transport }).transport === ready.t);
+		expect('GptApi.fromTransport: device ID and browser name as given, no cookie', r.headers['OAI-Device-Id'] === 'dev-2' && r.headers['User-Agent'] === 'Link/2' && r.headers.Cookie === '');
 	} finally {
 		testHooks.requestUrl = null;
 	}

@@ -154,6 +154,16 @@ export class GptApi {
 	}
 
 	/**
+	 * A reader for a transport that is already made and carries the login itself (the Browser link):
+	 * only the device ID is sent from here. No page key yet; `connect` fetches it.
+	 */
+	static fromTransport(login: LoginRef, transport: Transport, deviceId: string | null, ua: string): GptApi {
+		const api = new GptApi(login, '', deviceId, ua, null);
+		api.chosen = transport;
+		return api;
+	}
+
+	/**
 	 * Reads the login window's cookies and gets the page key. Without a login there, uses the
 	 * pasted session cookie (`fallback`, from secret storage) instead. Stops if neither works.
 	 */
@@ -165,7 +175,7 @@ export class GptApi {
 		const pasted = !viaLink && !(await transport.isLoggedIn());
 		if (viaLink) {
 			await transport.isLoggedIn(); // says why when the browser cannot be reached
-			api = new GptApi(login, '', await transport.siteValue('chatgpt-device-id'), deviceUserAgent(), null);
+			api = GptApi.fromTransport(login, transport, await transport.siteValue('chatgpt-device-id'), deviceUserAgent());
 		} else if (!pasted) {
 			api = new GptApi(login, await cookieHeader(login), await cookieValue(login, 'oai-did'), loginUserAgent(login), null);
 		} else {
