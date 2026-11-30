@@ -31,6 +31,7 @@ import { runGptSync } from './chatgpt/sync';
 import { registerLayoutIcons } from './chatgpt/layout-view';
 import { setPromptBox } from './prompt-box';
 import { registerPromptBoxView } from './prompt-box-view';
+import { retrofitPromptBoxes } from './prompt-box-retrofit';
 import { runLumoSync } from './lumo/sync';
 import { runGeminiSync } from './gemini/sync';
 import { runStudioSync } from './studio/sync';
@@ -69,6 +70,8 @@ export type Surface = 'web' | 'desktop' | 'studio';
 export default class AIChatBridge extends Plugin {
 	settings!: Settings;
 	private running = false;
+	/** Saved notes are being brought in line with "Show your messages in a box". */
+	private promptBoxPass = false;
 	/** The running work is a project-list fetch, not a sync. */
 	private fetchingList = false;
 	private timer: number | null = null;
@@ -356,6 +359,8 @@ export default class AIChatBridge extends Plugin {
 			for (const ref of watch.events) this.registerEvent(ref);
 			this.registerInterval(watch.interval);
 			this.scheduleGptResume();
+			// Saved notes follow "Show your messages in a box" (once after 0.59.1, and after each switch).
+			void this.applyPromptBoxToNotes();
 			// The vault's files are known now, so what other computers synced can be checked against them.
 			void this.mergeOtherComputers();
 			if (this.settings.syncOnStartup) this.scheduleStartupSync();
@@ -1203,6 +1208,37 @@ export default class AIChatBridge extends Plugin {
 			} catch {
 				this.busyListeners.delete(fn);
 			}
+		}
+	}
+
+	/**
+	 * Brings the saved notes in line with "Show your messages in a box": boxes or unboxes your messages
+	 * in every saved note, once per change of the setting. Waits for a running sync; never overlaps one.
+	 */
+	async applyPromptBoxToNotes(): Promise<void> {
+		// One pass at a time; a switch during a pass is picked up when it ends (the loop looks again).
+		if (this.promptBoxPass) return;
+		this.promptBoxPass = true;
+		try {
+			while (!this.unloaded && this.settings.promptBoxNotes !== this.settings.promptBox && (this.settings.promptBox || this.settings.promptBoxNotes !== undefined)) {
+				while (this.running && !this.unloaded) await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+				if (this.unloaded || this.running) continue;
+				const on = this.settings.promptBox;
+				let r;
+				try {
+					r = await this.exclusive(() => retrofitPromptBoxes(this.app, this.settings, on, () => this.unloaded));
+				} catch (e) {
+					// Tried again at the next start or switch; notes done so far are fine either way.
+					console.error('AI ChatBridge: could not bring the saved notes in line with "Show your messages in a box"', e instanceof Error ? e.message : e);
+					return;
+				}
+				if (this.unloaded) return;
+				this.settings.promptBoxNotes = on;
+				await this.saveSettings();
+				if (r.changed) new Notice(t(on ? 'main.promptBox.boxed' : 'main.promptBox.unboxed', { n: r.changed }), 8000);
+			}
+		} finally {
+			this.promptBoxPass = false;
 		}
 	}
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.1 - 2026-11-30
+
+### Added
+- **Saved notes get the box too** - the chat notes you already have now show your messages in the box as well: once after this update, in the background, and again whenever you switch **Show your messages in a box** on or off. Nothing is downloaded; pictures and files stay linked, inside the box. A notice says how many notes changed. Notes you edited are boxed too and still count as edited.
+
 ## 0.59.0 - 2026-11-30
 
 ### Added
