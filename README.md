@@ -2,6 +2,7 @@
 
 **All your AI chats in your Obsidian vault.** AI ChatBridge saves your chats from **Claude**, **ChatGPT**, **Gemini**, **Google AI Studio**, **Proton Lumo** and **Hermes Agent**, plus your **Claude Code** and **Codex** sessions, as readable Markdown notes. Projects become folders, and it downloads your files, images and artifacts.
 
+- **In your language:** the plugin follows Obsidian's language - English plus 19 more, from German, French and Spanish to Japanese and Chinese ([Help translate](#help-translate)).
 - **Memories: See what each AI remembers about you:** Claude, ChatGPT, Claude Code and Codex memories, saved as dated snapshots ([AI memory](#ai-memory)) - so you can tweak behaviour.
 - **Part of the [Sundowna Second Brain Suite](#part-of-the-sundowna-second-brain-suite):** a low-friction, easy way into Karpathy-style LLM Wikis, second brains and project brains.
 	- [OneNote Style](https://community.obsidian.md/plugins/onenote-style): The ribbon you already know - fully customisable.
@@ -82,6 +83,7 @@ Details, and exactly what the extension can reach: [Browser link](#browser-link-
 - **Runs on its own** - automatic sync every 30 minutes or more, optional sync on startup, and it waits out "too many requests" (HTTP 429) pauses by itself
 - **Stop anytime** - **Stop all** on the Overview, the ribbon, the status bar or any account's **Stop**; everything saved so far stays
 - **See how it went** - every account shows its last sync: when, what was saved, and why it stopped if it did
+- **In your language** - English, Chinese (Simplified and Traditional), Czech, Danish, Finnish, French, German, Hungarian, Japanese, Norwegian, Polish, Portuguese (Brazil and Portugal), Romanian, Russian, Slovak, Spanish, Swedish and Ukrainian; it follows Obsidian's own language setting
 - **Readable answers** - ChatGPT's visual answers (cards, charts, source chips) and voice chats come through as text and pictures, not "see raw JSON"
 
 ## What gets synced
