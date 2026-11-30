@@ -4,6 +4,7 @@
 export const TRAP_TEXT = [
 	'# Plan',
 	'Use <div class="box"> and [[Not a note]] with colour #F7AC3B and %% hidden %%.',
+	'=== BEGIN COMMENT ===',
 	'It costs $5',
 	'or $10 a month.',
 	'Math $x^2+1$ stays.',
@@ -20,6 +21,7 @@ export function trapChecks(md: string): [string, boolean][] {
 		['[[x]] not a link', md.includes('\\[\\[Not a note]]')],
 		['#word not a tag', md.includes('colour \\#F7AC3B')],
 		['%% … %% not hidden', md.includes('\\%\\% hidden \\%\\%')],
+		['== … == not a highlight', md.includes('\\=\\== BEGIN COMMENT \\=\\==')],
 		['$ amounts do not pair into math', md.includes('costs \\$5') && md.includes('or \\$10 a month')],
 		['real math kept', md.includes('Math $x^2+1$ stays.')],
 		['code block untouched', md.includes('```js\nconst a = "<b>" + $5; // #id [[x]]\n```')],

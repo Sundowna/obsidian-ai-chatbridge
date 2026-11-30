@@ -29,6 +29,10 @@ same('#word at line start', '#hashtag first', '\\#hashtag first');
 same('#word after (', '(#id) ok', '(\\#id) ok');
 same('# in the middle of a word or address kept', 'C# and a#b and page#top', 'C# and a#b and page#top');
 same('%% … %% shown', 'a %% hidden %% b', 'a \\%\\% hidden \\%\\% b');
+same('== … == not a highlight', 'if a == b and c == d', 'if a \\=\\= b and c \\=\\= d');
+same('=== BEGIN … === not a highlight', '=== BEGIN COMMENT 3a3a ===', '\\=\\== BEGIN COMMENT 3a3a \\=\\==');
+same('== in inline code and math kept', '`a == b` and $x == y$', '`a == b` and $x == y$');
+same('setext === still a heading', 'Title\n===', '### Title');
 
 // --- dollar signs and math -------------------------------------------------------------------
 same('lone $ amounts', 'It costs $5 and $10.', 'It costs \\$5 and \\$10.');

@@ -7,6 +7,7 @@
 //   [[x]]         a link to a note that does not exist                       -> \[\[
 //   #word         a tag (CSS ids, colours like #F7AC3B)                      -> \#
 //   %% … %%       hides the text between                                     -> \%\%
+//   == … ==       highlights the text between (=== BEGIN … === lines)        -> \=\=
 //   $5 … $10      pairs up into math, even across lines of one paragraph    -> \$
 //   \( … \)       ChatGPT's math, which Obsidian does not render             -> $ … $
 //   # Heading     sits at the level of the note's "## You" / "## Claude"     -> two levels down
@@ -84,7 +85,8 @@ function escapePlain(text: string, keepers: RegExp[]): string {
 		.replace(/(?<!\\)<(?=[A-Za-z/!?])/g, '\\<')
 		.replace(/(?<!\\)\[\[/g, '\\[\\[')
 		.replace(/(^|[\s(])#(?=[^\s#])/g, '$1\\#')
-		.replace(/(?<!\\)%%/g, '\\%\\%');
+		.replace(/(?<!\\)%%/g, '\\%\\%')
+		.replace(/(?<!\\)==/g, '\\=\\=');
 	// Held pieces can hold other held pieces: put back until none is left.
 	while (HELD.test(t)) t = t.replace(HELD_ALL, (_m, i: string) => keep[Number(i)] ?? '');
 	return t;
