@@ -23,6 +23,8 @@ import { normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import type { ListItem } from '../src/types';
 import { lookupParts, readWrite } from './fake-vault';
+import { fakeElectron } from './fake-electron';
+import { loginChecked, loginRefused } from '../src/login';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -505,6 +507,39 @@ async function fileTests(enc: CryptoKey, entry: LumoEntry) {
 	expect('settings: Lumo downloads are on by default, with an empty file index', normalizeSettings({}).settings.lumo[0]!.web.downloadFiles === true && JSON.stringify(normalizeSettings({ lumo: [{ id: 'default', label: 'x', web: { folder: 'L' } }] }).settings.lumo[0]!.web.fileIndex) === '{}');
 }
 
+/** Login row parity (0.58.2, #43): what Proton said about the stored login reaches the settings row. */
+async function loginRowParity(): Promise<void> {
+	const g = globalThis as unknown as Record<string, unknown>;
+	const keepElectron = g.electron;
+	const use = (cookie: string, win: Parameters<typeof fakeElectron>[1]) => {
+		g.electron = fakeElectron(cookie, win).electron;
+	};
+	const rejection = async (p: Promise<unknown>): Promise<Error | null> => {
+		try {
+			await p;
+			return null;
+		} catch (e) {
+			return e instanceof Error ? e : new Error(String(e));
+		}
+	};
+	try {
+		// Lumo: no page, or a page without an account = refused; an account in the page = accepted.
+		const lm = { provider: 'lumo' as const, id: 'p-lumo' };
+		use('AUTH-uid-1', { ready: false });
+		const l1 = await rejection(LumoApi.connect(lm));
+		expect('parity Lumo: the page does not open: refused', l1 instanceof StopError && loginRefused(lm), l1?.message);
+		use('AUTH-uid-1', { ready: true, sessions: '[]' });
+		const l2 = await rejection(LumoApi.connect(lm));
+		expect('parity Lumo: opened without an account: refused', l2 instanceof StopError && /without an account/.test(l2.message) && loginRefused(lm), l2?.message);
+		use('AUTH-uid-1', { ready: true, sessions: JSON.stringify([JSON.stringify({ UID: 'uid-1', blob: 'x' })]) });
+		await rejection(LumoApi.connect(lm)); // the keys do not open in this stand-in; the login was taken before that
+		expect('parity Lumo: an account in the page: accepted', loginChecked(lm) && !loginRefused(lm));
+	} finally {
+		if (keepElectron === undefined) delete g.electron;
+		else g.electron = keepElectron;
+	}
+}
+
 async function main() {
 	// --- associated data, exactly as json-stable-stringify would write it ----
 	expect('space AD', spaceAd('s1') === '{"app":"lumo","id":"s1","type":"space"}');
@@ -754,6 +789,9 @@ async function main() {
 
 	// --- files: uploads and what Lumo made ---
 	await fileTests(dek, listing.entries[0]!);
+
+	// --- the settings login row learns what Proton said ---
+	await loginRowParity();
 
 	console.log(failures ? `\n${failures} FAILED` : '\nAll Lumo tests passed.');
 	process.exit(failures ? 1 : 0);

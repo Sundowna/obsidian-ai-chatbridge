@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.58.2 - 2026-11-30
+
+### Fixed
+- **Login row for every provider** - like ChatGPT since 0.58.1, the login row of a Claude, Gemini, AI Studio or Lumo account now says when the site no longer takes the stored login ("Login stored, but claude.ai did not accept it at the last try. Select "Log out", then "Log in" again."), as soon as a sync or a project list finds out, instead of "Logged in." while the sync fails. Claude also checks once when you open its settings, with one small request; Gemini, AI Studio and Lumo learn it at the next sync, since checking would mean opening their whole page ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+
 ## 0.58.1 - 2026-11-30
 
 ### Fixed

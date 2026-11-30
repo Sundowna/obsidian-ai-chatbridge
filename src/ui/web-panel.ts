@@ -4,7 +4,7 @@ import { Notice, SecretComponent, Setting } from 'obsidian';
 import { hasPastedSession, loginRef, SITE_LABEL, withAccount, accountsOf, type AnyAccount } from '../accounts';
 import { DEFAULT_OVERLAP_MINUTES } from '../chatgpt/inventory';
 import { isLoggedIn, loginChecked, loginRefused, logout, onLoginNoted, openLogin, type Provider } from '../login';
-import { checkStoredLogin } from '../chatgpt/api';
+import { checkStoredLogin, hasLightCheck } from '../stored-login';
 import { loginStatusText } from './login-status';
 import { isUuid } from '../schema';
 import type { ChatgptAccount, ClaudeAccount, GeminiAccount, LumoAccount } from '../settings';
@@ -62,10 +62,10 @@ function loginRow(ctx: PanelContext, el: HTMLElement, provider: Provider, accoun
 				if (!row.settingEl.isConnected) return stop();
 				if (l.provider === ref.provider && l.id === ref.id) describe();
 			});
-			// Once per Obsidian session, the first time this account's settings open: the light check.
+			// Once per Obsidian session, the first time this account's settings open: the light check (ChatGPT, claude.ai).
 			// Not while it syncs or ChatGPT asked it to pause; a Browser link account has its own row.
 			const cooling = coolingUntil(account.web) > 0;
-			if (provider === 'chatgpt' && !loginChecked(ref) && !plugin.isSyncing(provider, account.id) && !cooling) {
+			if (hasLightCheck(provider) && !loginChecked(ref) && !plugin.isSyncing(provider, account.id) && !cooling) {
 				void checkStoredLogin(ref).catch(() => null).then((verdict) => {
 					if (verdict === null && row.settingEl.isConnected) describe(); // no clear answer: show what is stored
 				});

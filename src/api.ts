@@ -14,6 +14,7 @@ import { isOutputPath } from './files';
 import { recordAnswer, recordError, type ErrorSource } from './error-log';
 import { loginWindowRequest } from './transport/login-window';
 import type { Transport } from './transport/types';
+import { loginChecked, loginRefused, noteLoginAccepted, type LoginRef } from './login';
 
 /** What to say when a request got no answer, with how often it was tried. */
 function networkWhy(e: unknown, key: string): string {
@@ -122,8 +123,17 @@ export class ClaudeApi {
 		private readonly source?: ErrorSource,
 		/** How requests reach claude.ai (the account's transport); the login window's by default. */
 		private readonly transport: Pick<Transport, 'request'> = { request: loginWindowRequest },
+		/** The login window whose login is used, so its settings row learns what claude.ai said (#43). Not for a pasted key or the Browser link. */
+		private readonly login?: LoginRef,
 	) {
 		if (!isUuid(orgId)) throw new StopError('Organization ID is missing or not a valid ID. Set it in the plugin settings.');
+	}
+
+	/** Tells the login row what claude.ai said about the stored login: 401 = refused, 200 = taken. */
+	private heard(status: number): void {
+		if (!this.login) return;
+		if (status === 401) noteLoginAccepted(this.login, false);
+		else if (status === 200 && (!loginChecked(this.login) || loginRefused(this.login))) noteLoginAccepted(this.login, true);
 	}
 
 	/** One page of the chat list: the normal chats, or with `archived` the archived ones. */
@@ -267,6 +277,7 @@ export class ClaudeApi {
 		if (!isUuid(uuid)) throw new StopError('Refusing to fetch: chat ID has an odd format.');
 		if (this.chatViewUnavailable) return null;
 		const r = await this.rpc('ReadConversation', JSON.stringify({ conversationId: uuid, displayLanguage: 'en' }));
+		this.heard(r.status);
 		if (r.status === 401) throw new StopError('claude.ai answered 401 (not logged in). The login has probably expired – log in again in the plugin settings.');
 		if (r.status === 403 && chatViewNotOffered(r.text)) {
 			// Some account plans (e.g. "blocked_by_org_tier") do not get this call at all (issue #46).
@@ -322,6 +333,7 @@ export class ClaudeApi {
 		}
 		const s = res.status;
 		if (s !== 200) recordAnswer(this.source, 'claude.ai', 'POST', `${ORIGIN}/api/organizations/${this.orgId}/melange/${method}`, res, `reading memory answered ${s}`, [key]);
+		this.heard(s);
 		if (s === 401) throw new StopError('claude.ai answered 401 (not logged in). The login has probably expired – log in again in the plugin settings.');
 		if (s === 403) throw new StopError('claude.ai answered 403 (forbidden) to reading memory.');
 		if (s === 429) throw new RateLimitError('claude.ai', retryDeadline(header(res.headers, 'retry-after')));
@@ -386,6 +398,7 @@ export class ClaudeApi {
 		const s = res.status;
 		const accepted = s === 200 || (s === 404 && (notFoundOk === true || notFoundOk === 'soft')) || (notFoundOk === 'any' && s !== 401 && s !== 403 && s !== 429);
 		if (!accepted) recordAnswer(this.source, 'claude.ai', 'GET', url.toString(), res, `claude.ai answered ${s}`, [key]);
+		this.heard(s);
 		if (s === 401) throw new StopError('claude.ai answered 401 (not logged in). The login has probably expired – log in again in the plugin settings.');
 		if (s === 403 && notFoundOk !== 'soft') throw new StopError('claude.ai answered 403 (forbidden). Session key expired, or claude.ai/Cloudflare blocked the request.');
 		if (s === 429) throw new RateLimitError('claude.ai', retryDeadline(header(res.headers, 'retry-after')));

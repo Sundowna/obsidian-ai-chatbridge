@@ -5,7 +5,7 @@
 // public API key in the page. Both are read in the page and never leave it.
 
 import { RateLimitError, StopError } from '../api';
-import type { LoginRef } from '../login';
+import { noteLoginAccepted, type LoginRef } from '../login';
 import { recordError, type ErrorSource } from '../error-log';
 import { transportFor, type PageAnswer, type SitePage } from '../transport';
 import { NetworkFailure, sendWithRetry, triedText } from '../net-retry';
@@ -28,20 +28,24 @@ const MAX_PAGES = 300;
 const retryAfter = (headers: Record<string, string> | undefined): string => headers?.['retry-after'] ?? headers?.['Retry-After'] ?? '';
 
 export class StudioApi {
-	private constructor(private readonly page: SitePage, private readonly source: ErrorSource, private readonly googleUser = 0) {}
+	private constructor(private readonly page: SitePage, private readonly source: ErrorSource, private readonly googleUser = 0, private readonly login?: LoginRef) {}
 
 	/** With no login in the login window, uses the pasted Google cookies (`fallback`) instead. */
 	/** `googleUser`: the Nth Google account signed in to the browser (as for Gemini); missing = the first. */
 	static async connect(login: LoginRef, fallback: string | null = null, googleUser?: number): Promise<StudioApi> {
 		const pasted = await googleLogin(login, fallback);
+		// The login window's own login: its settings row learns what Google said (#43). A page that
+		// does not get ready is not counted as refused: it can be AI Studio's terms, not yet accepted.
+		const window = !pasted && transportFor(login).kind === 'login-window' ? login : undefined;
 		const page = await transportFor(login).openPage(googleUser === undefined ? START : `${START}?authuser=${googleUser}`, 'studio-ready', OPEN_TIMEOUT_MS, pasted);
+		if (window && page) noteLoginAccepted(window, true);
 		if (!page) {
 			recordError({ provider: 'gemini', accountId: login.id }, { service: 'AI Studio', method: 'OPEN', url: START, status: null, message: 'the AI Studio page did not open signed in' });
 			throw new StopError(pasted
 				? 'AI Studio did not open signed in with the pasted cookies. They may have expired: paste fresh ones, or log in instead.'
 				: 'AI Studio did not open signed in. Open aistudio.google.com once in the login window to accept its terms, or log in again.');
 		}
-		return new StudioApi(page, { provider: 'gemini', accountId: login.id }, googleUser ?? 0);
+		return new StudioApi(page, { provider: 'gemini', accountId: login.id }, googleUser ?? 0, window);
 	}
 
 	close(): void {
@@ -93,6 +97,7 @@ export class StudioApi {
 		if (res.status !== 200 && !(res.status === 404 && method === 'ResolveDriveResource')) {
 			recordError(this.source, { service: 'AI Studio', method: 'POST', url: SERVICE + method, status: res.status, headers: res.headers, body: res.text, message: `AI Studio answered ${res.status}` });
 		}
+		if ((res.status === 401 || res.status === 403) && this.login) noteLoginAccepted(this.login, false);
 		if (res.status === 401 || res.status === 403) throw new StopError(`AI Studio answered ${res.status} (not logged in). Log in to Google again in the plugin settings.`);
 		if (res.status === 404 && method === 'ResolveDriveResource') return null;
 		if (res.status === 429) throw new RateLimitError('AI Studio', retryDeadline(retryAfter(res.headers)));

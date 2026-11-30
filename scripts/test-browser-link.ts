@@ -23,7 +23,8 @@ import { GptApi } from '../src/chatgpt/api';
 import { runSync } from '../src/sync';
 import { runGptSync } from '../src/chatgpt/sync';
 import { asFirefoxHeaders, isGoogleSignIn, loginChecked, loginRefused, logout, noteLoginAccepted, onLoginNoted, openLogin } from '../src/login';
-import { checkStoredLogin } from '../src/chatgpt/api';
+import { checkStoredLogin } from '../src/stored-login';
+import { fakeElectron } from './fake-electron';
 import { loginStatusText } from '../src/ui/login-status';
 import { isLinkOpenPage, LINK_OPEN_PATH } from '../src/link/sites';
 import { pageCall, pageRead, readyCheck } from '../extension/src/page';
@@ -569,6 +570,83 @@ async function testLoginCheck43() {
 	}
 }
 
+// ---- 6d. Login row parity: Claude, Gemini, AI Studio and Lumo note what their site said (0.58.2) ----
+
+async function testLoginRowParity() {
+	const g = globalThis as unknown as Record<string, unknown>;
+	const keepElectron = g.electron;
+	const use = (cookie: string, win: Parameters<typeof fakeElectron>[1]) => {
+		const f = fakeElectron(cookie, win);
+		g.electron = f.electron;
+		return f;
+	};
+	const answer = (status: number, text = '') => ({ status, headers: { 'content-type': 'application/json' }, text, arrayBuffer: new ArrayBuffer(0), json: null }) as never;
+	try {
+		// Claude: a 401 to a login-window request means claude.ai refused the stored login; any 200 means it took it.
+		const cl = { provider: 'claude' as const, id: 'p-claude' };
+		const ORG = '11111111-2222-4333-8444-555555555555';
+		let status = 401;
+		const api = new ClaudeApi(ORG, () => 'session-key', { provider: 'claude', accountId: cl.id }, { request: async () => answer(status, '[]') }, cl);
+		const e = await rejection(api.get(api.listPath(0)));
+		expect('parity Claude: a 401 stops the sync and the row learns claude.ai refused the login', e instanceof StopError && loginRefused(cl), e?.message);
+		status = 200;
+		await api.get(api.listPath(0));
+		expect('parity Claude: a 200 afterwards counts as accepted again', loginChecked(cl) && !loginRefused(cl));
+		const other = { provider: 'claude' as const, id: 'p-claude-pasted' };
+		status = 401;
+		const pastedApi = new ClaudeApi(ORG, () => 'session-key', { provider: 'claude', accountId: other.id }, { request: async () => answer(status) });
+		await rejection(pastedApi.get(pastedApi.listPath(0)));
+		expect('parity Claude: a pasted session key (no login window) notes nothing', !loginChecked(other));
+
+		// Claude: the light check when the settings open.
+		const ck = { provider: 'claude' as const, id: 'p-claude-check' };
+		const f1 = use('sessionKey', { ready: true, fetch: { status: 200, text: `[{"uuid":"${ORG}"}]` } });
+		const okCheck = await checkStoredLogin(ck);
+		expect('parity Claude check: a list of organizations = accepted', okCheck === true && !loginRefused(ck) && f1.fetched[0] === 'https://claude.ai/api/organizations', JSON.stringify(f1.fetched));
+		use('sessionKey', { ready: true, fetch: { status: 401, text: '' } });
+		expect('parity Claude check: 401 = refused', (await checkStoredLogin(ck)) === false && loginRefused(ck));
+		use('sessionKey', { ready: true, fetch: { status: 503, text: 'busy' } });
+		expect('parity Claude check: an unclear answer notes nothing', (await checkStoredLogin(ck)) === null && loginRefused(ck));
+		const f2 = use('', { ready: true });
+		expect('parity Claude check: no login stored, nothing sent', (await checkStoredLogin({ provider: 'claude', id: 'p-none' })) === null && f2.fetched.length === 0);
+		use('__Secure-1PSID', { ready: true });
+		expect('parity: no light check for Gemini (only ChatGPT and Claude)', (await checkStoredLogin({ provider: 'gemini', id: 'p-none' })) === null);
+
+		// Gemini: the page opening signed in = accepted; not signed in = refused; 401/403 to a call = refused.
+		const gm = { provider: 'gemini' as const, id: 'p-gemini' };
+		use('__Secure-1PSID', { ready: false });
+		const ge = await rejection(GeminiApi.connect(gm));
+		expect('parity Gemini: the page does not open signed in: refused', ge instanceof StopError && loginRefused(gm), ge?.message);
+		use('__Secure-1PSID', { ready: true, call: { status: 401, text: '' } });
+		const gapi = await GeminiApi.connect(gm);
+		expect('parity Gemini: the page opens signed in: accepted', loginChecked(gm) && !loginRefused(gm));
+		const g401 = await rejection(gapi.myGems());
+		expect('parity Gemini: a 401 to a call: refused', g401 instanceof StopError && loginRefused(gm), g401?.message);
+		gapi.close();
+		const gp = { provider: 'gemini' as const, id: 'p-gemini-pasted' };
+		use('', { ready: false });
+		await rejection(GeminiApi.connect(gp, '__Secure-1PSID=a; SAPISID=b'));
+		expect('parity Gemini: pasted cookies (no login window) note nothing', !loginChecked(gp));
+
+		// AI Studio: same Google login. Opening = accepted; 401/403 = refused. A page that does not get
+		// ready is not a refusal (it can be AI Studio's terms, not yet accepted).
+		const st = { provider: 'gemini' as const, id: 'p-studio' };
+		use('__Secure-1PSID', { ready: false });
+		await rejection(StudioApi.connect(st));
+		expect('parity AI Studio: a page that does not get ready notes nothing (may be its terms)', !loginChecked(st));
+		use('__Secure-1PSID', { ready: true, call: { status: 403, text: '' } });
+		const sapi = await StudioApi.connect(st);
+		expect('parity AI Studio: the page opens: accepted', loginChecked(st) && !loginRefused(st));
+		const s403 = await rejection(sapi.listPrompts(async () => undefined, () => undefined));
+		expect('parity AI Studio: a 403 to a call: refused', s403 instanceof StopError && loginRefused(st), s403?.message);
+		sapi.close();
+
+	} finally {
+		if (keepElectron === undefined) delete g.electron;
+		else g.electron = keepElectron;
+	}
+}
+
 // ---- 7. The local page behind "Open in browser" ----------------------------------------------
 
 async function testOpenPage() {
@@ -857,6 +935,7 @@ async function main() {
 	await testGoogleMode();
 	await testLoginRefused();
 	await testLoginCheck43();
+	await testLoginRowParity();
 	await testOpenPage();
 	await testSeveralBrowsers();
 	testLoginCheck();
