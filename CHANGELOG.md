@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **ChatGPT drafts and cards** - ChatGPT's older `:::writing` blocks (a draft email or document to copy) now show as a quote box named after the subject or title, instead of raw `:::writing{…}` lines. `:::contextList` cards (films, products) show their text with a picture line, instead of raw `:::` and `image_fetch` lines. Codex answers get the same.
+
+Saved notes change when they are next redrawn: ChatGPT notes at the next sync (as after every update), Codex notes when their task changes.
+
 ## 0.58.4 - 2026-11-30
 
 ### Fixed

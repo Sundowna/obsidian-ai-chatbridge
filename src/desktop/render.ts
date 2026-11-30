@@ -3,6 +3,7 @@
 import { localDateTime, safeTitle } from '../naming';
 import { IMAGE_MARKER } from './session-files';
 import { noteText } from '../note-text';
+import { gptNoteText } from '../chatgpt/directives';
 import { APP_LABEL, ASSISTANT_NAME, type DesktopSession } from './types';
 
 /** YAML-safe string (JSON strings are valid YAML double-quoted strings). */
@@ -75,7 +76,9 @@ export function renderDesktopTranscript(s: DesktopSession, meta: DesktopRenderMe
 	const name = ASSISTANT_NAME[s.app];
 	for (const t of s.turns) {
 		const files = meta.files ?? new Map<string, string>();
-		const parts = t.parts.map((p) => ('text' in p ? noteText(p.text, { keep: [IMAGE_MARKER] }).replace(IMAGE_MARKER, (_m, key: string) => {
+		// Codex answers can hold ChatGPT's :::writing blocks (seen in Codex cloud), drawn as in ChatGPT notes.
+		const shown = s.app === 'codex' ? gptNoteText : noteText;
+		const parts = t.parts.map((p) => ('text' in p ? shown(p.text, { keep: [IMAGE_MARKER] }).replace(IMAGE_MARKER, (_m, key: string) => {
 			const path = files.get(key);
 			const f = s.files?.find((x) => x.key === key);
 			if (path) return fileLink(path, f?.name ?? 'file');
