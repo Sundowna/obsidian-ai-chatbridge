@@ -14,11 +14,17 @@
 //      'browser-link'); the cookie built from it is never sent.
 //   4. ChatGPT: deviceId = await transport.siteValue('chatgpt-device-id'), then
 //      await GptApi.connectWith(login, transport, deviceId, navigator.userAgent).
-//   5. initErrorLog(store, dir, environment) with a LogStore (exists/read/write), so failed
+//   5. A whole chat: readClaudeChat(api, uuid) or readGptChat(api, id, maxOlder) (older parts
+//      joined; 'too-long' past maxOlder). With only these arguments they make no pauses.
+//   6. initErrorLog(store, dir, environment) with a LogStore (exists/read/write), so failed
 //      answers are kept per account (source = { provider, accountId }).
 
 export { ClaudeApi, StopError, RateLimitError } from '../api';
 export { GptApi } from '../chatgpt/api';
+export { readClaudeChat } from '../read-chat';
+export type { ChatReadHooks, ClaudeRead } from '../read-chat';
+export { readGptChat } from '../chatgpt/read-chat';
+export type { GptRead } from '../chatgpt/read-chat';
 export { GptRateLimitError } from '../chatgpt/recovery';
 export { activeBranch, renderTranscript } from '../transcript';
 export type { TranscriptMeta } from '../transcript';

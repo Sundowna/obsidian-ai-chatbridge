@@ -7,6 +7,7 @@ import type { ClaudeAccount } from './settings';
 import { ACCOUNT, ClaudeApi, RateLimitError, redact, StopError } from './api';
 import { checkChat, checkListPage, ShapeError } from './schema';
 import { OddChats, readOrSkip } from './odd-chats';
+import { readClaudeChat } from './read-chat';
 import { endCooldown, heldByCooldown, pausedBy } from './cooldown-run';
 import { keepFlags } from './gemini/save';
 import { customProjectFolder, DEFAULT_RECENT, dedupe, filterByProjects, nothingSelected, pickTodo, projectFolderNames, targetFor } from './select';
@@ -454,13 +455,13 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			await ensureFolder(app, folder);
 			await ensureFolder(app, rawFolder);
 			await sleep(delayMs);
-			const raw = await api.get(api.chatPath(item.uuid));
 			// One chat in an odd shape is skipped and tried again next run; the third one stops the sync.
-			const chat = await readOrSkip(odd, item.name, () => checkChat(raw.json, item.uuid));
-			if (!chat) {
+			const raw = await readClaudeChat(api, item.uuid, { checkFirst: (check) => readOrSkip(odd, item.name, check) });
+			if (!raw) {
 				result.oddChats.push(item.name);
 				continue;
 			}
+			const { chat } = raw;
 
 			// The chat-view files (download cards, ZIPs, renders) come from ReadConversation.
 			let visible: FileTask[] = [];
@@ -523,14 +524,13 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				}
 			} else {
 				await sleep(delayMs);
-				const raw = await api.get(api.chatPath(item.uuid));
-				const read = await readOrSkip(odd, item.name, () => checkChat(raw.json, item.uuid));
+				const read = await readClaudeChat(api, item.uuid, { checkFirst: (check) => readOrSkip(odd, item.name, check) });
 				if (!read) {
 					result.oddChats.push(item.name);
 					continue;
 				}
-				chat = read;
-				rawBytes = raw.bytes;
+				chat = read.chat;
+				rawBytes = read.bytes;
 			}
 
 			// Where: with the remaining file's name. A missing file goes next to the other one,
