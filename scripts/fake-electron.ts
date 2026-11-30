@@ -3,8 +3,17 @@
 
 import { READY_CODE } from '../src/transport/login-window';
 
+/**
+ * Where a hidden page that never got ready ended up: a page the site served (`origin`, HTTP
+ * `status`), or nowhere (offline: Chromium's own error page). Absent = nowhere.
+ */
+export interface Landed {
+	origin: string;
+	status: number;
+}
+
 /** A stand-in Electron: one login window storage holding `cookie`, and hidden windows that answer as told. */
-export function fakeElectron(cookie: string, win: { ready: boolean; call?: { status: number; text: string }; sessions?: string; fetch?: { status: number; text: string } }) {
+export function fakeElectron(cookie: string, win: { ready: boolean; call?: { status: number; text: string }; sessions?: string; fetch?: { status: number; text: string }; landed?: Landed; api?: number }) {
 	const completed: ((d: { id: number; url: string; statusCode: number }) => void)[] = [];
 	const sent: ((d: { id: number; requestHeaders: Record<string, string> }) => void)[] = [];
 	const fetched: string[] = [];
@@ -42,12 +51,21 @@ export function fakeElectron(cookie: string, win: { ready: boolean; call?: { sta
 					return win.ready;
 				}
 				if (code.includes('localStorage')) return win.sessions ?? '[]';
+				if (code.includes("getEntriesByType('navigation')")) {
+					const l = win.landed ?? { origin: 'null', status: 0 }; // offline: chrome-error://chromewebdata
+					return JSON.stringify({ origin: l.origin, complete: true, status: l.status });
+				}
 				return JSON.stringify(win.call ?? { status: 200, text: '' });
 			},
 		};
 		loadURL = async () => {
 			// Lumo's hidden page counts as open once a signed request to its API came back.
 			if (!win.ready) {
+				// A signed-out Lumo page still calls its API, which answers 401 (or 403).
+				if (win.api) {
+					for (const l of sent) l({ id: 2, requestHeaders: { 'x-pm-uid': '', 'x-pm-appversion': 'web-lumo@1' } });
+					for (const l of completed) l({ id: 2, url: 'https://lumo.proton.me/api/core/v4/users', statusCode: win.api });
+				}
 				this.gone = true;
 				return;
 			}

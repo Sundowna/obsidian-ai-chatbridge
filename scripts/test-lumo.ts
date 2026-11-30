@@ -525,9 +525,21 @@ async function loginRowParity(): Promise<void> {
 	try {
 		// Lumo: no page, or a page without an account = refused; an account in the page = accepted.
 		const lm = { provider: 'lumo' as const, id: 'p-lumo' };
-		use('AUTH-uid-1', { ready: false });
+		use('AUTH-uid-1', { ready: false, api: 401 });
 		const l1 = await rejection(LumoApi.connect(lm));
-		expect('parity Lumo: the page does not open: refused', l1 instanceof StopError && loginRefused(lm), l1?.message);
+		expect('parity Lumo: the page opens, its API answers 401: refused', l1 instanceof StopError && loginRefused(lm), l1?.message);
+		const ls = { provider: 'lumo' as const, id: 'p-lumo-sign-in' };
+		use('AUTH-uid-1', { ready: false, landed: { origin: 'https://account.proton.me', status: 200 } });
+		await rejection(LumoApi.connect(ls));
+		expect('parity Lumo: the page ends on the Proton sign-in: refused', loginRefused(ls));
+		// Offline, slow or Lumo down is not Proton refusing the login: nothing noted, as for ChatGPT and Claude.
+		const lo = { provider: 'lumo' as const, id: 'p-lumo-offline' };
+		use('AUTH-uid-1', { ready: false });
+		const loe = await rejection(LumoApi.connect(lo));
+		expect('parity Lumo: offline (the page never loads): nothing noted, the sync still stops', loe instanceof StopError && !loginChecked(lo), loe?.message);
+		use('AUTH-uid-1', { ready: false, landed: { origin: 'https://lumo.proton.me', status: 200 }, api: 503 });
+		await rejection(LumoApi.connect(lo));
+		expect('parity Lumo: the page loads but its API answers 503: nothing noted', !loginChecked(lo));
 		use('AUTH-uid-1', { ready: true, sessions: '[]' });
 		const l2 = await rejection(LumoApi.connect(lm));
 		expect('parity Lumo: opened without an account: refused', l2 instanceof StopError && /without an account/.test(l2.message) && loginRefused(lm), l2?.message);

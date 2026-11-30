@@ -615,11 +615,23 @@ async function testLoginRowParity() {
 		use('__Secure-1PSID', { ready: true });
 		expect('parity: no light check for Gemini (only ChatGPT and Claude)', (await checkStoredLogin({ provider: 'gemini', id: 'p-none' })) === null);
 
-		// Gemini: the page opening signed in = accepted; not signed in = refused; 401/403 to a call = refused.
+		// Gemini: the page opening signed in = accepted; Google answering without the login = refused; 401/403 to a call = refused.
 		const gm = { provider: 'gemini' as const, id: 'p-gemini' };
-		use('__Secure-1PSID', { ready: false });
+		use('__Secure-1PSID', { ready: false, landed: { origin: 'https://accounts.google.com', status: 200 } });
 		const ge = await rejection(GeminiApi.connect(gm));
-		expect('parity Gemini: the page does not open signed in: refused', ge instanceof StopError && loginRefused(gm), ge?.message);
+		expect('parity Gemini: the page ends on the Google sign-in: refused', ge instanceof StopError && loginRefused(gm), ge?.message);
+		const gs = { provider: 'gemini' as const, id: 'p-gemini-signed-out' };
+		use('__Secure-1PSID', { ready: false, landed: { origin: 'https://gemini.google.com', status: 200 } });
+		await rejection(GeminiApi.connect(gs));
+		expect('parity Gemini: the Gemini page itself loads, but not signed in: refused', loginRefused(gs));
+		// Offline, slow or a server error is not Google refusing the login: nothing noted, as for ChatGPT and Claude.
+		const go = { provider: 'gemini' as const, id: 'p-gemini-offline' };
+		use('__Secure-1PSID', { ready: false });
+		const goe = await rejection(GeminiApi.connect(go));
+		expect('parity Gemini: offline (the page never loads): nothing noted, the sync still stops', goe instanceof StopError && !loginChecked(go), goe?.message);
+		use('__Secure-1PSID', { ready: false, landed: { origin: 'https://gemini.google.com', status: 503 } });
+		await rejection(GeminiApi.connect(go));
+		expect('parity Gemini: Google answers 503: nothing noted', !loginChecked(go));
 		use('__Secure-1PSID', { ready: true, call: { status: 401, text: '' } });
 		const gapi = await GeminiApi.connect(gm);
 		expect('parity Gemini: the page opens signed in: accepted', loginChecked(gm) && !loginRefused(gm));
