@@ -175,7 +175,7 @@ export async function saveChats(
 	};
 	// Before anything is written: missing chats are looked for by chat ID and relinked; many
 	// still missing means a wrong sync history or a vault still syncing, not deletions.
-	result.relinked = relinkMissing(app, o.label, webEntries(index), true);
+	result.relinked = await relinkMissing(app, o.label, webEntries(index), true);
 	if (result.relinked) await plugin.saveSettings();
 	result.listed = items.length;
 	// A deleted note whose raw file is still there is written again from it; the rest is fetched.

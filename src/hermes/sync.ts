@@ -107,7 +107,7 @@ export async function runHermesSync(
 		// Before anything is written: missing chats are looked for by session ID and relinked; many
 		// still missing means a wrong sync history or a vault still syncing, not deletions.
 		for (const p of profiles) {
-			result.relinked += relinkMissing(app, `Hermes chats of "${p.label}"`, localEntries(p.index, (e) => e.json, (e, path) => (e.json = path)), false);
+			result.relinked += await relinkMissing(app, `Hermes chats of "${p.label}"`, localEntries(p.index, (e) => e.json, (e, path) => (e.json = path)), false);
 		}
 		if (result.relinked) await plugin.saveSettings();
 

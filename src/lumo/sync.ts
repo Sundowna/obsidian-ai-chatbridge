@@ -156,7 +156,7 @@ export async function saveLumoChats(
 	};
 	// Before anything is written: missing chats are looked for by chat ID and relinked; many
 	// still missing means a wrong sync history or a vault still syncing, not deletions.
-	result.relinked = relinkMissing(app, 'Lumo chats', webEntries(g.index), true);
+	result.relinked = await relinkMissing(app, 'Lumo chats', webEntries(g.index), true, g.fileIndex);
 	if (result.relinked) await plugin.saveSettings();
 	// A deleted note whose raw file is still there is written again from it; the rest is fetched.
 	const fromRaw: FromRaw = (raw, link, uuid) => noteOf(savedChat<LumoChat>(raw, uuid, 'messages'), link);

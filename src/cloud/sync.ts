@@ -143,7 +143,7 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 
 	// Before anything is written: missing sessions are looked for by ID and relinked; many still
 	// missing means a wrong sync history or a vault still syncing, not deletions.
-	r.relinked = relinkMissing(app, 'Claude Code cloud sessions', webEntries(index), true);
+	r.relinked = await relinkMissing(app, 'Claude Code cloud sessions', webEntries(index), true);
 
 	// Renamed on claude.ai since: the note and its files take the new name (title-follow.ts).
 	const titles = await followTitles(app, c.settings, sessions.map((x) => ({ id: x.id, title: x.title })), (id) => index[id], r);

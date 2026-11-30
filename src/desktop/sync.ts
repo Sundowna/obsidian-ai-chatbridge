@@ -162,7 +162,7 @@ export async function runDesktopSync(
 		// means a wrong sync history or a vault still syncing, not deletions: restore nothing.
 		for (const which of APPS) {
 			const saved = accountsFor(s, which).filter((a) => a.desktop.enabled).flatMap((a) => localEntries(a.desktop.index, (e) => e.raw, (e, p) => (e.raw = p)));
-			result.relinked += relinkMissing(app, `${APP_LABEL[which]} sessions`, saved, false);
+			result.relinked += await relinkMissing(app, `${APP_LABEL[which]} sessions`, saved, false);
 		}
 		if (result.relinked) await plugin.saveSettings();
 		const todo: Todo[] = [];

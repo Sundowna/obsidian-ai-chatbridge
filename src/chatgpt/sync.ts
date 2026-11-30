@@ -613,7 +613,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 
 		// Before anything is written: missing chats are looked for by chat ID and relinked; many
 		// still missing means a wrong sync history or a vault still syncing, not deletions.
-		result.relinked = relinkMissing(app, 'ChatGPT chats', webEntries(g.index), true);
+		result.relinked = await relinkMissing(app, 'ChatGPT chats', webEntries(g.index), true, g.fileIndex);
 		if (result.relinked) await plugin.saveSettings();
 		if (observations && result.archive) {
 			await reconcileArchived(plugin, { items: catalog.filter((item) => !pending[item.uuid]), web: g, state: archiveState, filing, progress, rememberView: true }, result.archive);
