@@ -18,7 +18,7 @@ function expect(label, ok, detail = '') {
 
 const NAMES = [
 	'ClaudeApi', 'StopError', 'RateLimitError', 'GptApi', 'GptRateLimitError', 'activeBranch', 'renderTranscript',
-	'renderGptTranscript', 'chatFiles', 'safeTitle', 'safeFileName', 'BrowserLinkUnavailable', 'setPlainRequester',
+	'renderGptTranscript', 'chatFiles', 'safeTitle', 'safeFileName', 'BrowserLinkUnavailable', 'setPlainRequester', 'InBrowserTransport',
 ];
 
 let code = '';

@@ -15,6 +15,11 @@ import { GEMINI_SIGNED_IN, type Provider } from '../src/login';
 import { transportFor, type PageAnswer, type PageCall, type SiteRequest, type SiteResponse, type Transport } from '../src/transport';
 import { loginWindowRequest, pageCallCode, READY_CODE } from '../src/transport/login-window';
 import type { ErrorSource } from '../src/error-log';
+import { BrowserLinkTransport } from '../src/transport/browser-link';
+import { InBrowserTransport, type LinkSend } from '../src/transport/in-browser';
+import { BrowserLinkUnavailable } from '../src/link/errors';
+import { fromBase64, toBase64, type LinkRequest } from '../src/link/protocol';
+import type { LinkServer } from '../src/link/server';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -225,6 +230,108 @@ async function testPageCode() {
 	expect('ready check: AI Studio on another site is not ready', !(await ready({ location: { href: 'https://accounts.google.com/', origin: 'https://accounts.google.com' }, document: doc })));
 }
 
+/** A sender that records each LinkRequest and answers as the extension would. */
+function recordingSender() {
+	const sent: { req: LinkRequest; timeoutMs?: number }[] = [];
+	const send: LinkSend = async (req, timeoutMs) => {
+		sent.push({ req, ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
+		switch (req.op) {
+			case 'fetch': return { status: 201, headers: { 'content-type': 'text/plain' }, body: new TextEncoder().encode('made it') };
+			case 'open': return { page: 'p7' };
+			case 'call': return { answer: { status: 200, text: 'called' } };
+			case 'read': return { value: 'site' in req ? `${req.value}-value` : 'g-123' };
+			case 'status': return { tabOpen: true };
+			default: return {};
+		}
+	};
+	return { send, sent };
+}
+
+/** A stand-in link server: each of its public calls is written down as the LinkRequest it sends. */
+function recordingServer() {
+	const sent: { req: LinkRequest; timeoutMs?: number }[] = [];
+	const log = (req: LinkRequest, timeoutMs?: number) => sent.push({ req, ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
+	const server = {
+		paired: true, pairedBrowsers: () => [], isLinked: () => true,
+		fetch: async (url: string, method: 'GET' | 'POST', headers: Record<string, string>, body?: string | ArrayBuffer, redirect?: 'follow' | 'manual', timeoutMs?: number) => {
+			const bytes = body === undefined ? undefined : typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body);
+			log({ op: 'fetch', url, method, headers, ...(bytes ? { body64: toBase64(bytes) } : {}), ...(redirect ? { redirect } : {}) }, timeoutMs);
+			return { status: 201, headers: { 'content-type': 'text/plain' }, body: new TextEncoder().encode('made it') };
+		},
+		open: async (url: string, ready: 'gemini-signed-in' | 'studio-ready', timeoutMs: number) => { log({ op: 'open', url, ready, timeoutMs }); return 'p7'; },
+		call: async (page: string, c: PageCall, timeoutMs?: number) => { log({ op: 'call', page, call: c }, timeoutMs); return { status: 200, text: 'called' }; },
+		read: async (page: string, value: 'google-account-id', timeoutMs?: number) => { log({ op: 'read', page, value }, timeoutMs); return 'g-123'; },
+		siteValue: async (site: string, value: 'claude-org' | 'chatgpt-device-id' | 'chatgpt-workspace', timeoutMs?: number) => { log({ op: 'read', site, value }, timeoutMs); return `${value}-value`; },
+		closePage: async (page: string) => { log({ op: 'close', page }); },
+		status: async (site: string) => { log({ op: 'status', site }); return true; },
+	};
+	return { server: server as unknown as LinkServer, sent };
+}
+
+/** The same calls on any transport, as the readers make them. */
+async function driveLinkTransport(t: Transport): Promise<string[]> {
+	const got: string[] = [];
+	got.push(String(await t.isLoggedIn()));
+	got.push(String(await t.siteValue('claude-org')));
+	got.push(String(await t.siteValue('chatgpt-device-id')));
+	got.push(String(await t.siteValue('chatgpt-workspace')));
+	const r = await t.request({ url: 'https://claude.ai/api/organizations', method: 'GET', headers: { Accept: 'application/json', Cookie: 'sessionKey=k' }, loginOnly: ['cookie'] });
+	got.push(`${r.status} ${r.text}`);
+	const f = await t.fetchInBrowser('https://chatgpt.com/backend-api/me', { method: 'POST', headers: { 'X-A': '1', Cookie: 'c=1', 'User-Agent': 'ua' }, body: '{"q":1}', redirect: 'manual' }, 30_000);
+	got.push(`${f.status} ${await f.text()}`);
+	const page = await t.openPage('https://gemini.google.com/app', 'gemini-signed-in', 45_000);
+	const a = await page!.call({ url: 'https://gemini.google.com/_/x', method: 'POST', headers: {}, body: 'b', sign: 'wiz-at' });
+	got.push(`${a.status} ${a.text}`);
+	got.push(await page!.read('google-account-id'));
+	page!.close();
+	await new Promise((r) => setTimeout(r, 0));
+	return got;
+}
+
+async function testInBrowser() {
+	const { send, sent } = recordingSender();
+	const t = new InBrowserTransport(send);
+	expect('in browser: a Browser link transport', t.kind === 'browser-link' && t.canFetchInBrowser());
+	const r = await t.request({ url: 'https://chatgpt.com/backend-api/conversation', method: 'POST', headers: { Authorization: 'Bearer x', 'User-Agent': 'login-window', Accept: '*/*' }, contentType: 'application/json', body: '{"a":"ü"}', loginOnly: ['user-agent'] });
+	const req = sent[0]?.req;
+	const fetch = req?.op === 'fetch' ? req : null;
+	expect('InBrowserTransport.request passes method, headers and body to the sender and returns its status and text',
+		!!fetch && fetch.url === 'https://chatgpt.com/backend-api/conversation' && fetch.method === 'POST'
+		&& JSON.stringify(fetch.headers) === JSON.stringify({ Authorization: 'Bearer x', Accept: '*/*', 'Content-Type': 'application/json' })
+		&& new TextDecoder().decode(fromBase64(fetch.body64 ?? '')) === '{"a":"ü"}' && !('redirect' in fetch)
+		&& r.status === 201 && r.text === 'made it' && r.headers['content-type'] === 'text/plain' && new TextDecoder().decode(r.arrayBuffer) === 'made it',
+		JSON.stringify(req));
+	sent.length = 0;
+	expect('in browser: siteValue reads the value from a tab of its site', await t.siteValue('claude-org') === 'claude-org-value' && JSON.stringify(sent[0]?.req) === JSON.stringify({ op: 'read', site: 'https://claude.ai/', value: 'claude-org' }), JSON.stringify(sent));
+	const empty = new InBrowserTransport(async () => ({ value: '' }));
+	expect('in browser: a site without the value gives null', await empty.siteValue('chatgpt-workspace') === null);
+	sent.length = 0;
+	expect('in browser: logged in without asking the browser (the extension is the browser)', await t.isLoggedIn() === true && sent.length === 0);
+
+	// One mapping: both transports send the same LinkRequests for the same calls.
+	const link = recordingServer();
+	const viaLink = await driveLinkTransport(new BrowserLinkTransport(() => link.server));
+	const inBrowser = recordingSender();
+	const viaSender = await driveLinkTransport(new InBrowserTransport(inBrowser.send));
+	const same = link.sent.length === 9 && JSON.stringify(link.sent) === JSON.stringify(inBrowser.sent);
+	expect('shared mapping: the same LinkRequests from the Browser link and in the browser', same, same ? `${link.sent.map((s) => s.req.op).join()}` : `${JSON.stringify(link.sent)} vs ${JSON.stringify(inBrowser.sent)}`);
+	expect('shared mapping: the same answers', JSON.stringify(viaLink) === JSON.stringify(viaSender) && viaLink.join('|') === 'true|claude-org-value|chatgpt-device-id-value|chatgpt-workspace-value|201 made it|201 made it|200 called|g-123', viaLink.join('|'));
+	expect('shared mapping: siteValue reads from the site the value belongs to', link.sent.filter((s) => s.req.op === 'read' && 'site' in s.req).map((s) => (s.req as { site: string }).site).join() === 'https://claude.ai/,https://chatgpt.com/,https://chatgpt.com/');
+	const refusedWhy = async (p: Promise<unknown>) => p.then(() => 'none', (e: unknown) => (e instanceof BrowserLinkUnavailable ? `${e.reason}${e.message.includes('Gemini') ? ' Gemini' : ''}` : String(e)));
+	const closed = recordingServer();
+	(closed.server as unknown as { isLinked: () => boolean }).isLinked = () => false;
+	const why = [
+		await refusedWhy(new BrowserLinkTransport(() => null).isLoggedIn()),
+		await refusedWhy(new BrowserLinkTransport(() => closed.server).siteValue('claude-org')),
+		await refusedWhy(new InBrowserTransport(async () => { throw new BrowserLinkUnavailable('not-logged-in'); }).openPage('https://gemini.google.com/app', 'gemini-signed-in', 1000)),
+	];
+	expect('shared mapping: the Browser link still says not paired / browser closed before asking; a page without login names its site',
+		why.join('|') === 'not-paired|browser-closed|not-logged-in Gemini' && closed.sent.length === 0, why.join('|'));
+	const browserFetch = link.sent.find((s) => s.req.op === 'fetch' && s.req.method === 'POST');
+	expect('shared mapping: fetchInBrowser leaves out the cookie and browser name, keeps redirect and timeout',
+		!!browserFetch && JSON.stringify((browserFetch.req as { headers: unknown }).headers) === JSON.stringify({ 'x-a': '1' }) && (browserFetch.req as { redirect?: string }).redirect === 'manual' && browserFetch.timeoutMs === 30_000, JSON.stringify(browserFetch));
+}
+
 (async () => {
 	await testSwitch();
 	await testLoginWindowRequest();
@@ -232,6 +339,7 @@ async function testPageCode() {
 	await testChatGpt();
 	await testGoogle();
 	await testPageCode();
+	await testInBrowser();
 	if (failures) {
 		console.log(`${failures} transport check(s) failed.`);
 		process.exit(1);
