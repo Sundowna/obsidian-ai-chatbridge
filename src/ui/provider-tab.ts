@@ -11,6 +11,7 @@ import type { PanelContext } from './fields';
 import { providerIcon } from './icons';
 import { accountReady } from './browser-link-section';
 import { ConfirmModal, NameModal } from './modals';
+import { t } from '../i18n';
 import { chatgptWebPanel, claudeWebPanel, geminiWebPanel, lumoWebPanel, studioPanel } from './web-panel';
 
 export interface ProviderState {
@@ -21,9 +22,9 @@ export interface ProviderState {
 function addAccountDialog(ctx: PanelContext, provider: Provider): void {
 	const list = accountsOf(ctx.plugin.settings, provider);
 	new NameModal(ctx.app, {
-		title: `Add a ${PROVIDER_LABEL[provider]} account`,
-		hint: `A name for telling your accounts apart, such as "Work". The account gets its own login and saves into the same folders as your other accounts; each note says which account it came from (account: in its properties).`,
-		action: 'Add account',
+		title: t('settings.provider.add.title', { provider: PROVIDER_LABEL[provider] }),
+		hint: t('settings.provider.add.hint'),
+		action: t('settings.provider.add.action'),
 		problem: (name) => nameProblem(list, name),
 		submit: async (name) => {
 			const account = addAccount(ctx.plugin.settings, provider, name);
@@ -35,9 +36,9 @@ function addAccountDialog(ctx: PanelContext, provider: Provider): void {
 }
 
 export function addAccountButton(ctx: PanelContext, parent: HTMLElement, provider: Provider): void {
-	const add = parent.createEl('button', { cls: 'ccs-add-account', attr: { 'aria-label': `Add a ${PROVIDER_LABEL[provider]} account` } });
+	const add = parent.createEl('button', { cls: 'ccs-add-account', attr: { 'aria-label': t('settings.provider.add.title', { provider: PROVIDER_LABEL[provider] }) } });
 	setIcon(add.createSpan({ cls: 'ccs-glyph' }), 'plus');
-	add.createSpan({ text: 'Add account' });
+	add.createSpan({ text: t('settings.provider.add.action') });
 	add.addEventListener('click', () => addAccountDialog(ctx, provider));
 }
 
@@ -46,11 +47,11 @@ function accountHeader(ctx: PanelContext, el: HTMLElement, provider: Provider, a
 	providerIcon(head, provider);
 	head.createDiv({ cls: 'ccs-account-name', text: account.label });
 	const actions = head.createDiv({ cls: 'ccs-account-actions' });
-	actions.createEl('button', { text: 'Rename' }).addEventListener('click', () => {
+	actions.createEl('button', { text: t('settings.provider.rename.button') }).addEventListener('click', () => {
 		new NameModal(ctx.app, {
-			title: 'Rename account',
-			hint: 'Only changes the name shown here. Folders stay as they are.',
-			action: 'Rename',
+			title: t('settings.provider.rename.title'),
+			hint: t('settings.provider.rename.hint'),
+			action: t('settings.provider.rename.button'),
 			initial: account.label,
 			problem: (name) => nameProblem(list, name, account),
 			submit: async (name) => {
@@ -61,17 +62,17 @@ function accountHeader(ctx: PanelContext, el: HTMLElement, provider: Provider, a
 		}).open();
 	});
 	if (list.length < 2) return;
-	actions.createEl('button', { text: 'Remove' }).addEventListener('click', () => {
+	actions.createEl('button', { text: t('settings.provider.remove.button') }).addEventListener('click', () => {
 		new ConfirmModal(
 			ctx.app,
-			`Remove "${account.label}"?`,
-			`This logs the account out and forgets its sync history. Chats already saved stay in your vault, but adding the account again would save them a second time.`,
-			'Remove account',
+			t('settings.provider.remove.title', { account: account.label }),
+			t('settings.provider.remove.body'),
+			t('settings.provider.remove.action'),
 			async () => {
 				try {
 					await logout(loginRef(provider, account));
 				} catch (e) {
-					new Notice(`${SITE_LABEL[provider]}: ${e instanceof Error ? e.message : String(e)}`);
+					new Notice(t('settings.provider.remove.logoutError', { site: SITE_LABEL[provider], message: e instanceof Error ? e.message : String(e) }));
 				}
 				removeAccount(ctx.plugin.settings, provider, account);
 				await ctx.plugin.saveSettings();
@@ -87,7 +88,7 @@ export function providerTab(ctx: PanelContext, el: HTMLElement, provider: Provid
 	const list = accountsOf(ctx.plugin.settings, provider);
 	const account = list.find((a) => a.id === state.accountId) ?? list[0]!;
 
-	const pills = el.createDiv({ cls: 'ccs-account-pills', attr: { role: 'tablist', 'aria-label': `${PROVIDER_LABEL[provider]} accounts` } });
+	const pills = el.createDiv({ cls: 'ccs-account-pills', attr: { role: 'tablist', 'aria-label': t('settings.provider.accounts.aria', { provider: PROVIDER_LABEL[provider] }) } });
 	for (const a of list) {
 		const pill = pills.createEl('button', { cls: 'ccs-account-pill', attr: { role: 'tab', 'aria-selected': String(a === account) } });
 		pill.toggleClass('is-active', a === account);
@@ -111,11 +112,11 @@ export function providerTab(ctx: PanelContext, el: HTMLElement, provider: Provid
 
 	// One Google login has two places with chats: Gemini and AI Studio.
 	const surfaces: [Surface, string, string][] = provider === 'gemini'
-		? [['web', 'message-circle', 'Chat'], ['studio', 'flask-conical', 'AI Studio']]
-		: [['web', 'globe', 'Web'], ['desktop', 'monitor', 'Desktop app']];
+		? [['web', 'message-circle', t('settings.provider.surface.chat')], ['studio', 'flask-conical', 'AI Studio']]
+		: [['web', 'globe', t('settings.provider.surface.web')], ['desktop', 'monitor', t('settings.provider.surface.desktop')]];
 	if (provider === 'gemini' && state.surface === 'desktop') state.surface = 'web';
 	if (provider !== 'gemini' && state.surface === 'studio') state.surface = 'web';
-	const seg = el.createDiv({ cls: 'ccs-segmented', attr: { role: 'tablist', 'aria-label': 'Surface' } });
+	const seg = el.createDiv({ cls: 'ccs-segmented', attr: { role: 'tablist', 'aria-label': t('settings.provider.surface.aria') } });
 	for (const [id, icon, text] of surfaces) {
 		const b = seg.createEl('button', { cls: 'ccs-segment', attr: { role: 'tab', 'aria-selected': String(id === state.surface) } });
 		b.toggleClass('is-active', id === state.surface);

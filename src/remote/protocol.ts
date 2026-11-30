@@ -9,6 +9,7 @@
 
 import { maskSecrets } from '../chatgpt/token';
 import type { LastRun, RunOutcome } from '../last-run';
+import { t } from '../i18n';
 
 export const REQUEST_FILE = 'sync-request.json';
 export const STATUS_FILE = 'sync-status.json';
@@ -163,8 +164,8 @@ export function refusedStatus(request: SyncRequest, device: string, now: number,
 
 /** A note for the status file: no logins, one line, not long. */
 export function cleanNote(note: string): string {
-	const t = maskSecrets(note.replace(/sessionKey=[^;\s"']+/gi, 'sessionKey=[hidden]').replace(/Bearer\s+[^\s"']+/gi, 'Bearer [hidden]')).replace(/\s+/g, ' ').trim();
-	return t.length > 300 ? `${t.slice(0, 300)}…` : t;
+	const clean = maskSecrets(note.replace(/sessionKey=[^;\s"']+/gi, 'sessionKey=[hidden]').replace(/Bearer\s+[^\s"']+/gi, 'Bearer [hidden]')).replace(/\s+/g, ' ').trim();
+	return clean.length > 300 ? `${clean.slice(0, 300)}…` : clean;
 }
 
 /**
@@ -200,11 +201,11 @@ export type StatusTone = 'ok' | 'warn' | 'bad';
 
 /** One line for the asking device: what the other one did. `clock` turns a time into words. */
 export function statusText(s: SyncStatus, clock: (ms: number) => string): { text: string; tone: StatusTone } {
-	if (s.state === 'running') return { text: `${s.device} is syncing (started ${clock(isoMs(s.startedAt))}).`, tone: 'ok' };
+	if (s.state === 'running') return { text: t('remote.status.running', { device: s.device, at: clock(isoMs(s.startedAt)) }), tone: 'ok' };
 	const at = clock(isoMs(s.finishedAt ?? s.startedAt));
-	if (s.state === 'refused') return { text: `${s.device} did not sync (${at}): ${s.message ?? 'the request was too old.'}`, tone: 'warn' };
+	if (s.state === 'refused') return { text: t('remote.status.refused', { device: s.device, at, message: s.message ?? t('remote.status.tooOld') }), tone: 'warn' };
 	const tone: StatusTone = s.result === 'ok' ? 'ok' : s.result === 'failed' || s.result === 'problems' ? 'bad' : 'warn';
-	return { text: `Last synced by ${s.device} ${at}: ${s.message ?? s.result ?? 'done'}`, tone };
+	return { text: t('remote.status.done', { device: s.device, at, message: s.message ?? s.result ?? t('remote.status.doneFallback') }), tone };
 }
 
 /** The request this device is waiting on (kept on the device, not in the vault). */

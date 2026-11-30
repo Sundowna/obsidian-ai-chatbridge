@@ -4,6 +4,7 @@
 
 import { App, FileSystemAdapter } from 'obsidian';
 import { hostPlatform, ignoresCase, isWindowsPath, type HostPlatform } from './platform';
+import { t } from './i18n';
 
 interface ElectronDialog {
 	showOpenDialogSync(options: {
@@ -67,10 +68,13 @@ export function browseForVaultFolder(app: App, current: string, title: string): 
 	return vaultRelative(basePath, chosen);
 }
 
-export const BROWSE_MESSAGES: Record<Exclude<BrowseResult, { ok: true }>['reason'], string | null> = {
-	cancelled: null,
-	unavailable: 'The folder dialog is not available here. Type the folder path instead.',
-	outside: 'Please pick a folder inside your vault. Files outside it would not be searchable or synced.',
-	root: 'Please pick a folder, not the vault itself.',
-	hidden: 'Hidden folders (names starting with a dot) cannot be used.',
-};
+/** The message shown when the picked folder can't be used, or null when there is nothing to say. */
+export function browseMessage(reason: Exclude<BrowseResult, { ok: true }>['reason']): string | null {
+	switch (reason) {
+		case 'cancelled': return null;
+		case 'unavailable': return t('settings.fields.browse.unavailable');
+		case 'outside': return t('settings.fields.browse.outside');
+		case 'root': return t('settings.fields.browse.root');
+		case 'hidden': return t('settings.fields.browse.hidden');
+	}
+}

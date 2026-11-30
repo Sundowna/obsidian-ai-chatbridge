@@ -47,6 +47,7 @@ import { LinkManager } from './link/manager';
 import type { TokenStore } from './link/server';
 import { browserNameProblem, isMadeUpBrowserName, kindName, LINK_PROVIDERS, pickBrowser, secretTokenStore, usesBrowserLink } from './link/account';
 import { setBrowserLink } from './transport';
+import { t } from './i18n';
 
 type SyncTrigger = 'manual' | 'auto' | 'resume';
 
@@ -205,44 +206,44 @@ export default class AIChatBridge extends Plugin {
 
 		this.addCommand({
 			id: 'sync-or-ask',
-			name: 'Sync: here, or ask the computer',
+			name: t('main.command.syncOrAsk'),
 			icon: 'refresh-cw',
 			callback: () => this.pressSync(),
 		});
 
 		this.addCommand({
 			id: 'sync-claude-chats',
-			name: 'Sync Claude (claude.ai and Claude Code)',
+			name: t('main.command.syncClaude'),
 			callback: () => void this.sync('manual'),
 		});
 
 		this.addCommand({
 			id: 'sync-chatgpt-chats',
-			name: 'Sync ChatGPT (chats and Codex)',
+			name: t('main.command.syncChatgpt'),
 			callback: () => void this.syncGpt('manual'),
 		});
 
 		this.addCommand({
 			id: 'sync-lumo-chats',
-			name: 'Sync Lumo chats',
+			name: t('main.command.syncLumo'),
 			callback: () => void this.syncLumo('manual'),
 		});
 
 		this.addCommand({
 			id: 'sync-gemini-chats',
-			name: 'Sync Gemini and AI Studio chats',
+			name: t('main.command.syncGemini'),
 			callback: () => void this.syncGemini('manual'),
 		});
 
 		this.addCommand({
 			id: 'reconcile-chatgpt-chats',
-			name: 'Reconcile all ChatGPT chats',
+			name: t('main.command.reconcileChatgpt'),
 			callback: () => void this.syncGpt('manual', true),
 		});
 
 		this.addCommand({
 			id: 'cancel-chatgpt-retry',
-			name: 'Cancel pending chat sync retry',
+			name: t('main.command.cancelRetry'),
 			checkCallback: (checking) => {
 				if (this.running || !this.nextGptResume()) return false;
 				if (!checking) void this.cancelGptResume();
@@ -252,31 +253,31 @@ export default class AIChatBridge extends Plugin {
 
 		this.addCommand({
 			id: 'sync-desktop-app-chats',
-			name: 'Sync desktop app chats (Claude, Codex)',
+			name: t('main.command.syncDesktop'),
 			callback: () => void this.syncDesktop('manual'),
 		});
 
 		this.addCommand({
 			id: 'sync-hermes-chats',
-			name: 'Sync Hermes Agent chats',
+			name: t('main.command.syncHermes'),
 			callback: () => void this.syncHermes('manual'),
 		});
 
 		this.addCommand({
 			id: 'sync-ai-memory',
-			name: 'Sync AI memory',
+			name: t('main.command.syncMemory'),
 			callback: () => void this.syncMemory('manual'),
 		});
 
 		this.addCommand({
 			id: 'update-active-context',
-			name: 'Update Active Context now (live sessions, archive, stale lines)',
+			name: t('main.command.updateActiveContext'),
 			callback: () => void this.upkeepHandoff(true),
 		});
 
 		this.addCommand({
 			id: 'hand-over-chat',
-			name: 'Hand over a chat to another AI (copies a ready message)',
+			name: t('main.command.handOver'),
 			callback: () => new HandoverModal(this.app, this.settings).open(),
 		});
 		// Right-click on a synced chat note (file list, tab menu): hand it over directly.
@@ -286,7 +287,7 @@ export default class AIChatBridge extends Plugin {
 				if (!item) return;
 				menu.addItem((i) =>
 					i
-						.setTitle('Hand over this chat')
+						.setTitle(t('main.menu.handOverChat'))
 						.setIcon('forward')
 						.onClick(() => void copyHandover(this.app, this.settings, item)),
 				);
@@ -295,20 +296,20 @@ export default class AIChatBridge extends Plugin {
 
 		this.addCommand({
 			id: 'move-to-app-layout',
-			name: 'Move synced chats into the new folder layout',
+			name: t('main.command.moveToAppLayout'),
 			callback: () => void this.moveToAppLayout(),
 		});
 
 		this.addCommand({
 			id: 'sync-all-chats',
-			name: 'Sync all chats',
+			name: t('main.syncAllChats'),
 			// A phone or tablet cannot sync itself, so there this asks the computer.
 			callback: () => (Platform.isMobile ? this.pressSync() : void this.syncAll('manual')),
 		});
 
 		this.addCommand({
 			id: 'stop-sync',
-			name: 'Stop the running sync',
+			name: t('main.command.stopSync'),
 			checkCallback: (checking) => {
 				if (!this.syncing || this.stopRequested) return false;
 				if (!checking) this.requestStop();
@@ -318,25 +319,25 @@ export default class AIChatBridge extends Plugin {
 
 		this.addCommand({
 			id: 'refresh-index',
-			name: 'Refresh index: find synced notes moved outside the app',
+			name: t('main.command.refreshIndex'),
 			callback: () => void this.refreshIndexNow(),
 		});
 
 		this.addCommand({
 			id: 'merge-chat-copies',
-			name: 'Merge chat copies into one note (preview first)',
+			name: t('main.command.mergeCopies'),
 			callback: () => this.openMergePreview(),
 		});
 
 		this.addCommand({
 			id: 'diagnose-chat-downloads',
-			name: 'Diagnose: save claude.ai answers for the open chat',
+			name: t('main.command.diagnose'),
 			callback: () => void diagnoseActiveChat(this),
 		});
 
 		this.addCommand({
 			id: 'test-mobile-connection',
-			name: 'Test mobile connection',
+			name: t('main.command.testMobile'),
 			callback: () => void testMobileConnection(this),
 		});
 
@@ -445,7 +446,7 @@ export default class AIChatBridge extends Plugin {
 			const seconds = Math.ceil(delay / 1000);
 			const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
 			const remainder = String(seconds % 60).padStart(2, '0');
-			this.statusEl?.setText(`${count ? count + ' ·' : label} retry in ${minutes}:${remainder}`);
+			this.statusEl?.setText(t('main.status.retryIn', { what: count ? `${count} ·` : label, minutes, seconds: remainder }));
 			this.showingGptCooldown = true;
 		}
 		this.gptResumeTimer = window.setTimeout(() => {
@@ -458,7 +459,7 @@ export default class AIChatBridge extends Plugin {
 			}
 			void this.guarded('resume', () => this.runOne(next.target, 'resume')).catch(() => {
 				this.clearGptResumeTimer();
-				new Notice('The sync retry could not finish. Check the settings and try again.');
+				new Notice(t('main.notice.retryFailed'));
 			});
 		}, Math.min(delay, 1000));
 	}
@@ -468,14 +469,15 @@ export default class AIChatBridge extends Plugin {
 		for (const { state } of this.waitingRetries()) state.resumeAfter429 = null;
 		await this.saveSettings();
 		this.scheduleGptResume();
-		new Notice('Pending retry canceled. The cooldown still applies.');
+		new Notice(t('main.notice.retryCanceled'));
 	}
 
 	/** Idle status bar text: the next automatic sync time while it is on, and which sources it leaves out after an error. */
 	private idleStatus(): string {
 		if (this.timer === null || this.nextAutoAt === null) return '';
 		const paused = [...new Set(this.paused.values())];
-		return `AI ChatBridge: next sync ${formatClock(this.nextAutoAt)}${paused.length ? ` · waiting for you: ${paused.join(', ')}` : ''}`;
+		const time = formatClock(this.nextAutoAt);
+		return paused.length ? t('main.status.nextSyncWaiting', { time, sources: paused.join(', ') }) : t('main.status.nextSync', { time });
 	}
 
 	/** Refreshes the idle text when nothing is running or counting down. */
@@ -489,13 +491,13 @@ export default class AIChatBridge extends Plugin {
 
 	/** Runs "Sync all" once, shortly after Obsidian has started. Quiet, like the automatic sync. */
 	private scheduleStartupSync(): void {
-		this.statusEl?.setText(`AI ChatBridge: syncing in ${AIChatBridge.STARTUP_DELAY_SECONDS} s`);
-		const t = window.setTimeout(() => {
+		this.statusEl?.setText(t('main.status.startupIn', { seconds: AIChatBridge.STARTUP_DELAY_SECONDS }));
+		const startTimer = window.setTimeout(() => {
 			if (this.unloaded) return;
 			this.refreshIdleStatus();
 			void this.syncAll('auto');
 		}, AIChatBridge.STARTUP_DELAY_SECONDS * 1000);
-		this.register(() => window.clearTimeout(t));
+		this.register(() => window.clearTimeout(startTimer));
 	}
 
 	restartTimer() {
@@ -546,7 +548,7 @@ export default class AIChatBridge extends Plugin {
 	}
 
 	private notLoggedIn(provider: Provider, trigger: SyncTrigger): void {
-		if (trigger === 'manual') new Notice(`${SITE_LABEL[provider]}: none of the accounts is logged in. Log in in the plugin settings.`);
+		if (trigger === 'manual') new Notice(t('main.notice.noneLoggedIn', { site: SITE_LABEL[provider] }));
 	}
 
 	/**
@@ -603,7 +605,7 @@ export default class AIChatBridge extends Plugin {
 	async syncDesktop(trigger: 'manual' | 'auto') {
 		await this.guarded(trigger, async () => {
 			if (!anyDesktopEnabled(this)) {
-				if (trigger === 'manual') new Notice('Desktop apps: none is turned on. Turn them on under each account in the plugin settings.');
+				if (trigger === 'manual') new Notice(t('main.notice.desktopOff'));
 				return;
 			}
 			await this.runOne({ kind: 'desktop' }, trigger);
@@ -614,7 +616,7 @@ export default class AIChatBridge extends Plugin {
 	async syncHermes(trigger: 'manual' | 'auto', profileId?: string) {
 		await this.guarded(trigger, async () => {
 			if (!anyHermesEnabled(this)) {
-				if (trigger === 'manual') new Notice('Hermes: no profile is turned on. Turn one on in the plugin settings (Hermes tab).');
+				if (trigger === 'manual') new Notice(t('main.notice.hermesOff'));
 				return;
 			}
 			const profile = profileId ? this.settings.hermes.profiles.find((p) => p.id === profileId) : undefined;
@@ -626,7 +628,7 @@ export default class AIChatBridge extends Plugin {
 	async syncMemory(trigger: 'manual' | 'auto') {
 		await this.guarded(trigger, async () => {
 			if (!anyMemoryEnabled(this)) {
-				if (trigger === 'manual') new Notice('AI memory: no source is turned on. Turn one on in the plugin settings (memory tab).');
+				if (trigger === 'manual') new Notice(t('main.notice.memoryOff'));
 				return;
 			}
 			await this.runOne({ kind: 'memory' }, trigger);
@@ -667,7 +669,7 @@ export default class AIChatBridge extends Plugin {
 	/** Both settings actions operate on vault files under the same guard as a web sync. */
 	private async changeArchiveNow(provider: ArchiveTarget['kind'], id: string, restoring: boolean): Promise<void> {
 		if (this.unloaded || Platform.isMobile) return;
-		if (this.running) new Notice('The archive check will start after the current operation.');
+		if (this.running) new Notice(t('main.archive.waitForCurrent'));
 		while (this.running && !this.unloaded) await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
 		await this.guarded('manual', async () => {
 			const target = this.archiveTarget(provider, id);
@@ -688,11 +690,12 @@ export default class AIChatBridge extends Plugin {
 				else {
 					const result = await separateSavedChats(this, target, update);
 					unresolved = result.unresolved;
-					new Notice(`${label}: ${archiveSummary(result.report)}.${unresolved ? ` ${unresolved} saved chats need a provider check.` : ''}`, 8000);
+					const summary = archiveSummary(result.report);
+					new Notice(unresolved ? t('main.archive.summaryUnresolved', { label, summary, unresolved }) : t('main.archive.summary', { label, summary }), 8000);
 				}
 			} catch (error) {
 				if (!(error instanceof StopError) || !this.stopRequested) throw error;
-				new Notice(`${label}: archive migration stopped. The next sync carries on from there.`);
+				new Notice(t('main.archive.stopped', { label }));
 				return;
 			} finally {
 				progress.finish();
@@ -705,7 +708,7 @@ export default class AIChatBridge extends Plugin {
 				if (deadline > Date.now()) {
 					gpt.resumeAfter429 = { consecutive: gpt.resumeAfter429?.consecutive ?? 1, forceFull: true };
 					await this.saveSettings();
-					new Notice(`The remaining archive check will run with the ChatGPT retry after ${formatClock(deadline)}.`);
+					new Notice(t('main.archive.withRetry', { time: formatClock(deadline) }));
 					return;
 				}
 			}
@@ -715,8 +718,8 @@ export default class AIChatBridge extends Plugin {
 
 	private async restoreArchive(target: ArchiveTarget, progress: SyncProgress['update']): Promise<void> {
 		const { report, retained } = await restoreSavedChats(this, target, progress);
-		const remaining = retained.length ? ` ${retained.length} archive folders kept because they still contain files or could not be removed.` : '';
-		new Notice(`${this.targetLabel(target)}: ${report.moved} returned, ${report.skipped.length} skipped, ${report.failed.length} failed.${remaining}`, 10_000);
+		const vars = { label: this.targetLabel(target), returned: report.moved, skipped: report.skipped.length, failed: report.failed.length };
+		new Notice(retained.length ? t('main.archive.restoredKept', { ...vars, kept: retained.length }) : t('main.archive.restored', vars), 10_000);
 	}
 
 	/** Everything of one account in one run (the Overview's Sync): website, desktop app, AI Studio. Stop ends it all. */
@@ -725,7 +728,7 @@ export default class AIChatBridge extends Plugin {
 			const web = await this.canSyncWeb(provider, account);
 			const desktop = 'desktop' in account && account.desktop.enabled;
 			if (!web && !desktop) {
-				new Notice(`${account.label}: not logged in, and its desktop app is off. Select the account to log in.`);
+				new Notice(t('main.notice.accountOff', { account: account.label }));
 				return;
 			}
 			if (web) await this.runSurface(provider, account, 'web');
@@ -736,7 +739,7 @@ export default class AIChatBridge extends Plugin {
 
 	private async runSurface(provider: Provider, account: AnyAccount, surface: Surface): Promise<void> {
 		if (surface === 'desktop') {
-			const label = withAccount(provider === 'claude' ? 'Claude desktop' : 'Codex', accountsOf(this.settings, provider), account);
+			const label = withAccount(provider === 'claude' ? t('main.target.claudeDesktop') : 'Codex', accountsOf(this.settings, provider), account);
 			await this.runOne({ kind: 'desktop', only: { provider, id: account.id }, label }, 'manual');
 		} else if (surface === 'studio') await this.runOne({ kind: 'studio', account: account as GeminiAccount }, 'manual');
 		else if (provider === 'gemini') await this.runOne({ kind: 'gemini', account: account as GeminiAccount }, 'manual');
@@ -752,13 +755,13 @@ export default class AIChatBridge extends Plugin {
 	async moveToAppLayout(): Promise<void> {
 		await this.guarded('manual', async () => {
 			if (!layoutMoves(this.settings, folderExists(this.app)).length) {
-				new Notice('AI ChatBridge: the folders already follow the layout.');
+				new Notice(t('main.layout.alreadyDone'));
 				return;
 			}
-			const notice = new Notice('AI ChatBridge: moving synced chats…', 0);
+			const notice = new Notice(t('main.layout.moving'), 0);
 			try {
 				const r = await moveToAppLayout(this.app, this.settings, () => this.saveSettings());
-				notice.setMessage('AI ChatBridge: moving the raw files after them…');
+				notice.setMessage(t('main.layout.movingRaw'));
 				const raw = await moveRawFiles(this.app, this.settings, allRawMoves(this.app, this.settings), () => this.saveSettings());
 				// Their old folders in the raw files folder, now empty.
 				const root = masterRaw(this.settings);
@@ -768,9 +771,9 @@ export default class AIChatBridge extends Plugin {
 						await pruneEmpty(this.app, mirrorRaw(from.split('/').slice(0, -1).join('/'), root));
 					}
 				}
-				const left = r.conflicts.length ? ` ${r.conflicts.length} files stayed where they were, because a file with the same name was already there: ${r.conflicts.slice(0, 5).join(', ')}` : '';
-				const rawText = raw.moved ? `, and ${raw.moved} raw files after them` : '';
-				new Notice(`AI ChatBridge: moved ${r.moved} folders and files into the new layout${rawText}.${left}`, 15_000);
+				const lines = [raw.moved ? t('main.layout.movedWithRaw', { moved: r.moved, raw: raw.moved }) : t('main.layout.moved', { moved: r.moved })];
+				if (r.conflicts.length) lines.push(t('main.layout.conflicts', { count: r.conflicts.length, files: r.conflicts.slice(0, 5).join(', ') }));
+				new Notice(lines.join(' '), 15_000);
 			} finally {
 				notice.hide();
 			}
@@ -791,11 +794,11 @@ export default class AIChatBridge extends Plugin {
 	/** Shows what "Merge chat copies into one note" would do. Reads only. */
 	openMergePreview(): void {
 		if (this.mergeWaiting || this.merging) {
-			new Notice(this.merging ? 'The merge is running. Open the preview again when it has finished.' : MERGE_WAITING_TEXT);
+			new Notice(this.merging ? t('main.merge.runningPreview') : MERGE_WAITING_TEXT);
 			return;
 		}
 		if (this.running) {
-			new Notice(this.fetchingList ? 'The project list is still loading. Try again when it has finished.' : 'A sync is running. Merge the copies when it has finished.');
+			new Notice(this.fetchingList ? t('main.busy.listLoading') : t('main.merge.syncRunning'));
 			return;
 		}
 		new MergeModal(this.app, this).open();
@@ -807,7 +810,7 @@ export default class AIChatBridge extends Plugin {
 	 */
 	async mergeCopies(groups: readonly PreviewGroup[], skipped: MergePreview['skipped']): Promise<MergeResult | null> {
 		if (this.mergeWaiting || this.merging) {
-			new Notice(this.merging ? 'The merge is already running.' : MERGE_WAITING_TEXT);
+			new Notice(this.merging ? t('main.merge.alreadyRunning') : MERGE_WAITING_TEXT);
 			return null;
 		}
 		let result: MergeResult | null = null;
@@ -843,7 +846,7 @@ export default class AIChatBridge extends Plugin {
 					return ran;
 				},
 			});
-			if (!ran) new Notice(`AI ChatBridge: ${MERGE_NOT_STARTED_TEXT}`, 15_000);
+			if (!ran) new Notice(t('main.prefixed', { message: MERGE_NOT_STARTED_TEXT }), 15_000);
 		} finally {
 			hideWait();
 			const held = this.mergeWaiting;
@@ -858,15 +861,15 @@ export default class AIChatBridge extends Plugin {
 
 	/** The merge itself, inside the sync guard: progress notice, report note and log line, also when stopped. */
 	private async runMergeNow(groups: readonly PreviewGroup[], skipped: MergePreview['skipped']): Promise<MergeResult> {
-		const notice = new Notice('AI ChatBridge: merging chat copies…', 0);
+		const notice = new Notice(t('main.merge.merging'), 0);
 		let at = 0;
 		try {
 			let r: MergeResult;
 			try {
 				r = await runMerge(this.app, this.settings, groups, () => this.saveSettings(), (done, total, name) => {
 					at = done;
-					notice.setMessage(`AI ChatBridge: merging ${done + 1} of ${total}: ${name}`);
-					this.statusEl?.setText(`AI ChatBridge: merging chat copies, ${done + 1} of ${total}`);
+					notice.setMessage(t('main.merge.progress', { current: done + 1, total, name }));
+					this.statusEl?.setText(t('main.merge.status', { current: done + 1, total }));
 				}, () => this.stopRequested);
 			} catch (e) {
 				// Something outside a single chat went wrong: still say how far it got.
@@ -877,8 +880,9 @@ export default class AIChatBridge extends Plugin {
 			await this.saveSettings();
 			const problems = r.linksLeft.length + r.failed.length;
 			r.report = await writeMergeReport(this.app, this.settings, 'merge report', mergeReportText(groups, skipped, r), mergeLogLine(r));
-			const head = r.stopped ? `the merge stopped ${r.stopped}; run it again for the rest. Merged ${r.merged} chats.` : `merged ${r.merged} chats.`;
-			new Notice(`AI ChatBridge: ${head} ${r.notesTrashed} notes went to the trash, ${r.linksFixed} links were rewritten.${problems ? ` ${problems} things need a look:` : ''} See ${r.report}`, 20_000);
+			const head = r.stopped ? t('main.merge.headStopped', { stopped: r.stopped, merged: r.merged }) : t('main.merge.head', { merged: r.merged });
+			const vars = { head, trashed: r.notesTrashed, fixed: r.linksFixed, report: r.report };
+			new Notice(problems ? t('main.merge.resultProblems', { ...vars, problems }) : t('main.merge.result', vars), 20_000);
 			return r;
 		} finally {
 			notice.hide();
@@ -888,7 +892,7 @@ export default class AIChatBridge extends Plugin {
 	/** Finds chats moved outside Obsidian and points the sync history at them. */
 	async refreshIndexNow(): Promise<ReindexResult | null> {
 		if (this.running) {
-			new Notice(this.fetchingList ? 'The project list is still loading. Try again when it has finished.' : 'A sync is running. Refresh the index when it has finished.');
+			new Notice(this.fetchingList ? t('main.busy.listLoading') : t('main.reindex.syncRunning'));
 			return null;
 		}
 		const r = refreshIndex(this.app, this.settings);
@@ -900,7 +904,7 @@ export default class AIChatBridge extends Plugin {
 
 	/** What the Sync button says while nothing runs. */
 	private idleSyncLabel(): string {
-		return this.remote.role === 'requester' ? 'Ask the computer to sync' : 'Sync all chats';
+		return this.remote.role === 'requester' ? t('main.askComputer') : t('main.syncAllChats');
 	}
 
 	/** The Sync button (ribbon, command): a Writer syncs or stops its sync, a Requester asks. */
@@ -952,7 +956,7 @@ export default class AIChatBridge extends Plugin {
 		const desktop = anyDesktopEnabled(this);
 		const hermes = anyHermesEnabled(this);
 		if (!claude.length && !gpt.length && !lumo.length && !gemini.length && !desktop && !hermes) {
-			if (trigger === 'manual') new Notice('Sync all: not logged in to any provider. Log in in the plugin settings.');
+			if (trigger === 'manual') new Notice(t('main.notice.syncAllNotLoggedIn'));
 			return;
 		}
 		// One source that fails (an expired login, say) must not keep the others from syncing:
@@ -977,7 +981,7 @@ export default class AIChatBridge extends Plugin {
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);
 			console.error(`AI ChatBridge: ${this.targetLabel(target)} failed`, message);
-			new Notice(`${this.targetLabel(target)} sync failed: ${message} The other sources still sync.`, 15_000);
+			new Notice(t('main.notice.partFailed', { label: this.targetLabel(target), message }), 15_000);
 		}
 	}
 
@@ -987,13 +991,13 @@ export default class AIChatBridge extends Plugin {
 		// A phone or tablet cannot sync by itself yet: it has no login windows and must not write
 		// beside the computer that does. There the sync button asks the computer (remote/).
 		if (Platform.isMobile) {
-			if (trigger === 'manual') new Notice('A phone or tablet cannot sync by itself yet. Use the sync button to ask your computer.', 10_000);
+			if (trigger === 'manual') new Notice(t('main.notice.mobileCannotSync'), 10_000);
 			return;
 		}
 		// A merge waiting for the running sync goes next; only a sync started by hand may go first.
 		if (!opts.merge && !mayStartWhileMergeWaits(trigger, this.mergeWaiting)) return;
 		if (this.running) {
-			if (trigger === 'manual' && !opts.merge) new Notice(this.fetchingList ? 'The project list is still loading. Try again when it has finished.' : 'A sync is already running.');
+			if (trigger === 'manual' && !opts.merge) new Notice(this.fetchingList ? t('main.busy.listLoading') : t('main.busy.syncRunning'));
 			return;
 		}
 		// Another computer syncing this vault right now would write the same notes. You may still
@@ -1052,7 +1056,7 @@ export default class AIChatBridge extends Plugin {
 		const h = this.settings.handoff;
 		if (this.unloaded || Platform.isMobile || this.handoffBusy) return;
 		if (!h.enabled) {
-			if (byHand) new Notice('Active Context upkeep is off. Turn it on in the plugin settings, General tab.');
+			if (byHand) new Notice(t('main.handoff.off'));
 			return;
 		}
 		this.handoffBusy = true;
@@ -1065,18 +1069,18 @@ export default class AIChatBridge extends Plugin {
 			}
 			const found = await updateLive(this.app, this.settings, Date.now());
 			if (!found) {
-				if (byHand) new Notice(`Active Context: "${handoffNote(h)}" is a folder, so no note can be made there. Choose another handoff folder.`);
+				if (byHand) new Notice(t('main.handoff.isFolder', { note: handoffNote(h) }));
 				return;
 			}
 			if (byHand) {
-				const parts = [daily?.created ? `Active Context made in ${h.folder}` : 'Active Context updated'];
-				if (daily?.moved) parts.push(`${daily.moved} ${daily.moved === 1 ? 'entry' : 'entries'} moved to the archive`);
-				if (daily?.flagged) parts.push(`${daily.flagged} stale ${daily.flagged === 1 ? 'line' : 'lines'} flagged`);
-				new Notice(`${parts.join(', ')}.`);
+				const parts = [daily?.created ? t('main.handoff.made', { folder: h.folder }) : t('main.handoff.updated')];
+				if (daily?.moved) parts.push(t('main.handoff.moved', { count: daily.moved }));
+				if (daily?.flagged) parts.push(t('main.handoff.flagged', { count: daily.flagged }));
+				new Notice(t('main.handoff.done', { parts: parts.join(', ') }));
 			}
 		} catch (e) {
 			console.error('AI ChatBridge: Active Context upkeep failed', e);
-			if (byHand) new Notice(`Active Context could not be updated: ${e instanceof Error ? e.message : String(e)}`);
+			if (byHand) new Notice(t('main.handoff.failed', { error: e instanceof Error ? e.message : String(e) }));
 		} finally {
 			this.handoffBusy = false;
 		}
@@ -1093,9 +1097,9 @@ export default class AIChatBridge extends Plugin {
 	private syncAnyway(other: BusyMarker): Promise<boolean> {
 		return new Promise((resolve) => {
 			let yes = false;
-			const modal = new ConfirmModal(this.app, 'Another computer is syncing',
-				`${busyText(other, formatClock)} If both sync at once, they may both write the same notes. Wait until it has finished, or sync here anyway.`,
-				'Sync here anyway', () => {
+			const modal = new ConfirmModal(this.app, t('main.syncAnyway.title'),
+				t('main.syncAnyway.body', { busy: busyText(other, formatClock) }),
+				t('main.syncAnyway.button'), () => {
 					yes = true;
 				});
 			const close = modal.onClose.bind(modal);
@@ -1156,8 +1160,8 @@ export default class AIChatBridge extends Plugin {
 		if (!this.syncing || this.stopRequested) return;
 		this.stopRequested = true;
 		this.progress?.stopping();
-		this.statusEl?.setText('AI ChatBridge: stopping after this chat…');
-		if (!this.progress) new Notice('Stopping the sync after this chat…');
+		this.statusEl?.setText(t('main.status.stopping'));
+		if (!this.progress) new Notice(t('main.notice.stopping'));
 		this.busyChanged();
 	}
 
@@ -1183,12 +1187,12 @@ export default class AIChatBridge extends Plugin {
 		const running = this.syncing;
 		if (this.ribbonEl) {
 			setIcon(this.ribbonEl, running ? 'square' : 'refresh-cw');
-			this.ribbonEl.setAttr('aria-label', running ? (this.stopRequested ? 'Stopping the sync…' : this.merging ? 'Merging chat copies…' : 'Stop sync') : this.idleSyncLabel());
+			this.ribbonEl.setAttr('aria-label', running ? (this.stopRequested ? t('main.ribbon.stopping') : this.merging ? t('main.ribbon.merging') : t('main.ribbon.stop')) : this.idleSyncLabel());
 			this.ribbonEl.toggleClass('is-syncing', running);
 		}
 		const stoppable = running && !this.stopRequested;
 		this.statusEl?.toggleClass('ccs-status-stoppable', stoppable);
-		if (stoppable) this.statusEl?.setAttr('aria-label', this.merging ? 'Merging chat copies' : 'Select to stop the sync');
+		if (stoppable) this.statusEl?.setAttr('aria-label', this.merging ? t('main.status.mergingLabel') : t('main.status.selectToStop'));
 		else this.statusEl?.removeAttribute('aria-label');
 		for (const fn of [...this.busyListeners]) {
 			try {
@@ -1229,8 +1233,8 @@ export default class AIChatBridge extends Plugin {
 		if (target.kind === 'gemini') return withAccount('Gemini', this.settings.gemini, target.account);
 		if (target.kind === 'studio') return withAccount('AI Studio', this.settings.gemini, target.account);
 		if (target.kind === 'hermes') return target.label ?? 'Hermes';
-		if (target.kind === 'memory') return 'AI memory';
-		return target.label ?? 'Desktop apps';
+		if (target.kind === 'memory') return t('main.target.aiMemory');
+		return target.label ?? t('main.target.desktopApps');
 	}
 
 	/** Runs one account or the desktop apps and shows the result. Returns false if it stopped. */
@@ -1266,7 +1270,7 @@ export default class AIChatBridge extends Plugin {
 					await this.restoreArchive(target, update);
 				} catch (error) {
 					if (!(error instanceof StopError) || !this.stopRequested) throw error;
-					new Notice(`${label}: archive migration stopped. The next sync carries on from there.`);
+					new Notice(t('main.archive.stopped', { label }));
 					return false;
 				}
 			}
@@ -1293,45 +1297,46 @@ export default class AIChatBridge extends Plugin {
 				: r.stopped ? ('resumeAt' in r && typeof r.resumeAt === 'number' ? 'waiting' : 'error')
 				: 'ok',
 			r,
-			this.stopRequested ? undefined : ('linkSkipped' in r && r.linkSkipped ? r.linkSkipped : undefined) ?? r.stopped ?? ('missing' in r && r.missing.length ? `Skipped, not found: ${r.missing.join(', ')}.` : 'nothing' in r && r.nothing.length ? `Nothing to read for: ${r.nothing.join(', ')}.` : undefined));
+			this.stopRequested ? undefined : ('linkSkipped' in r && r.linkSkipped ? r.linkSkipped : undefined) ?? r.stopped ?? ('missing' in r && r.missing.length ? t('main.result.skippedNotFound', { names: r.missing.join(', ') }) : 'nothing' in r && r.nothing.length ? t('main.result.nothingToRead', { names: r.nothing.join(', ') }) : undefined));
 		if (this.stopRequested) {
 			const saved = r.newCount + r.changedCount;
-			const moved = 'archive' in r && r.archive?.moved ? `, ${r.archive.moved} moved` : '';
-			new Notice(`${label}: stopped. ${saved ? `${saved} saved before stopping` : 'Nothing new was saved'}${moved}; the next sync carries on from there.`, 8000);
+			const moved = 'archive' in r && r.archive?.moved ? t('main.result.stoppedMoved', { moved: r.archive.moved }) : '';
+			new Notice(saved ? t('main.result.stoppedSaved', { label, saved, moved }) : t('main.result.stoppedNothing', { label, moved }), 8000);
 			return false;
 		}
 		if ('nothingSelected' in r && r.nothingSelected) {
-			if (trigger === 'manual') new Notice(`${label}: no projects selected, so nothing was synced. Select some in the plugin settings.`);
+			if (trigger === 'manual') new Notice(t('main.result.nothingSelected', { label }));
 			return true;
 		}
 		// Browser link out of reach: this account is skipped. Not an error, so the automatic sync
 		// keeps trying it and the other accounts carry on.
 		if ('linkSkipped' in r && r.linkSkipped) {
 			this.paused.delete(key);
-			new Notice(`${label} skipped: ${r.linkSkipped}`, 10_000);
+			new Notice(t('main.result.skipped', { label, reason: r.linkSkipped }), 10_000);
 			return true;
 		}
 		if (r.stopped) {
 			if ('resumeAt' in r && typeof r.resumeAt === 'number') {
-				new Notice(`${label} sync waiting: ${r.stopped}`, 15_000);
+				new Notice(t('main.result.waiting', { label, reason: r.stopped }), 15_000);
 				return false;
 			}
 			this.paused.set(key, label);
-			new Notice(`${label} sync stopped: ${r.stopped}`, 15_000);
+			new Notice(t('main.result.syncStopped', { label, reason: r.stopped }), 15_000);
 			return false;
 		}
 		this.paused.delete(key);
 		const archive = 'archive' in r ? r.archive : undefined;
 		if (trigger === 'manual' || r.written.length || r.restored.length || archive?.moved || archive?.skipped.length || archive?.failed.length) {
-			const active = 'active' in r && r.active ? `, ${r.active} still active` : '';
-			const more = (r.leftForLater ? `, ${r.leftForLater} left for next run` : '') + active;
-			const restored = r.restored.length ? `, ${r.restored.length} restored` : '';
+			const active = 'active' in r && r.active ? t('main.result.stillActive', { count: r.active }) : '';
+			const more = (r.leftForLater ? t('main.result.leftForLater', { count: r.leftForLater }) : '') + active;
+			const restored = r.restored.length ? t('main.result.restored', { count: r.restored.length }) : '';
 			// Hermes profiles whose state.db is gone were skipped; say so, so a quiet result isn't a surprise.
-			const gone = 'missing' in r && r.missing.length ? ` Skipped, not found: ${r.missing.join(', ')}.` : 'nothing' in r && r.nothing.length ? ` Nothing to read for: ${r.nothing.join(', ')}.` : '';
+			const gone = 'missing' in r && r.missing.length ? t('main.result.skippedNotFound', { names: r.missing.join(', ') }) : 'nothing' in r && r.nothing.length ? t('main.result.nothingToRead', { names: r.nothing.join(', ') }) : '';
 			// A one-account desktop run: say so when another account has sessions waiting.
 			const others = 'elsewhere' in r ? elsewhereText(r.elsewhere) : '';
-			const archiveStatus = archive ? ` Archived chats: ${archive.moved} moved, ${archive.skipped.length} skipped, ${archive.failed.length} failed.` : '';
-			new Notice(`${label}: ${r.newCount} new, ${r.changedCount} changed, ${r.unchanged} unchanged${restored}${more}.${archiveStatus}${gone}${others ? ` ${others}` : ''}`, others ? 15_000 : undefined);
+			const archiveStatus = archive ? t('main.result.archived', { moved: archive.moved, skipped: archive.skipped.length, failed: archive.failed.length }) : '';
+			const counts = t('main.result.counts', { label, newCount: r.newCount, changed: r.changedCount, unchanged: r.unchanged, extra: `${restored}${more}` });
+			new Notice([counts, archiveStatus, gone, others].filter(Boolean).join(' '), others ? 15_000 : undefined);
 		}
 		return true;
 	}
@@ -1376,7 +1381,7 @@ export default class AIChatBridge extends Plugin {
 		if (firstSplit) {
 			await this.keepOldSettings(loaded, 'data.before-computers.json');
 			await this.saveSettings();
-			if (putAside) new Notice('AI ChatBridge: the Claude Code and Hermes history in the settings is from another computer, so it was put aside for that one.', 15_000);
+			if (putAside) new Notice(t('main.notice.historyPutAside'), 15_000);
 		}
 	}
 
@@ -1405,10 +1410,9 @@ export default class AIChatBridge extends Plugin {
 
 /** A Refresh index result in words. */
 export function reindexText(r: ReindexResult): string {
-	const n = (x: number, one: string, many: string) => `${x.toLocaleString()} ${x === 1 ? one : many}`;
-	const found = r.relinked ? `${n(r.relinked, 'file', 'files')} found in a new place` : 'nothing had moved';
-	const missing = r.missing ? ` ${n(r.missing, 'chat is', 'chats are')} nowhere in the vault and will be saved again on the next sync.` : '';
-	return `Index refreshed: ${n(r.checked, 'chat', 'chats')} checked, ${found}.${missing}`;
+	const found = r.relinked ? t('main.reindex.found', { count: r.relinked, n: r.relinked.toLocaleString() }) : t('main.reindex.nothingMoved');
+	const text = t('main.reindex.result', { count: r.checked, n: r.checked.toLocaleString(), found });
+	return r.missing ? `${text} ${t('main.reindex.missing', { count: r.missing, n: r.missing.toLocaleString() })}` : text;
 }
 
 /** The message a sync stops with when you select Stop. */

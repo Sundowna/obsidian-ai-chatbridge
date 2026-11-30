@@ -1,8 +1,9 @@
 import { Notice, Platform } from 'obsidian';
 import { planChatFolderMove } from '../chat-folder-move';
 import { chatFolderStorage, type ChatFolderTarget } from '../chat-folder-target';
-import { count, folderSetting, type PanelContext } from './fields';
+import { folderSetting, type PanelContext } from './fields';
 import { ConfirmModal } from './modals';
+import { t } from '../i18n';
 
 export function chatFolderSetting(ctx: PanelContext, el: HTMLElement, name: string, description: string, target: ChatFolderTarget): void {
 	const storage = () => chatFolderStorage(ctx.plugin.settings, target);
@@ -11,7 +12,7 @@ export function chatFolderSetting(ctx: PanelContext, el: HTMLElement, name: stri
 		folderSetting(ctx, el, name, description, get, (path) => storage()?.setFolder(path));
 		return;
 	}
-	folderSetting(ctx, el, name, `${description} Changing this folder moves saved chats and sessions after confirmation.`, get, {
+	folderSetting(ctx, el, name, `${description} ${t('settings.chatFolder.movesAfterConfirm')}`, get, {
 		commit: (path) => changeChatFolder(ctx, target, path),
 	});
 }
@@ -21,12 +22,12 @@ async function changeChatFolder(ctx: PanelContext, target: ChatFolderTarget, to:
 	if (!storage) return;
 	const from = storage.folder;
 	const move = async () => {
-		const progress = new Notice('Moving saved notes…', 0);
+		const progress = new Notice(t('settings.chatFolder.moving'), 0);
 		try {
 			const result = await ctx.plugin.moveChatFolder(target, from, to);
 			if (!result) return;
-			const message = result.moved ? `Moved ${count(result.moved, 'note')} to ${to}.` : 'Folder saved.';
-			const cleanup = result.foldersLeft.length ? ` Could not remove empty folders: ${result.foldersLeft.join(', ')}.` : '';
+			const message = result.moved ? t('settings.chatFolder.moved', { count: result.moved, number: result.moved.toLocaleString(), folder: to }) : t('settings.chatFolder.saved');
+			const cleanup = result.foldersLeft.length ? ` ${t('settings.chatFolder.foldersLeft', { folders: result.foldersLeft.join(', ') })}` : '';
 			new Notice(message + cleanup, cleanup ? 10_000 : undefined);
 		} finally {
 			progress.hide();
@@ -42,9 +43,9 @@ async function changeChatFolder(ctx: PanelContext, target: ChatFolderTarget, to:
 			let confirmed = false;
 			const modal = new ConfirmModal(
 				ctx.app,
-				'Move saved notes?',
-				`Move ${count(plan.chats.length, 'note')} and their related raw files from "${from}" to "${to}". Future syncs will use the new folder.`,
-				'Move notes',
+				t('settings.chatFolder.confirm.title'),
+				t('settings.chatFolder.confirm.body', { count: plan.chats.length, number: plan.chats.length.toLocaleString(), from, to }),
+				t('settings.chatFolder.confirm.action'),
 				async () => {
 					if (confirmed) return;
 					confirmed = true;

@@ -30,3 +30,6 @@ export async function requestUrl(r: { url: string; method?: string }): Promise<u
 export const getLinkpath = (linktext: string) => linktext.split('#')[0] ?? linktext;
 export const Platform = { isMobile: false, isDesktop: true, isAndroidApp: false, isIosApp: false, isTablet: false };
 export const apiVersion = 'test';
+/** Obsidian's interface language; a test may change it. */
+export const testLanguage = { code: 'en' };
+export const getLanguage = () => testLanguage.code;

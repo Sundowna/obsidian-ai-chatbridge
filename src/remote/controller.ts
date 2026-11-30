@@ -14,6 +14,7 @@ import {
 	controlFolder, decide, doneStatus, mayAsk, newRequest, onStatus, parseRequest, parseStatus, refusedStatus, remember, REQUEST_FILE, roleOf, runningStatus, STATUS_FILE, statusText,
 	type Pending, type Role, type SyncStatus,
 } from './protocol';
+import { t } from '../i18n';
 
 const KEY = {
 	role: 'ai-chatbridge-role',
@@ -209,19 +210,19 @@ export class RemoteSync {
 		const now = Date.now();
 		const waiting = this.pending;
 		if (!mayAsk(waiting, now)) {
-			new Notice(`Already asked ${when(waiting!.at, now)}. The request is on its way to the computer; ask again in a couple of minutes if nothing happens.`, 8000);
+			new Notice(t('remote.alreadyAsked', { when: when(waiting!.at, now) }), 8000);
 			return;
 		}
 		const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 		try {
 			await this.write(REQUEST_FILE, newRequest(id, this.deviceName, now));
 		} catch (e) {
-			new Notice(`Could not write the sync request: ${e instanceof Error ? e.message : 'unknown error'}`, 10_000);
+			new Notice(t('remote.writeFailed', { error: e instanceof Error ? e.message : t('remote.unknownError') }), 10_000);
 			return;
 		}
 		this.app.saveLocalStorage(KEY.pending, { id, at: now } satisfies Pending);
 		this.changed();
-		new Notice('Asked the computer to sync. It starts once the request has reached it; you are told here when it is done.', 8000);
+		new Notice(t('remote.asked'), 8000);
 	}
 
 	private async readStatus(): Promise<void> {
@@ -284,7 +285,7 @@ export class RemoteSync {
 		this.app.saveLocalStorage(KEY.lastRun, now);
 		this.status = running;
 		this.changed();
-		new Notice(`AI ChatBridge: ${request.device} asked for a sync.`, 6000);
+		new Notice(t('remote.askedBy', { device: request.device }), 6000);
 		let error: string | undefined;
 		try {
 			await plugin.syncAllRequested();
