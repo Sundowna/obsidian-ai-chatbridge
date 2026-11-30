@@ -21,7 +21,7 @@ import { desktopOwner, elsewhereText } from '../src/desktop/sync';
 import { claudeAuth } from '../src/claude-auth';
 import { followRename } from '../src/follow';
 import { desktopRawMoves } from '../src/raw-move';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 import { type ChatgptAccount, type ClaudeAccount, type Settings } from '../src/settings';
 import { FileSystemAdapter, TFile, TFolder } from 'obsidian';
 import { newestFirst } from '../src/select';
@@ -236,6 +236,7 @@ const vault = {
 	},
 	process: async () => undefined,
 	...readWrite(vaultFiles),
+	getFiles: lookupParts(vaultFiles).getFiles,
 };
 const settings: Settings = normalizeSettings({ maxChatsPerRun: 0, chatFolder: '30 Sources/AI Chats/Claude Chat', logPath: 'log.md' }).settings;
 expect('settings: layout next to Claude Chat', settings.claude[0]!.desktop.folder === '30 Sources/AI Chats/Claude/Code-Local/This computer' && settings.chatgpt[0]!.desktop.folder === '30 Sources/AI Chats/ChatGPT/Codex-Local/This computer');
@@ -299,7 +300,7 @@ const renameFile = async (f: { path: string }, to: string) => {
 	vaultFiles.set(to, vaultFiles.get(f.path)!);
 	vaultFiles.delete(f.path);
 };
-const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
+const plugin = { app: { vault, metadataCache: lookupParts(vaultFiles).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 
 (async () => {
 	const fs = new FakeFs();
@@ -522,8 +523,8 @@ async function accountsTest() {
 	fs.put('C:/Users/W/.codex-work/session_index.jsonl', jl({ id: 't-home', thread_name: 'From second home' }), old);
 	gptWork.desktop.extraFolders = ['C:/Users/W/.codex-work/sessions'];
 	const written = new Map<string, string>();
-	const memVault = { getAbstractFileByPath: (p: string) => (written.has(p) ? Object.assign(new TFile(p, { size: 0 }), { path: p }) : null), createFolder: async () => undefined, create: async (p: string, d: string) => void written.set(p, d), process: async () => undefined, ...readWrite(written) };
-	const p = { app: { vault: memVault, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
+	const memVault = { getFiles: lookupParts(written).getFiles, getAbstractFileByPath: (p: string) => (written.has(p) ? Object.assign(new TFile(p, { size: 0 }), { path: p }) : null), createFolder: async () => undefined, create: async (p: string, d: string) => void written.set(p, d), process: async () => undefined, ...readWrite(written) };
+	const p = { app: { vault: memVault, metadataCache: lookupParts(written).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
 
 	work.desktop.enabled = false;
 	const r0 = await runDesktopSync(p, undefined, fs, NOW);
@@ -731,7 +732,7 @@ async function filesTest() {
 	};
 	files.set('Notes/In vault.md', 'x');
 	const s = normalizeSettings({ maxChatsPerRun: 0, chatFolder: 'AI/Claude Chat', logPath: 'log.md', desktop: { quietMinutes: 0 } }).settings;
-	const p = { app: { vault: v, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
+	const p = { app: { vault: v, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
 	const r = await runDesktopSync(p, undefined, fs, NOW);
 	const text = (x: string) => {
 		const d = files.get(x);
@@ -803,7 +804,7 @@ async function codexFilesTest() {
 		process: async () => undefined,
 	};
 	const s = normalizeSettings({ maxChatsPerRun: 0, chatFolder: 'AI/Claude Chat', logPath: 'log.md', desktop: { quietMinutes: 0 } }).settings;
-	const p = { app: { vault: v, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
+	const p = { app: { vault: v, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
 	const r = await runDesktopSync(p, undefined, fs, NOW);
 	const text = (x: string) => {
 		const d = files.get(x);
@@ -831,10 +832,11 @@ async function guardTest() {
 	const vaultFiles2 = new Map<string, string>();
 	const v = {
 		...readWrite<string | ArrayBuffer>(vaultFiles2 as Map<string, string | ArrayBuffer>, false),
+		getFiles: lookupParts(vaultFiles2).getFiles,
 		getAbstractFileByPath: (p: string) => (vaultFiles2.has(p) ? Object.assign(new TFile(), { path: p }) : null),
 		createFolder: async () => undefined,
 		create: async (p: string, d: string) => void vaultFiles2.set(p, d),
-		process: async () => undefined,
+		process: async (f: { path: string }, fn: (d: string) => string) => void vaultFiles2.set(f.path, fn(vaultFiles2.get(f.path) ?? '')),
 	};
 	const s = normalizeSettings({ maxChatsPerRun: 0, chatFolder: 'AI/Claude Chat', logPath: 'log.md', desktop: { quietMinutes: 0 } }).settings;
 	for (let i = 0; i < 12; i++) {
@@ -842,9 +844,21 @@ async function guardTest() {
 		fs.put(`C:/Users/W/.claude/projects/p/${id}.jsonl`, jl({ type: 'user', sessionId: id, timestamp: '2026-11-06T10:00:00Z', message: { role: 'user', content: `Prompt ${i}` } }), NOW - 3600_000);
 		s.claude[0]!.desktop.index[id] = { updated: '2026-11-06T10:00:00Z', size: 1, mtime: 1, source: `C:/Users/W/.claude/projects/p/${id}.jsonl`, md: `Old/${id}.md`, synced: 'x' };
 	}
-	const p = { app: { vault: v, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
+	const p = { app: { vault: v, metadataCache: lookupParts(vaultFiles2).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
 	const r = await runDesktopSync(p, undefined, fs, NOW);
-	expect('guard: desktop sync stops, nothing restored', !!r.stopped?.includes('Refresh index') && r.restored.length === 0 && ![...vaultFiles2.keys()].some((k) => k.endsWith('.md') && k !== 'log.md'), JSON.stringify(r));
+	expect('guard: desktop sync stops, nothing restored', !!r.stopped?.includes('looked for by chat ID') && r.stopped.includes('still syncing') && r.restored.length === 0 && ![...vaultFiles2.keys()].some((k) => k.endsWith('.md') && k !== 'log.md'), JSON.stringify(r));
+
+	// The same twelve moved on another device (no rename event here): found by session ID, so the sync goes on.
+	for (let i = 0; i < 12; i++) vaultFiles2.set(`Found/sess-${i}.md`, `---
+app: "Claude Code"
+session: sess-${i}
+---
+Prompt ${i}
+`);
+	const rf = await runDesktopSync(p, undefined, fs, NOW);
+	const mdNotes = [...vaultFiles2.keys()].filter((k) => k.endsWith('.md') && k !== 'log.md');
+	expect('relink: twelve of twelve moved transcripts are found, the guard does not stop, nothing restored or saved twice', !rf.stopped && rf.relinked === 12 && !rf.restored.length && mdNotes.length === 12 && mdNotes.every((k) => k.startsWith('Found/')) && Object.values(s.claude[0]!.desktop.index).every((e) => e.md.startsWith('Found/')), rf.stopped ?? JSON.stringify({ ...rf, written: rf.written.length, mdNotes }));
+	expect('relink: the desktop log line counts them', (vaultFiles2.get('log.md') ?? '').includes('12 found in a new place'), (vaultFiles2.get('log.md') ?? '').slice(-300));
 
 	// Moving a folder in Obsidian carries a session's saved files along.
 	const s2 = normalizeSettings({ claude: [{}], chatgpt: [{}] }).settings;
@@ -876,7 +890,7 @@ async function live() {
 		process: async () => undefined,
 	};
 	const s = normalizeSettings({ maxChatsPerRun: 0, chatFolder: '30 Sources/AI Chats/Claude Desktop/Chat', logPath: 'log.md', desktop: { quietMinutes: 0 } }).settings;
-	const p = { app: { vault: memVault, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
+	const p = { app: { vault: memVault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
 	const r = await runDesktopSync(p, undefined, real);
 	for (const path of [...files.keys()].filter((x) => x.endsWith('.md')).sort()) console.log('  ' + path.replace('30 Sources/AI Chats/', ''));
 	const kept = [...files.keys()].filter((x) => /\/(Artifacts|Attachments)\//.test(x));

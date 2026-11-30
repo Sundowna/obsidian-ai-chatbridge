@@ -15,7 +15,7 @@ import { findPython, isPrivatePath, nodeSqliteBackend, pythonBackend, pythonCand
 import { prettyResult, renderHermesTranscript } from '../src/hermes/render';
 import { runHermesSync } from '../src/hermes/sync';
 import { followRename } from '../src/follow';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -135,6 +135,7 @@ function fakeVault() {
 		},
 		process: async (f: { path: string }, fn: (d: string) => string) => void files.set(f.path, fn(files.get(f.path) ?? '')),
 		...readWrite(files),
+		getFiles: lookupParts(files).getFiles,
 	};
 	return { files, vault };
 }
@@ -208,7 +209,7 @@ async function main() {
 		files.set(to, files.get(f.path)!);
 		files.delete(f.path);
 	};
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
+	const plugin = { app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 
 	const r1 = await runHermesSync(plugin, undefined, undefined, node, NOW);
 	expect('sync 1: two new, subagent/private skipped, empty and active counted', r1.newCount === 2 && r1.empty === 1 && r1.active === 1 && !r1.stopped, JSON.stringify({ ...r1, written: r1.written.length }));
@@ -261,6 +262,19 @@ async function main() {
 	const moved = followRename(settings, '30 Sources/AI Chats/Hermes/tester', '30 Sources/AI Chats/Hermes/Tester 2');
 	expect('rename followed for Hermes notes', moved >= 2 && profile.index['s2-qwen']!.md.startsWith('30 Sources/AI Chats/Hermes/Tester 2/'));
 
+	// Renamed on another device (Obsidian Sync shows a delete plus a new file, no rename event here):
+	// found by its session_id before anything is restored, relinked, never written twice.
+	await runHermesSync(plugin, undefined, undefined, node, NOW); // settles the index after the rename above (index-only there)
+	const qwenNow = profile.index['s2-qwen']!;
+	const oldQwen = qwenNow.md;
+	const newQwen = '30 Sources/AI Chats/Hermes/Renamed on laptop.md';
+	files.set(newQwen, files.get(oldQwen)!);
+	files.delete(oldQwen);
+	const rRel = await runHermesSync(plugin, undefined, undefined, node, NOW);
+	const hermesLog = files.get(settings.logPath) ?? '';
+	expect('relink: a note renamed elsewhere is found by session ID, not restored', rRel.relinked === 1 && !rRel.restored.length && profile.index['s2-qwen']!.md === newQwen && !files.has(oldQwen), JSON.stringify({ ...rRel, written: rRel.written.length }));
+	expect('relink: the Hermes log line counts it', hermesLog.includes('1 found in a new place'), hermesLog.slice(-300));
+
 	// Fails gracefully: no reader, missing database, Private profile.
 	const r5 = await runHermesSync(plugin, undefined, undefined, null, NOW);
 	expect('no SQLite reader -> clear stop message', !!r5.stopped && /No way to read SQLite/.test(r5.stopped));
@@ -279,13 +293,28 @@ async function main() {
 	expect('removeProfile: off the list', removeProfile(settings.hermes.profiles, nope) && settings.hermes.profiles.length === 1 && settings.hermes.profiles[0] === profile);
 	expect('removeProfile: vault files untouched', [...files.entries()].map(([p, d]) => `${p}:${d.length}`).join('|') === before);
 	expect('removeProfile: twice -> false', !removeProfile(settings.hermes.profiles, nope));
+	// Twelve of twelve moved on another device: all found by session ID, so the guard does not stop.
+	const found = Object.assign(newProfile('found', profileDir), { enabled: true });
+	for (let i = 0; i < 12; i++) {
+		found.index[`f${i}`] = { rev: 'r', updated: '2026-01-01', md: `Old place/found ${i}.md`, synced: '2026-01-01T00:00:00.000Z' };
+		files.set(`New place/found ${i}.md`, `---
+source: hermes
+session_id: "f${i}"
+---
+Text ${i}
+`);
+	}
+	settings.hermes.profiles = [profile, found];
+	const rFound = await runHermesSync(plugin, undefined, undefined, node, NOW);
+	expect('relink: twelve of twelve moved are found, the guard does not stop, nothing restored', !rFound.stopped && rFound.relinked === 12 && !rFound.restored.length && Object.values(found.index).filter((e) => e.md.startsWith('New place/')).length === 12 && ![...files.keys()].some((p) => p.startsWith('Old place/')), rFound.stopped ?? JSON.stringify({ ...rFound, written: rFound.written.length }));
+	for (const p of [...files.keys()]) if (p.startsWith('New place/') || p.startsWith('30 Sources/AI Chats/Hermes/found/')) files.delete(p);
 	// Safety stop: many saved chats missing stops the sync before anything is written.
 	const ghosts = Object.assign(newProfile('ghosts', profileDir), { enabled: true });
 	for (let i = 0; i < 12; i++) ghosts.index[`g${i}`] = { rev: 'r', updated: '2026-01-01', md: `Moved away/ghost ${i}.md`, synced: '2026-01-01T00:00:00.000Z' };
 	settings.hermes.profiles = [profile, ghosts];
 	const guardNotes = [...files.keys()].filter((p) => !p.includes('log')).join('|');
 	const rg = await runHermesSync(plugin, undefined, undefined, node, NOW);
-	expect('guard: twelve saved chats missing stops the sync, nothing written', !!rg.stopped && rg.stopped.startsWith('12 of 12 saved Hermes chats of "ghosts" are not where the sync history says') && rg.listed === 0 && [...files.keys()].filter((p) => !p.includes('log')).join('|') === guardNotes, rg.stopped);
+	expect('guard: twelve saved chats missing stops the sync, nothing written', !!rg.stopped && rg.stopped.startsWith('12 of 12 saved Hermes chats of "ghosts" are not in this vault') && rg.stopped.includes('looked for by chat ID') && rg.stopped.includes('still syncing') && rg.listed === 0 && [...files.keys()].filter((p) => !p.includes('log')).join('|') === guardNotes, rg.stopped);
 	settings.hermes.profiles = [Object.assign(newProfile('p', 'D:/x/Private/hermes'), { enabled: true })];
 	const r7 = await runHermesSync(plugin, undefined, undefined, node, NOW);
 	expect('Private profile refused', !!r7.stopped && /Private/.test(r7.stopped));

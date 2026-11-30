@@ -412,6 +412,9 @@ function harness() {
 	};
 	const vault = {
 		getAbstractFileByPath: (path: string) => entries.get(path) ?? null,
+		// The metadata cache has read nothing here (the archive tests use the fallback without it),
+		// so the look-up by chat ID before a restore finds nothing and deleted chats are restored as before.
+		getFiles: () => [],
 		createFolder: async (path: string) => { entries.set(path, new TFolder(path)); },
 		createBinary: async (path: string, content: ArrayBuffer) => put(path, content),
 		create: async (path: string, text: string) => put(path, bytes(text)),
@@ -442,7 +445,7 @@ function harness() {
 		},
 	};
 	const plugin = {
-		manifest, settings, app: { vault, fileManager: {
+		manifest, settings, app: { vault, metadataCache: { getFileCache: () => undefined, getFirstLinkpathDest: () => null }, fileManager: {
 			processFrontMatter: async () => {},
 			trashFile: async (file: TFile) => { entries.delete(file.path); contents.delete(file.path); },
 			renameFile: async (file: TFile, path: string) => {

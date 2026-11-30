@@ -10,7 +10,7 @@ import { openMasterKey, openMasterKeys, sessionKeyPassword, unlockUserKeys } fro
 import { decryptChat, decryptListing, projectInstructions, shallowMessages, type LumoEntry } from '../src/lumo/chat';
 import { renderLumoTranscript, shownBranch } from '../src/lumo/transcript';
 import { TFile } from 'obsidian';
-import { runLumoSync, saveLumoChats, type LumoFileSource, type LumoSyncResult } from '../src/lumo/sync';
+import { runLumoSync, saveLumoChats, type LumoFileSource, type LumoSyncResult, writeLog } from '../src/lumo/sync';
 import { LumoApi } from '../src/lumo/api';
 import { netRetry } from '../src/net-retry';
 import { artifactFileName, artifactKey, assetKey, collectFiles, decryptAsset, extraKey, type CollectedFiles } from '../src/lumo/assets';
@@ -22,7 +22,7 @@ import type { LumoChat, LumoWireAsset } from '../src/lumo/types';
 import { normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import type { ListItem } from '../src/types';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -71,6 +71,7 @@ async function saveLoop() {
 		},
 		process: async (f: { path: string }, fn: (d: string) => string) => void files.set(f.path, fn(files.get(f.path) ?? '')),
 		...readWrite(files),
+		getFiles: lookupParts(files).getFiles,
 	};
 	const { settings } = normalizeSettings({});
 	settings.maxChatsPerRun = 2;
@@ -79,7 +80,7 @@ async function saveLoop() {
 		files.set(to, files.get(f.path)!);
 		files.delete(f.path);
 	};
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
+	const plugin = { app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 	const account = settings.lumo[0]!;
 	account.label = 'Main';
 	account.web.projectSubfolders = true;
@@ -100,7 +101,7 @@ async function saveLoop() {
 			],
 		};
 	};
-	const empty = (): LumoSyncResult => ({ listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], filesSaved: 0, filesSkipped: [], backfilledChats: 0, flagChanges: 0, failed: [], edits: { copies: [], kept: [] } });
+	const empty = (): LumoSyncResult => ({ listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, filesSaved: 0, filesSkipped: [], backfilledChats: 0, flagChanges: 0, failed: [], edits: { copies: [], kept: [] } });
 	const run = async (list = items, acc = account) => {
 		reads = [];
 		const r = empty();
@@ -153,11 +154,42 @@ async function saveLoop() {
 	const r8 = await run([...later, { uuid: 'C4', name: 'Chat 4', created_at: day(4), updated_at: day(4) }]);
 	expect('loop: a chat that cannot be decrypted is named, nothing saved for it', r8.failed.join() === 'Chat 4' && !index.C4 && r8.newCount === 0);
 
-	// Safety stop: many saved chats missing stops before anything is read or written.
+	// Renamed or moved without a vault rename event (Obsidian Sync shows a rename on another device
+	// as a delete plus a new file): found by chat ID before anything is restored, never saved twice.
 	settings.maxChatsPerRun = 0;
+	const relItems: ListItem[] = Array.from({ length: 12 }, (_, i) => ({ uuid: `Mrel${i}`, name: `Moved ${i}`, created_at: day(i + 1), updated_at: day(i + 1) }));
+	const rel = structuredClone(account);
+	rel.web.index = {};
+	await run(relItems, rel);
+	const moveNote = (e: { md: string }, to: string) => {
+		files.set(to, files.get(e.md)!);
+		files.delete(e.md);
+	};
+	const vaultSize = () => [...files.keys()].filter((p) => p !== settings.logPath).length;
+	const settled = vaultSize();
+	const renamed = Object.values(rel.web.index).slice(0, 3);
+	const oldPaths = renamed.map((e) => e.md);
+	renamed.forEach((e, i) => moveNote(e, `Lumo/Renamed ${i}.md`));
+	const rRel = await run(relItems, rel);
+	expect('relink: three notes renamed elsewhere are found by chat ID and relinked, not restored or read', rRel.relinked === 3 && !rRel.restored.length && !reads.length && vaultSize() === settled && renamed.every((e, i) => e.md === `Lumo/Renamed ${i}.md`) && oldPaths.every((p) => !files.has(p)), JSON.stringify({ ...rRel, reads }));
+	await writeLog(plugin, rel, rRel);
+	const logText = files.get(settings.logPath) ?? '';
+	expect('relink: the sync log line counts them', logText.includes('3 found in a new place'), logText.slice(-300));
+	const movedAway = Object.values(rel.web.index).slice(2);
+	movedAway.forEach((e) => moveNote(e, `Elsewhere/${e.md.split('/').pop()!}`));
+	let movedStop = '';
+	let rm = empty();
+	try {
+		rm = await run(relItems, rel);
+	} catch (e) {
+		movedStop = String(e);
+	}
+	expect('relink: ten of twelve moved to another folder are all found, the guard does not stop, nothing saved twice', !movedStop && rm.relinked === 10 && !rm.restored.length && !reads.length && vaultSize() === settled && movedAway.every((e) => e.md.startsWith('Elsewhere/')), movedStop || JSON.stringify(rm));
+
+	// Safety stop: many saved chats missing stops before anything is read or written.
+	const many: ListItem[] = Array.from({ length: 12 }, (_, i) => ({ uuid: `M${i}`, name: `Many ${i}`, created_at: day(i + 1), updated_at: day(i + 1) }));
 	const other = structuredClone(account);
 	other.web.index = {};
-	const many: ListItem[] = Array.from({ length: 12 }, (_, i) => ({ uuid: `M${i}`, name: `Many ${i}`, created_at: day(i + 1), updated_at: day(i + 1) }));
 	await run(many, other);
 	for (const e of Object.values(other.web.index).slice(0, 10)) files.delete(e.md);
 	const count = files.size;
@@ -167,7 +199,7 @@ async function saveLoop() {
 	} catch (e) {
 		stop = e instanceof MassMissingError ? e.message : `other: ${String(e)}`;
 	}
-	expect('guard: ten of twelve missing stops the sync, nothing read or written', stop.startsWith('10 of 12 saved Lumo chats are not where the sync history says') && !reads.length && files.size === count, stop);
+	expect('guard: ten of twelve missing stops the sync, nothing read or written', stop.startsWith('10 of 12 saved Lumo chats are not in this vault') && stop.includes('looked for by chat ID') && stop.includes('still syncing') && !reads.length && files.size === count, stop);
 }
 
 /** MessagePack writer for the test only: what Proton's client packs a file as. */
@@ -347,14 +379,15 @@ async function fileTests(enc: CryptoKey, entry: LumoEntry) {
 		},
 		process: async (f: { path: string }, fn: (d: string) => string) => void files.set(f.path, fn(String(files.get(f.path) ?? ''))),
 		...readWrite(files, false),
+		getFiles: lookupParts(files).getFiles,
 	};
 	const { settings } = normalizeSettings({});
 	settings.maxChatsPerRun = 0;
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+	const plugin = { app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
 	const account = settings.lumo[0]!;
 	const g = account.web;
 	const item: ListItem = { ...entry.item, name: 'Cat chat', created_at: chat.createdAt, updated_at: chat.updatedAt };
-	const fresh = (): LumoSyncResult => ({ listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], filesSaved: 0, filesSkipped: [], backfilledChats: 0, flagChanges: 0, failed: [], edits: { copies: [], kept: [] } });
+	const fresh = (): LumoSyncResult => ({ listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, filesSaved: 0, filesSkipped: [], backfilledChats: 0, flagChanges: 0, failed: [], edits: { copies: [], kept: [] } });
 	let reads = 0;
 	const source = (ids: string[], spaceChats = 1): LumoFileSource => ({
 		generated: () => ids.some((id) => wire[id]!.AssetType !== 0),
@@ -624,11 +657,12 @@ async function main() {
 			create: async (p: string, d: string) => void files.set(p, d),
 			process: async (f: { path: string }, fn: (d: string) => string) => void files.set(f.path, fn(files.get(f.path) ?? '')),
 			...readWrite(files),
+			getFiles: lookupParts(files).getFiles,
 		};
 		const { settings } = normalizeSettings({});
 		settings.delaySeconds = 0;
 		const account = settings.lumo[0]!;
-		const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+		const plugin = { app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
 		const asked: string[] = [];
 		let answer: (path: string, n: number) => unknown = () => ({ status: 200, text: JSON.stringify({ Code: 1000, Spaces: [] }) });
 		const page = {

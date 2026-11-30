@@ -5,7 +5,7 @@
 import { TFile, type App } from 'obsidian';
 import { withAccount } from '../accounts';
 import { appendLog } from '../log';
-import { guardMissing } from '../missing-guard';
+import { relinkMissing, webEntries } from '../reindex';
 import { restoreNote, savedChat, type FromRaw } from '../restore';
 import type AIChatBridge from '../main';
 import { baseName, dailyNoteName, tagAccount } from '../naming';
@@ -31,6 +31,8 @@ export interface GoogleSyncResult {
 	leftForLater: number;
 	written: string[];
 	restored: string[];
+	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
+	relinked: number;
 	/** Notes whose pinned mark was brought up to date without fetching the chat. */
 	flagChanges: number;
 	/** Chats that could not be read and were left out. */
@@ -51,7 +53,7 @@ export interface GoogleSyncResult {
 
 const stemOf = (p: string): string => (p.split('/').pop() ?? '').replace(/\.md$/, '');
 
-export const emptyResult = (): GoogleSyncResult => ({ listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], flagChanges: 0, failed: [], edits: noEdits() });
+export const emptyResult = (): GoogleSyncResult => ({ listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, flagChanges: 0, failed: [], edits: noEdits() });
 
 /** What one chat becomes: its file name's date, and the two files' contents. */
 export interface Saved {
@@ -171,9 +173,10 @@ export async function saveChats(
 		const known = index[it.uuid];
 		return !!known && !queued.has(it.uuid) && (!exists(known.json) || !exists(known.md));
 	};
-	// Before anything is written: many saved chats missing means a wrong sync history, not deletions.
-	const saved = Object.values(index);
-	guardMissing(o.label, saved.length, saved.filter((e) => !exists(e.md) || !exists(e.json)).length);
+	// Before anything is written: missing chats are looked for by chat ID and relinked; many
+	// still missing means a wrong sync history or a vault still syncing, not deletions.
+	result.relinked = relinkMissing(app, o.label, webEntries(index), true);
+	if (result.relinked) await plugin.saveSettings();
 	result.listed = items.length;
 	// A deleted note whose raw file is still there is written again from it; the rest is fetched.
 	const recoveries: Todo[] = [];
@@ -239,6 +242,7 @@ export async function writeLog(plugin: AIChatBridge, site: string, account: Gemi
 	const parts = [`${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion`);
+	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.flagChanges) parts.push(`pinned updated on ${r.flagChanges} note${r.flagChanges === 1 ? '' : 's'}`);
 	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
