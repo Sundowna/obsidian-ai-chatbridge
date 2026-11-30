@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.57.2 - 2026-11-30
+
+### Fixed
+- **Renamed on another computer, found only in part** - when another computer had renamed a chat after its new title and this computer did not know yet, 0.57.1 found the note and its raw file, but not the earlier versions and saved files renamed with them. Their links then pointed nowhere, Lumo downloaded the files again as "name (2)", and the note counted as edited by you, so its next change made a "(my edits …)" copy. All of it is now found under the new name, and a note whose only change is the other computer's link update still counts as unedited. Refresh index finds such earlier versions too.
 
 ### Changed
 - **Ready for translation** - every interface text (commands, settings, notices, dialogs) now comes from one English file, `src/i18n/locales/en.json`, and follows Obsidian's language. Nothing looks different yet: no other language is included. A missing translation always shows English.
+- **More tests** - from the fresh-eyes audit: a rename done on another computer (claude.ai, Lumo, ChatGPT), a chat renamed in ChatGPT, and a made-up or taken browser name typed when pairing.
 
 ## 0.57.1 - 2026-11-30
 
