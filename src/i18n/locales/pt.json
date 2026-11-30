@@ -743,6 +743,7 @@
 	"settings.web.login.name": "Login",
 	"settings.web.login.noLoginNotice": "{{account}}: janela fechada, nenhum login encontrado.",
 	"settings.web.login.notLoggedIn": "Sem sessão iniciada. Selecione \"{{button}}\" e inicie sessão aqui na conta de {{site}} que pretende.",
+	"settings.web.login.refused": "Sessão guardada, mas {{site}} não a aceitou na última tentativa. Selecione \"{{logOut}}\" e depois \"{{logIn}}\" novamente.",
 	"settings.web.lumo.chatFolder.desc": "Onde as conversas do Lumo são guardadas.",
 	"settings.web.lumo.downloadFiles.desc": "Os ficheiros criados pelo Lumo vão para Artifacts/, os ficheiros que carregou vão para Attachments/, junto à conversa. As conversas guardadas anteriormente recebem os seus ao longo das próximas sincronizações. O Lumo guarda uma cópia reduzida de cada imagem, por isso é isso que é guardado.",
 	"settings.web.lumo.downloadFiles.name": "Transferir ficheiros e imagens",

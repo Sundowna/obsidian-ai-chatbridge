@@ -781,6 +781,7 @@
 	"settings.web.login.name": "Connexion",
 	"settings.web.login.noLoginNotice": "{{account}} : fenêtre fermée, aucune connexion trouvée.",
 	"settings.web.login.notLoggedIn": "Non connecté. Sélectionnez « {{button}} » et connectez-vous au compte {{site}} que vous voulez ici.",
+	"settings.web.login.refused": "Connexion enregistrée, mais {{site}} ne l’a pas acceptée lors du dernier essai. Sélectionnez « {{logOut}} », puis à nouveau « {{logIn}} ».",
 	"settings.web.lumo.chatFolder.desc": "Où les chats Lumo sont enregistrés.",
 	"settings.web.lumo.downloadFiles.desc": "Les fichiers créés par Lumo vont dans Artifacts/, ceux que vous avez envoyés dans Attachments/, à côté du chat. Les chats enregistrés auparavant reçoivent les leurs au fil des prochaines synchronisations. Lumo conserve une copie réduite des images ; c'est donc elle qui est enregistrée.",
 	"settings.web.lumo.downloadFiles.name": "Télécharger les fichiers et les images",

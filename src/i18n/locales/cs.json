@@ -819,6 +819,7 @@
 	"settings.web.login.name": "Přihlášení",
 	"settings.web.login.noLoginNotice": "{{account}}: okno zavřeno, přihlášení nenalezeno.",
 	"settings.web.login.notLoggedIn": "Nepřihlášeno. Vyberte „{{button}}“ a přihlaste se k účtu {{site}}, který zde chcete používat.",
+	"settings.web.login.refused": "Přihlášení je uloženo, ale {{site}} ho při posledním pokusu nepřijal. Vyberte „{{logOut}}“ a pak znovu „{{logIn}}“.",
 	"settings.web.lumo.chatFolder.desc": "Kam se ukládají chaty Lumo.",
 	"settings.web.lumo.downloadFiles.desc": "Soubory vytvořené Lumo jdou do Artifacts/, soubory, které jste nahráli, do Attachments/, vedle chatu. Dříve uložené chaty je dostanou během dalších synchronizací. Lumo uchovává zmenšenou kopii obrázku, takže se uloží ta.",
 	"settings.web.lumo.downloadFiles.name": "Stahovat soubory a obrázky",

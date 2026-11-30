@@ -819,6 +819,7 @@
 	"settings.web.login.name": "Logowanie",
 	"settings.web.login.noLoginNotice": "{{account}}: okno zamknięte, nie znaleziono logowania.",
 	"settings.web.login.notLoggedIn": "Brak logowania. Wybierz „{{button}}” i zaloguj się na konto {{site}}, którego chcesz tu używać.",
+	"settings.web.login.refused": "Logowanie zapisane, ale {{site}} nie przyjął go przy ostatniej próbie. Wybierz „{{logOut}}”, a potem ponownie „{{logIn}}”.",
 	"settings.web.lumo.chatFolder.desc": "Gdzie zapisywane są czaty Lumo.",
 	"settings.web.lumo.downloadFiles.desc": "Pliki utworzone przez Lumo trafiają do Artifacts/, pliki przesłane przez ciebie do Attachments/, obok czatu. Czaty zapisane wcześniej dostaną swoje pliki podczas kolejnych synchronizacji. Lumo przechowuje pomniejszoną kopię obrazu, więc to ona jest zapisywana.",
 	"settings.web.lumo.downloadFiles.name": "Pobieraj pliki i obrazy",

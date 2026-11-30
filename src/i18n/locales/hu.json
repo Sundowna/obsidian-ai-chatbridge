@@ -743,6 +743,7 @@
 	"settings.web.login.name": "Bejelentkezés",
 	"settings.web.login.noLoginNotice": "{{account}}: az ablak bezárult, nem található bejelentkezés.",
 	"settings.web.login.notLoggedIn": "Nincs bejelentkezve. Válassza a(z) \"{{button}}\" lehetőséget, és jelentkezzen be az itt használni kívánt fiókba. Szolgáltatás: {{site}}.",
+	"settings.web.login.refused": "A bejelentkezés mentve, de a(z) {{site}} legutóbb nem fogadta el. Válaszd a „{{logOut}}” lehetőséget, majd újra a „{{logIn}}” lehetőséget.",
 	"settings.web.lumo.chatFolder.desc": "Ahová a Lumo-csevegések mentésre kerülnek.",
 	"settings.web.lumo.downloadFiles.desc": "A Lumo által létrehozott fájlok az Artifacts/, az Ön által feltöltöttek az Attachments/ mappába kerülnek, a csevegés mellé. A korábban mentett csevegések a következő szinkronizálások során kapják meg a fájljaikat. A Lumo a képek kicsinyített másolatát tárolja, így ez kerül mentésre.",
 	"settings.web.lumo.downloadFiles.name": "Fájlok és képek letöltése",

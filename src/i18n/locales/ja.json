@@ -705,6 +705,7 @@
 	"settings.web.login.name": "ログイン",
 	"settings.web.login.noLoginNotice": "{{account}}：ウィンドウが閉じられ、ログインが見つかりませんでした。",
 	"settings.web.login.notLoggedIn": "ログインしていません。「{{button}}」を選択し、ここで使いたい {{site}} のアカウントにサインインしてください。",
+	"settings.web.login.refused": "ログイン情報は保存されていますが、前回 {{site}} に受け付けられませんでした。「{{logOut}}」を選択してから、もう一度「{{logIn}}」を選択してください。",
 	"settings.web.lumo.chatFolder.desc": "Lumo のチャットの保存先です。",
 	"settings.web.lumo.downloadFiles.desc": "Lumo が作成したファイルは Artifacts/ に、アップロードしたファイルは Attachments/ に、チャットと同じ場所に保存されます。以前に保存したチャットは、今後の何回かの同期でファイルを取得します。Lumo は画像を縮小したコピーで保持しているため、保存されるのはそのコピーです。",
 	"settings.web.lumo.downloadFiles.name": "ファイルと画像をダウンロード",

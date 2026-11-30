@@ -743,6 +743,7 @@
 	"settings.web.login.name": "Login",
 	"settings.web.login.noLoginNotice": "{{account}}: vinduet blev lukket, intet login fundet.",
 	"settings.web.login.notLoggedIn": "Ikke logget ind. Vælg \"{{button}}\", og log ind på den {{site}}-konto, du vil bruge her.",
+	"settings.web.login.refused": "Login gemt, men {{site}} accepterede det ikke ved sidste forsøg. Vælg \"{{logOut}}\" og derefter \"{{logIn}}\" igen.",
 	"settings.web.lumo.chatFolder.desc": "Hvor Lumo-chats gemmes.",
 	"settings.web.lumo.downloadFiles.desc": "Filer, som Lumo har lavet, havner i Artifacts/, filer, du har uploadet, i Attachments/, ved siden af chatten. Chats, der er gemt tidligere, får deres over de næste synkroniseringer. Lumo gemmer en reduceret kopi af et billede, så det er den, der gemmes.",
 	"settings.web.lumo.downloadFiles.name": "Download filer og billeder",

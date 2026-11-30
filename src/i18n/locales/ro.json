@@ -781,6 +781,7 @@
 	"settings.web.login.name": "Autentificare",
 	"settings.web.login.noLoginNotice": "{{account}}: fereastră închisă, nu s-a găsit nicio autentificare.",
 	"settings.web.login.notLoggedIn": "Neautentificat. Selectați \"{{button}}\" și autentificați-vă în contul {{site}} pe care îl doriți aici.",
+	"settings.web.login.refused": "Autentificarea este salvată, dar {{site}} nu a acceptat-o la ultima încercare. Selectați „{{logOut}}”, apoi din nou „{{logIn}}”.",
 	"settings.web.lumo.chatFolder.desc": "Unde sunt salvate conversațiile Lumo.",
 	"settings.web.lumo.downloadFiles.desc": "Fișierele create de Lumo ajung în Artifacts/, fișierele încărcate de dvs. în Attachments/, lângă conversație. Conversațiile salvate anterior le primesc în următoarele sincronizări. Lumo păstrează o copie redusă a unei imagini, așa că aceea este salvată.",
 	"settings.web.lumo.downloadFiles.name": "Descărcați fișiere și imagini",

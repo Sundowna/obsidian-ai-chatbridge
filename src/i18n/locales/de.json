@@ -743,6 +743,7 @@
 	"settings.web.login.name": "Anmeldung",
 	"settings.web.login.noLoginNotice": "{{account}}: Fenster geschlossen, keine Anmeldung gefunden.",
 	"settings.web.login.notLoggedIn": "Nicht angemeldet. Wähle „{{button}}“ und melde dich bei dem {{site}}-Konto an, das du hier haben willst.",
+	"settings.web.login.refused": "Login gespeichert, aber {{site}} hat ihn beim letzten Versuch nicht angenommen. Wähle „{{logOut}}“ und dann erneut „{{logIn}}“.",
 	"settings.web.lumo.chatFolder.desc": "Wo Lumo-Chats gespeichert werden.",
 	"settings.web.lumo.downloadFiles.desc": "Dateien, die Lumo erstellt hat, kommen nach Artifacts/, Dateien, die du hochgeladen hast, nach Attachments/, jeweils neben dem Chat. Früher gespeicherte Chats bekommen ihre Dateien im Lauf der nächsten Synchronisierungen. Lumo behält eine verkleinerte Kopie eines Bildes, daher wird diese gespeichert.",
 	"settings.web.lumo.downloadFiles.name": "Dateien und Bilder herunterladen",

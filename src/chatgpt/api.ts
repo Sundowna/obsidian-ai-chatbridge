@@ -9,7 +9,7 @@
 
 import { requestUrl, RequestUrlResponse } from 'obsidian';
 import { StopError } from '../api';
-import { cookieHeader, cookieValue, deviceUserAgent, loginUserAgent, type LoginRef } from '../login';
+import { cookieHeader, cookieValue, deviceUserAgent, loginUserAgent, noteLoginAccepted, type LoginRef } from '../login';
 import { BrowserLinkUnavailable } from '../link/errors';
 import { transportFor, type Transport } from '../transport';
 import { checkGptFileInfo, isChatId, isFileId, isGptFileGone, isMessageId } from './schema';
@@ -186,9 +186,11 @@ export class GptApi {
 		}
 		const token = findAccessToken(html);
 		if (!token && viaLink) throw new BrowserLinkUnavailable('not-logged-in', 'ChatGPT');
+		// The settings then say the stored login was refused, not "Logged in." (#43).
+		if (!pasted) noteLoginAccepted(login, !!token);
 		if (!token) {
 			recordError(api.source, { service: 'ChatGPT', method: 'GET', url: `${ORIGIN}/`, status: 200, headers: { 'content-type': 'text/html' }, body: html, message: 'the chatgpt.com page held no login key', secrets: api.secrets });
-			const fix = pasted ? 'the pasted session cookie may have expired – paste a fresh one or log in instead' : 'log in again in the plugin settings';
+			const fix = pasted ? 'the pasted session cookie may have expired – paste a fresh one or log in instead' : 'select "Log out", then "Log in" for this account in the plugin settings';
 			throw new StopError(`chatgpt.com did not hand out a login key – ${fix}. If that does not help, send this to Claude: ${api.redact(describePage(html))}`);
 		}
 		api.token = token;

@@ -743,6 +743,7 @@
 	"settings.web.login.name": "Innlogging",
 	"settings.web.login.noLoginNotice": "{{account}}: vinduet ble lukket, ingen innlogging funnet.",
 	"settings.web.login.notLoggedIn": "Ikke innlogget. Velg \"{{button}}\" og logg inn på {{site}}-kontoen du vil bruke her.",
+	"settings.web.login.refused": "Innlogging lagret, men {{site}} godtok den ikke ved siste forsøk. Velg «{{logOut}}» og deretter «{{logIn}}» på nytt.",
 	"settings.web.lumo.chatFolder.desc": "Hvor Lumo-chatter lagres.",
 	"settings.web.lumo.downloadFiles.desc": "Filer Lumo laget, havner i Artifacts/, filer du lastet opp, i Attachments/, ved siden av chatten. Chatter som er lagret tidligere, får sine i løpet av de neste synkroniseringene. Lumo lagrer en nedskalert kopi av et bilde, så det er den som lagres.",
 	"settings.web.lumo.downloadFiles.name": "Last ned filer og bilder",

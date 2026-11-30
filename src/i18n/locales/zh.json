@@ -705,6 +705,7 @@
 	"settings.web.login.name": "登录",
 	"settings.web.login.noLoginNotice": "{{account}}：窗口已关闭，未找到登录信息。",
 	"settings.web.login.notLoggedIn": "未登录。选择“{{button}}”，然后登录你想在此使用的 {{site}} 帐户。",
+	"settings.web.login.refused": "登录已保存，但 {{site}} 在上次尝试时未接受。请选择“{{logOut}}”，然后再次选择“{{logIn}}”。",
 	"settings.web.lumo.chatFolder.desc": "Lumo 对话的保存位置。",
 	"settings.web.lumo.downloadFiles.desc": "Lumo 生成的文件放入 Artifacts/，你上传的文件放入 Attachments/，都位于对话旁边。之前保存的对话会在接下来的几次同步中获得其文件。Lumo 只保存图片的缩小副本，因此保存的也是该副本。",
 	"settings.web.lumo.downloadFiles.name": "下载文件和图片",

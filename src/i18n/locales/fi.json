@@ -743,6 +743,7 @@
 	"settings.web.login.name": "Kirjautuminen",
 	"settings.web.login.noLoginNotice": "{{account}}: ikkuna suljettiin, kirjautumista ei löytynyt.",
 	"settings.web.login.notLoggedIn": "Et ole kirjautunut. Valitse \"{{button}}\" ja kirjaudu {{site}}-tilille, jota haluat käyttää tässä.",
+	"settings.web.login.refused": "Kirjautuminen on tallennettu, mutta palvelu {{site}} ei hyväksynyt sitä viime yrityksellä. Valitse ”{{logOut}}” ja sitten uudelleen ”{{logIn}}”.",
 	"settings.web.lumo.chatFolder.desc": "Minne Lumo-keskustelut tallennetaan.",
 	"settings.web.lumo.downloadFiles.desc": "Lumon luomat tiedostot menevät kansioon Artifacts/ ja lataamasi tiedostot kansioon Attachments/, keskustelun viereen. Aiemmin tallennetut keskustelut saavat omansa seuraavien synkronointien aikana. Lumo säilyttää kuvasta pienennetyn kopion, joten se tallennetaan.",
 	"settings.web.lumo.downloadFiles.name": "Lataa tiedostot ja kuvat",

@@ -3,7 +3,8 @@
 import { Notice, SecretComponent, Setting } from 'obsidian';
 import { hasPastedSession, loginRef, SITE_LABEL, withAccount, accountsOf, type AnyAccount } from '../accounts';
 import { DEFAULT_OVERLAP_MINUTES } from '../chatgpt/inventory';
-import { isLoggedIn, logout, openLogin, type Provider } from '../login';
+import { isLoggedIn, loginRefused, logout, openLogin, type Provider } from '../login';
+import { loginStatusText } from './login-status';
 import { isUuid } from '../schema';
 import type { ChatgptAccount, ClaudeAccount, GeminiAccount, LumoAccount } from '../settings';
 import { advanced, bindSyncButton, contentOptions, filingOptions, projectFilterOptions, rawFolderSetting, rawMoveRow, type PanelContext } from './fields';
@@ -51,7 +52,7 @@ function loginRow(ctx: PanelContext, el: HTMLElement, provider: Provider, accoun
 	void isLoggedIn(ref).then((ok) => {
 		if (!row.settingEl.isConnected) return;
 		const extra = note();
-		row.setDesc(`${ok ? t('settings.web.login.loggedIn') : t('settings.web.login.notLoggedIn', { button: t('settings.web.login.logIn'), site: SITE_LABEL[provider] })}${extra ? ` ${extra}` : ''}`);
+		row.setDesc(`${loginStatusText(ok, loginRefused(ref), SITE_LABEL[provider])}${extra ? ` ${extra}` : ''}`);
 		if (ok) {
 			row.addButton((b) =>
 				b.setButtonText(t('settings.web.login.logOut')).onClick(async () => {

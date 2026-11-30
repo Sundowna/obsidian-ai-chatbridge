@@ -705,6 +705,7 @@
 	"settings.web.login.name": "登入",
 	"settings.web.login.noLoginNotice": "{{account}}：視窗已關閉，找不到登入資訊。",
 	"settings.web.login.notLoggedIn": "未登入。選擇「{{button}}」，然後登入你想在此使用的 {{site}} 帳號。",
+	"settings.web.login.refused": "登入資訊已儲存，但 {{site}} 在上次嘗試時未接受。請選擇「{{logOut}}」，然後再次選擇「{{logIn}}」。",
 	"settings.web.lumo.chatFolder.desc": "Lumo 對話的儲存位置。",
 	"settings.web.lumo.downloadFiles.desc": "Lumo 產生的檔案放入 Artifacts/，你上傳的檔案放入 Attachments/，都位於對話旁邊。先前儲存的對話會在接下來的幾次同步中取得其檔案。Lumo 只保存圖片的縮小副本，因此儲存的也是該副本。",
 	"settings.web.lumo.downloadFiles.name": "下載檔案和圖片",

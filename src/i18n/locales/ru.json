@@ -819,6 +819,7 @@
 	"settings.web.login.name": "Вход",
 	"settings.web.login.noLoginNotice": "{{account}}: окно закрыто, вход не найден.",
 	"settings.web.login.notLoggedIn": "Вход не выполнен. Нажмите \"{{button}}\" и войдите здесь в нужный аккаунт {{site}}.",
+	"settings.web.login.refused": "Вход сохранён, но {{site}} не принял его при последней попытке. Выберите «{{logOut}}», затем снова «{{logIn}}».",
 	"settings.web.lumo.chatFolder.desc": "Куда сохраняются чаты Lumo.",
 	"settings.web.lumo.downloadFiles.desc": "Файлы, созданные Lumo, попадают в Artifacts/, загруженные вами — в Attachments/, рядом с чатом. Чаты, сохранённые ранее, получат свои файлы в ходе следующих синхронизаций. Lumo хранит уменьшенную копию изображения, поэтому сохраняется именно она.",
 	"settings.web.lumo.downloadFiles.name": "Загружать файлы и изображения",

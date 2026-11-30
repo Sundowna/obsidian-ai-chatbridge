@@ -781,6 +781,7 @@
 	"settings.web.login.name": "Inicio de sesión",
 	"settings.web.login.noLoginNotice": "{{account}}: ventana cerrada, no se encontró ningún inicio de sesión.",
 	"settings.web.login.notLoggedIn": "Sin sesión iniciada. Seleccione «{{button}}» e inicie sesión en la cuenta de {{site}} que quiera aquí.",
+	"settings.web.login.refused": "Inicio de sesión guardado, pero {{site}} no lo aceptó en el último intento. Seleccione «{{logOut}}» y luego «{{logIn}}» de nuevo.",
 	"settings.web.lumo.chatFolder.desc": "Dónde se guardan los chats de Lumo.",
 	"settings.web.lumo.downloadFiles.desc": "Los archivos que creó Lumo van a Artifacts/, los que usted subió a Attachments/, junto al chat. Los chats guardados antes reciben los suyos en las próximas sincronizaciones. Lumo conserva una copia reducida de cada imagen, así que eso es lo que se guarda.",
 	"settings.web.lumo.downloadFiles.name": "Descargar archivos e imágenes",
