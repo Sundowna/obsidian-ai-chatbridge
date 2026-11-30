@@ -34,9 +34,27 @@ import { archiveRoot } from './archive-folders';
 import { ArchiveObservations } from './archive-state';
 import { archiveLog, emptyArchiveReport, newArchiveFolders, reconcileArchived, rememberArchiveObservations, type ArchiveReport } from './archive-move';
 import { addRenames, followTitles, renamedLog } from './title-follow';
+import { cutLongToolText, hasToolPlaceholders, toolFiles, unknownResultKinds } from './tool-content';
+import { pictureFormat } from './lumo/assets';
 
-/** The chat's own files: downloadable ones, and long pasted texts kept in its JSON (issue #64). */
-const ownFiles = (chat: Chat, mode?: PasteMode): FileTask[] => [...chatFiles(chat), ...pastedFiles(chat, mode)];
+/**
+ * The chat's own files: downloadable ones, long pasted texts kept in its JSON (issue #64), and
+ * what its tool steps show: pictures tools returned and widgets (issue #119).
+ */
+const ownFiles = (chat: Chat, mode?: PasteMode): FileTask[] => mergeFiles(chatFiles(chat), pastedFiles(chat, mode), toolFiles(chat));
+
+/** Chats saved before issue #119 read once more per run, to fill in what their tool steps showed. */
+const TOOL_REDRAWS_PER_RUN = 100;
+
+/**
+ * The chat as it will be saved: every tool step kept, strings over 50,000 characters inside a
+ * tool step cut (the exact bytes are kept when nothing was cut).
+ */
+function slimmed(raw: { chat: Chat; bytes: ArrayBuffer }): ArrayBuffer {
+	if (!cutLongToolText(raw.chat)) return raw.bytes;
+	const text = JSON.stringify(raw.chat);
+	return new TextEncoder().encode(text).buffer;
+}
 
 const MAX_PAGES = 200; // 6000 chats; a guard against an endless paging loop
 
@@ -77,6 +95,12 @@ export interface SyncResult {
 	relinked: number;
 	/** Notes drawn before pasted text was shown, redrawn from their saved .json (issue #64). */
 	redrawn: string[];
+	/** Chats saved before issue #119, read once more and redrawn with what their tool steps showed. */
+	toolsRedrawn?: string[];
+	/** Of those, still to do in a later run. */
+	toolsLeft?: number;
+	/** Tool result kinds the note does not know yet (claude.ai may have added a new one). */
+	unknownToolKinds?: Set<string>;
 	/** Notes you had edited whose chat continued. */
 	edits: EditedReport;
 	stopped?: string;
@@ -229,6 +253,11 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 
 	const exists = (path: string): boolean => findFile(app, path) instanceof TFile;
 
+	/** Tool result kinds the note does not know yet, named once in the log (issue #119). */
+	const noteUnknownKinds = (chat: Chat): void => {
+		for (const k of unknownResultKinds(chat)) (result.unknownToolKinds ??= new Set()).add(k);
+	};
+
 	/** Files not saved yet – or saved once and since deleted from the vault. */
 	const isMissing = (f: FileTask): boolean => missingId(f.fileUuid);
 	const missingId = (id: string): boolean => {
@@ -249,7 +278,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		const dirs = Object.values(KIND_FOLDER).map((k) => `${folder}/${k}/${stem}/`);
 		return Object.entries(s.fileIndex)
 			// Pasted text is drawn from the chat itself, never listed as a chat-view file.
-			.filter(([id, p]) => !id.startsWith('pasted:') && !p.startsWith(SKIPPED) && dirs.some((d) => p.startsWith(d)) && exists(p))
+			.filter(([id, p]) => !id.startsWith('pasted:') && !id.startsWith('widget:') && !p.startsWith(SKIPPED) && dirs.some((d) => p.startsWith(d)) && exists(p))
 			.map(([id, p]) => ({ fileUuid: id, name: p.slice(p.lastIndexOf('/') + 1), kind: 'artifact' as const, isImage: false }));
 	};
 
@@ -281,13 +310,18 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 	};
 
 	/** Chat-view files via ReadConversation, or null if claude.ai would not say. */
-	const readVisible = async (api: ClaudeApi, item: ListItem, name: string): Promise<FileTask[] | null> => {
+	const readVisible = async (api: ClaudeApi, item: ListItem, name: string, fetched?: unknown): Promise<FileTask[] | null> => {
 		if (!api.chatViewUnavailable) await sleep(delayMs);
 		const rc = await api.readConversation(item.uuid);
 		if (rc === null && api.chatViewUnavailable) {
 			// Not offered for this account (issue #46): the Claude-made files are found by their
 			// paths in the chat's tool calls instead, and fetched the way the chat view does.
 			result.viewUnavailable = true;
+			// The chat just read already holds its tool steps (issue #119): no second request.
+			if (fetched !== undefined) {
+				result.outputsRead = (result.outputsRead ?? 0) + 1;
+				return outputFiles(fetched, item.uuid);
+			}
 			await sleep(delayMs);
 			const withTools = await api.chatWithTools(item.uuid);
 			if (withTools === null) {
@@ -331,7 +365,10 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			}
 			const dir = `${folder}/${KIND_FOLDER[task.kind]}/${stem}`;
 			await ensureFolder(app, dir);
-			const path = `${dir}/${freeFileName(app, dir, safeFileName(task.name), numbered)}`;
+			// A tool's picture has no name of its own: its ending follows what its bytes are (issue #119).
+			const format = task.isImage && task.text === undefined ? pictureFormat(new Uint8Array(bytes.slice(0, 16))) : undefined;
+			const name = format && /^Picture \d+\.png$/.test(task.name) ? task.name.replace(/png$/, format) : task.name;
+			const path = `${dir}/${freeFileName(app, dir, safeFileName(name), numbered)}`;
 			await createNew(app, path, bytes);
 			s.fileIndex[task.fileUuid] = path;
 			result.filesSaved++;
@@ -462,12 +499,13 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				continue;
 			}
 			const { chat } = raw;
+			noteUnknownKinds(chat);
 
 			// The chat-view files (download cards, ZIPs, renders) come from ReadConversation.
 			let visible: FileTask[] = [];
 			let outputsChecked: string | undefined;
 			if (s.downloadFiles) {
-				const v = await readVisible(api, item, chat.name || item.name);
+				const v = await readVisible(api, item, chat.name || item.name, raw.chat);
 				if (v !== null) {
 					visible = v;
 					outputsChecked = item.updated_at;
@@ -482,8 +520,9 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const jsonPath = before?.json ?? `${rawFolder}/${stem}.json`;
 			const mdPath = before?.md ?? `${folder}/${stem}.md`;
 			// The version saved before stays in the raw folder; then the exact bytes from claude.ai.
-			const versions = addVersion(before, before ? await keepVersion(app, [before.json], before.updated_at, raw.bytes) : null);
-			await writeRaw(app, jsonPath, raw.bytes);
+			const rawBytes = slimmed(raw);
+			const versions = addVersion(before, before ? await keepVersion(app, [before.json], before.updated_at, rawBytes) : null);
+			await writeRaw(app, jsonPath, rawBytes);
 			await saveFiles(fetched, folder, stem);
 			const note = await writeNote(app, mdPath, withVersionInfo(transcriptFor(chat, item, jsonPath, folder, visible), versions, folder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 			recordEdit(result.edits, note, mdPath);
@@ -494,7 +533,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const archive = before ? before.archive : archived(item) ? { root, active: filing(item).active } : undefined;
 			const observed = observations?.get(item.uuid);
 			const archiveObservation = observed !== undefined ? observed : typeof chat.is_archived === 'boolean' ? chat.is_archived : before?.archiveObservation;
-			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, title: (chat.name || item.name).trim() || undefined, flagged: chat.is_starred === true, archiveObservation, pastes: 1, ...(archive ? { archive } : {}) };
+			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, title: (chat.name || item.name).trim() || undefined, flagged: chat.is_starred === true, archiveObservation, pastes: 1, tools: 1, ...(archive ? { archive } : {}) };
 			await plugin.saveSettings();
 			result.written.push(stemOf(mdPath));
 			if (isUpdate) result.changedCount++;
@@ -516,6 +555,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 
 			let chat: Chat;
 			let rawBytes: ArrayBuffer | null = null;
+			let fetchedJson: unknown;
 			if (jsonOk) {
 				try {
 					chat = checkChat(JSON.parse(await app.vault.adapter.read(entry.json)), item.uuid);
@@ -530,7 +570,9 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 					continue;
 				}
 				chat = read.chat;
-				rawBytes = read.bytes;
+				rawBytes = slimmed(read);
+				fetchedJson = read.chat;
+				noteUnknownKinds(chat);
 			}
 
 			// Where: with the remaining file's name. A missing file goes next to the other one,
@@ -556,7 +598,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			let visible: FileTask[] = [];
 			let outputsChecked = entry.outputsChecked;
 			if (s.downloadFiles) {
-				const v = await readVisible(api, item, chat.name || item.name);
+				const v = await readVisible(api, item, chat.name || item.name, fetchedJson);
 				if (v !== null) {
 					visible = v;
 					outputsChecked = item.updated_at;
@@ -577,7 +619,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				drawn = 1;
 			}
 
-			s.index[item.uuid] = { ...entry, json: jsonPath, md: mdPath, outputsChecked, noteHash: restoredHash, ...(drawn ? { pastes: drawn } : {}) };
+			s.index[item.uuid] = { ...entry, json: jsonPath, md: mdPath, outputsChecked, noteHash: restoredHash, ...(drawn ? { pastes: drawn } : {}), ...(rawBytes ? { tools: 1 as const } : {}) };
 			await plugin.saveSettings();
 			result.restored.push(stem);
 			done.add(item.uuid);
@@ -671,6 +713,65 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		}
 		if (unmarked) await plugin.saveSettings();
 
+		// 7c. Chats saved before issue #119 hold claude.ai's placeholder instead of their tool steps:
+		//     each is read once more (up to TOOL_REDRAWS_PER_RUN a run, within the per-run limit),
+		//     its raw file replaced by the fuller one (same chat, same version) and its note redrawn
+		//     with the pictures, widgets and sources. Your edits follow "When an edited note gets
+		//     an update". A saved chat without tool steps is only marked, with no request.
+		const toolBudget = Math.min(TOOL_REDRAWS_PER_RUN, maxChats > 0 ? Math.max(0, maxChats - todo.length) : TOOL_REDRAWS_PER_RUN);
+		let toolsDone = 0;
+		unmarked = 0;
+		for (const item of kept) {
+			const entry = s.index[item.uuid];
+			if (!entry || entry.tools || entry.archiveMove || done.has(item.uuid) || !exists(entry.json) || !exists(entry.md)) continue;
+			let saved: string;
+			try {
+				saved = await app.vault.adapter.read(entry.json);
+			} catch {
+				continue; // unreadable saved JSON: skip, never touch it
+			}
+			if (!hasToolPlaceholders(saved)) {
+				entry.tools = 1;
+				if (++unmarked >= QUICK_SAVE_EVERY) {
+					unmarked = 0;
+					await plugin.saveSettings();
+				}
+				continue;
+			}
+			if (toolsDone >= toolBudget) {
+				result.toolsLeft = (result.toolsLeft ?? 0) + 1;
+				continue;
+			}
+			toolsDone++;
+			progress(`adding pictures and sources: ${item.name}`);
+			await sleep(delayMs);
+			const read = await readClaudeChat(api, item.uuid, { checkFirst: (check) => readOrSkip(odd, item.name, check) });
+			if (!read) {
+				result.oddChats.push(item.name);
+				continue;
+			}
+			const { chat } = read;
+			noteUnknownKinds(chat);
+			const folder = dirOf(entry.md);
+			const stem = stemOf(entry.json);
+			let visible = savedFilesOf(folder, stem);
+			if (s.downloadFiles) {
+				const fetched = await fetchFiles(api, ownFiles(chat, s.pastedText).filter(isMissing), delayMs, result, s.fileIndex);
+				await saveFiles(fetched, folder, stem);
+				visible = savedFilesOf(folder, stem);
+			}
+			await writeRaw(app, entry.json, slimmed(read));
+			const md = withVersionInfo(transcriptFor(chat, item, entry.json, folder, visible), entry.versions, folder);
+			const note = await writeNote(app, entry.md, md, { policy: plugin.settings.editedNotes, lastHash: entry.noteHash, lastSynced: entry.synced, keep: ['unread'] });
+			recordEdit(result.edits, note, entry.md);
+			entry.noteHash = note.hash;
+			entry.tools = 1;
+			if (note.outcome === 'updated') (result.toolsRedrawn ??= []).push(stemOf(entry.md));
+			unmarked = 0;
+			await plugin.saveSettings(); // right away: the new fingerprint must not be lost
+		}
+		if (unmarked) await plugin.saveSettings();
+
 		// 8. Claude Code sessions run in the cloud (claude.ai/code), into the Code Cloud folder.
 		if (s.cloudSessions) {
 			const cloud = (result.cloud = emptyCloudResult());
@@ -730,6 +831,9 @@ async function writeLog(plugin: AIChatBridge, account: ClaudeAccount, r: SyncRes
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.redrawn.length) parts.push(`${r.redrawn.length} older notes redrawn with their pasted text: ${r.redrawn.map((w) => `[[${w}]]`).join(', ')}`);
+	if (r.toolsRedrawn?.length) parts.push(`${r.toolsRedrawn.length} older notes redrawn with the pictures and sources their tool steps showed: ${r.toolsRedrawn.map((w) => `[[${w}]]`).join(', ')}`);
+	if (r.toolsLeft) parts.push(`${r.toolsLeft} older notes get their pictures and sources in a later run`);
+	if (r.unknownToolKinds?.size) parts.push(`tool results of a kind the note does not show yet (kept in the raw file): ${[...r.unknownToolKinds].join(', ')}`);
 	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	if (r.filesSaved) parts.push(`${r.filesSaved} files saved${r.backfilledChats ? ` (incl. files for ${r.backfilledChats} older chats)` : ''}`);

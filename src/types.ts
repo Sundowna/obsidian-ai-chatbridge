@@ -61,7 +61,7 @@ export interface ChatMessage {
 	files?: FileRef[];
 }
 
-/** GET /api/organizations/<org>/chat_conversations/<uuid>?tree=True&rendering_mode=messages */
+/** GET /api/organizations/<org>/chat_conversations/<uuid>?tree=True&rendering_mode=messages&render_all_tools=true */
 export interface Chat {
 	uuid: string;
 	name: string;
@@ -120,4 +120,6 @@ export interface IndexEntry extends NoteState {
 	archiveViewMoved?: boolean;
 	/** Claude: the note was drawn by a plugin that shows pasted text (issue #64); older notes are redrawn once. */
 	pastes?: 1;
+	/** Claude: the raw file holds every tool step (issue #119); older chats are read once more and redrawn. */
+	tools?: 1;
 }

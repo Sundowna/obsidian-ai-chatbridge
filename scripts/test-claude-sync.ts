@@ -130,6 +130,9 @@ let requests = 0;
 let big: { uuid: string; name: string; created_at: string; updated_at: string; project: null }[] | null = null;
 /** Which claude.ai user each account's login is (by account ID); missing = its own user. */
 const userOf: Record<string, string> = {};
+/** The chat as claude.ai sends it with every tool step (render_all_tools=true, issue #119); null = chat(). */
+let chatBody: (() => unknown) | null = null;
+const chatPaths: string[] = [];
 ClaudeApi.prototype.get = async function (path: string) {
 	requests++;
 	if (limited) throw new RateLimitError('claude.ai', Date.now() + 1000);
@@ -159,7 +162,8 @@ ClaudeApi.prototype.get = async function (path: string) {
 		? path.includes('archived=true')
 			? { data: [{ uuid: ARCHIVED, name: archivedChat.name, created_at: archivedChat.created_at, updated_at: archivedChat.updated_at, project: null }, ...(currentMembership === 'active' ? [] : [current])], has_more: false }
 			: { data: currentMembership === 'archived' ? [] : [current], has_more: false }
-		: path.includes(ARCHIVED) ? archivedChat : chat();
+		: path.includes(ARCHIVED) ? archivedChat : (chatBody && path.includes('render_all_tools=true') ? chatBody() : chat());
+	if (!path.includes('chat_conversations_v2')) chatPaths.push(path);
 	return { json, bytes: bytes(json) };
 };
 Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout(fn, 0) } });
@@ -494,12 +498,15 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('#46 paths: odd paths are refused', isOutputPath(OUT2) && ![OUTPUTS_DIR, `${OUTPUTS_DIR}a/../b`, `${OUTPUTS_DIR}x/`, '/mnt/user-data/uploads/a.md', `${OUTPUTS_DIR}a\nb`, `${OUTPUTS_DIR}./a`].some(isOutputPath));
 	expect('#46 paths: the download address carries the path encoded', new ClaudeApi(ORG, () => 'k').outputFilePath(CHAT, OUT).endsWith(`/conversations/${CHAT}/wiggle/download-file?path=%2Fmnt%2Fuser-data%2Foutputs%2Freport.md`));
 
+	chatBody = toolsChat;
+	const chatPathsBefore = chatPaths.length;
 	updated = '2026-11-11T08:00:00Z';
 	turns = [...turns, 'Fourth question'];
 	const blocked = await runSync(plugin, account);
 	const outSaved = account.web.fileIndex[outputKey(CHAT, OUT)] ?? '';
 	expect('#46 paths: the Claude-made file is saved in Artifacts and linked from the note', outSaved.includes('/Artifacts/') && outSaved.endsWith('/report.md') && files.has(outSaved) && files.get(account.web.index[CHAT]!.md)!.includes('report.md'), outSaved);
 	expect('#46 paths: paths only mentioned in text or commands are not fetched', outputCalls === 1 && !urls.some((u) => u.includes('only-mentioned') || u.includes('in-a-command')), urls.join(' | '));
+	expect('#119: the chat itself is asked for with every tool step; no second request for the paths', chatPaths.length > chatPathsBefore && chatPaths.slice(chatPathsBefore).every((p) => p.includes('render_all_tools=true')) && !urls.some((u) => u.includes('/chat_conversations/')), [...chatPaths.slice(chatPathsBefore), ...urls].join(' | '));
 	expect('#46 paths: the log says the files were looked up by path', (files.get('log.md') ?? '').includes('looked up by path instead (1 chats)'));
 
 	updated = '2026-11-11T09:00:00Z';
@@ -522,6 +529,78 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	turns = [...turns, 'Eighth question'];
 	await runSync(plugin, account);
 	expect('#46 paths: a file gone from claude.ai (404) is remembered and not asked for again', (account.web.fileIndex[outputKey(CHAT, OUT2)] ?? '').startsWith('skipped: ') && outputCalls === goneCalls, `${account.web.fileIndex[outputKey(CHAT, OUT2)]} ${outputCalls - goneCalls}`);
+
+	// Issue #119: what claude.ai's tool steps show in the chat reaches the note. The chat comes with
+	// every tool step (render_all_tools=true); pictures, widgets and sources are shown, unknown
+	// result kinds are named in the log, and long tool text is cut in the raw file.
+	const PIC = '66666666-6666-4666-8666-666666666666';
+	const OWN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+	const LONG119 = 'x'.repeat(60_000);
+	const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0, 0, 0]).buffer;
+	const realGetFile = ClaudeApi.prototype.getFile;
+	ClaudeApi.prototype.getFile = async (id: string) => { fileFetches++; return id === PIC ? WEBP : new TextEncoder().encode('notes').buffer; };
+	const shownChat = () => {
+		const c = chat();
+		return { ...c, chat_messages: [...c.chat_messages,
+			{ uuid: 'u119', sender: 'human', text: 'Show me apples', created_at: '2026-11-06T09:00:00Z', files: [{ file_uuid: OWN, file_name: 'mine.png', file_kind: 'image' }], content: [{ type: 'image', file_uuid: OWN }, { type: 'text', text: 'Show me apples' }] },
+			{ uuid: 'a119', sender: 'assistant', text: '', created_at: '2026-11-06T09:00:00Z', content: [
+				{ type: 'tool_use', id: 't1', name: 'image_search', input: { query: 'apple' } },
+				{ type: 'tool_result', tool_use_id: 't1', name: 'image_search', content: [{ type: 'text', text: 'found' }, { type: 'image_gallery', images: [{ url: 'https://img.example/a.jpg', title: 'Red [apple]', page_url: 'https://page.example/a' }, { url: 'javascript:alert(1)', title: 'bad' }] }] },
+				{ type: 'tool_use', id: 't2', name: 'web_search', input: { query: 'apple facts' } },
+				{ type: 'tool_result', tool_use_id: 't2', name: 'web_search', content: [{ type: 'knowledge', title: 'Apple facts', url: 'https://facts.example/apple', metadata: { site_name: 'Facts' } }, { type: 'knowledge', title: 'Apple facts again', url: 'https://facts.example/apple' }] },
+				{ type: 'text', text: 'Here is a chart.' },
+				{ type: 'tool_use', id: 'w1', name: 'mcp__visualize__show_widget', input: { title: 'Apple chart', widget_code: '<svg width="100%" viewBox="0 0 680 120" role="img"><g class="c-gray"><rect width="5" height="5"/><text class="th">Apples</text></g></svg>' } },
+				{ type: 'tool_use', id: 'w2', name: 'show_widget', input: { title: 'Apple quiz', widget_code: '<div>Pick one</div><script>1</script>' } },
+				{ type: 'tool_use', id: 't3', name: 'computer', input: { action: 'screenshot' } },
+				{ type: 'tool_result', tool_use_id: 't3', name: 'computer', content: [{ type: 'image', file_uuid: PIC, preview_url: '/p', thumbnail_url: '/t' }] },
+				{ type: 'tool_use', id: 't4', name: 'Bash', input: { command: 'cat big.log' } },
+				{ type: 'tool_result', tool_use_id: 't4', name: 'Bash', content: [{ type: 'text', text: LONG119 }, { type: 'map_card', place: 'Orchard' }] },
+				{ type: 'text', text: 'Done.' },
+			] }] };
+	};
+	chatBody = shownChat;
+	updated = '2026-11-11T12:30:00Z';
+	const shown = await runSync(plugin, account);
+	const e119 = account.web.index[CHAT]!;
+	const note119 = files.get(e119.md) ?? '';
+	const savedAs = (key: string) => account.web.fileIndex[key] ?? '';
+	expect('#119: the pictures of an image search are shown, each linked to its page; odd addresses left out', note119.includes('[![Red apple|240](<https://img.example/a.jpg>)](<https://page.example/a>)') && !note119.includes('javascript:'), note119);
+	expect('#119: the web sources of the steps sit in a folded list, each address once', note119.includes('> [!info]- Sources (1)\n> - [Apple facts](<https://facts.example/apple>) · Facts'), note119);
+	const svg119 = files.get(savedAs('widget:w1')) ?? '';
+	expect('#119: an SVG widget is saved as a picture and shown', savedAs('widget:w1').endsWith('/Artifacts/2026-11-06 Plan the vault/Apple chart.svg') && svg119.startsWith('<svg') && note119.includes(`![[${savedAs('widget:w1')}]]`), savedAs('widget:w1'));
+	expect('#119: the saved SVG shows on its own: SVG namespace and claude.ai\'s widget classes inside, the drawing unchanged', svg119.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 120" role="img" width="680" height="120"><style>') && svg119.includes('<style>') && svg119.includes('.c-gray>rect') && svg119.includes('prefers-color-scheme:dark') && svg119.includes('<g class="c-gray"><rect width="5" height="5"/><text class="th">Apples</text></g></svg>'), svg119.slice(0, 200));
+	expect('#119: an HTML widget is saved as a page of its own, its code unchanged', (files.get(savedAs('widget:w2')) ?? '').startsWith('<!doctype html>') && (files.get(savedAs('widget:w2')) ?? '').includes('<title>Apple quiz</title>') && (files.get(savedAs('widget:w2')) ?? '').includes('<div>Pick one</div><script>1</script>'));
+	expect('#119: an HTML widget is saved and linked, never run in the note', savedAs('widget:w2').endsWith('/Apple quiz.html') && note119.includes(`📎 [[${savedAs('widget:w2')}|Apple quiz]] *(interactive widget: open it in a browser)*`) && !note119.includes('<script>'), note119);
+	expect('#119: a picture a tool returned is fetched like an upload, named after its real format, and shown', savedAs(PIC).endsWith('/Picture 1.webp') && note119.includes(`![[${savedAs(PIC)}]]`), savedAs(PIC));
+	expect('#119: your own picture is shown once with your files, no "see raw JSON" line', !note119.includes('see raw JSON') && note119.split('mine.png').length === 2 && note119.includes(`![[${savedAs(OWN)}]]`), note119);
+	expect('#119: the other steps are still counted, each run before what it shows', note119.includes('*(1 tool step)*\n\n[![Red apple') && note119.includes('*(1 tool step)*\n\nDone.'), note119);
+	const raw119 = files.get(e119.json) ?? '';
+	expect('#119: the raw file keeps every tool step; tool text over 50,000 characters is cut', raw119.includes('"image_gallery"') && raw119.includes('"map_card"') && raw119.includes('cut by AI ChatBridge: 10000 more characters') && !raw119.includes(LONG119), String(raw119.length));
+	expect('#119: a result kind the note does not know is named in the log', !shown.stopped && (files.get('log.md') ?? '').includes('tool results of a kind the note does not show yet (kept in the raw file): map_card'), shown.stopped ?? '');
+	expect('#119: a chat read with its tool steps is marked as such', e119.tools === 1);
+
+	// A chat saved before #119 holds claude.ai's placeholder: it is read once more, its raw file and
+	// note filled in (no new version, your unread mark kept); a saved chat without tool steps is
+	// only marked, with no request.
+	const placeholder = { ...chat(), chat_messages: [...chat().chat_messages, { uuid: 'a119', sender: 'assistant', text: '', created_at: '2026-11-06T09:00:00Z', content: [{ type: 'text', text: '```\nThis block is not supported on your current device yet.\n```' }] }] };
+	files.set(e119.json, JSON.stringify(placeholder));
+	files.set(e119.md, (files.get(e119.md) ?? '').replace(/!\[\[[^\]]*\]\]/g, '').replace('unread: true', 'unread: false'));
+	delete e119.tools;
+	const versions119 = e119.versions?.length ?? 0;
+	const before119 = chatPaths.length;
+	const redraw119 = await runSync(plugin, account);
+	const note119b = files.get(e119.md) ?? '';
+	expect('#119 redraw: an older chat is read once more and its note shows what the steps showed', !redraw119.stopped && redraw119.changedCount === 0 && (redraw119.toolsRedrawn ?? []).length === 1 && chatPaths.length === before119 + 1 && note119b.includes('[![Red apple|240]') && note119b.includes(`![[${savedAs('widget:w1')}]]`) && e119.tools === 1, redraw119.stopped ?? JSON.stringify({ redrawn: redraw119.toolsRedrawn, asked: chatPaths.length - before119 }));
+	expect('#119 redraw: the raw file holds the steps now, no new version, your unread mark kept', (files.get(e119.json) ?? '').includes('"image_gallery"') && (e119.versions?.length ?? 0) === versions119 && note119b.includes('unread: false'), JSON.stringify(e119.versions));
+	expect('#119 redraw: the log says so', (files.get('log.md') ?? '').includes('1 older notes redrawn with the pictures and sources their tool steps showed'), (files.get('log.md') ?? '').slice(-600));
+	await runSync(plugin, account);
+	expect('#119 redraw: done once, never asked again', chatPaths.length === before119 + 1, String(chatPaths.length - before119));
+	files.set(e119.json, JSON.stringify(chat()));
+	delete e119.tools;
+	await runSync(plugin, account);
+	expect('#119 redraw: a saved chat without tool steps is only marked, no request', e119.tools === 1 && chatPaths.length === before119 + 1, String(chatPaths.length - before119));
+	ClaudeApi.prototype.getFile = realGetFile;
+	chatBody = null;
 
 	// Issue #64: claude.ai keeps a long paste as a "Pasted" card: an attachment with no name and
 	// no file ID, its text in extracted_content. Short ones go into the note, long ones into a

@@ -3,6 +3,7 @@
 import type { Chat, ChatMessage, ContentBlock, FileRef } from './types';
 import { localDateTime, modelProperty } from './naming';
 import { fitsInline, PASTE_PREVIEW_LINES, pastedLines, pastedText, type PastedText, type PasteMode } from './files';
+import { isWidgetStep, label, resultItems, webUrl, widgetFormat, widgetKey } from './tool-content';
 
 const ROOT_PARENT = '00000000-0000-4000-8000-000000000000';
 
@@ -32,8 +33,8 @@ export function activeBranch(chat: Chat): { messages: ChatMessage[]; hasOtherBra
 	return { messages: path, hasOtherBranches: path.length < all.length };
 }
 
-// With rendering_mode=messages, claude.ai sends each tool step (browser, search,
-// connectors…) as a text block holding only this placeholder.
+// Without render_all_tools (chats saved before issue #119), claude.ai sent each tool step
+// (browser, search, connectors…) as a text block holding only this placeholder.
 const TOOL_PLACEHOLDER = /^```\s*\n?\s*This block is not supported on your current device yet\.?\s*\n?\s*```$/;
 
 type Part = { kind: 'text'; md: string } | { kind: 'tool' } | null;
@@ -110,22 +111,93 @@ function attachmentLines(list: FileRef[] | undefined, filePaths: Map<string, str
 	return out;
 }
 
+/** Picture width in the note for image-search results (they come several at a time). */
+const GALLERY_WIDTH = 240;
+
+/**
+ * What a tool step shows in the chat (issue #119): a widget, pictures a tool returned, an image
+ * search. Null when it shows nothing beyond the tool-step count.
+ */
+function shownByTool(b: ContentBlock, filePaths: Map<string, string>, listed: Set<string>): string[] {
+	if (isWidgetStep(b)) {
+		const input = b.input as Record<string, unknown>;
+		const title = label(input.title, 'Widget');
+		const path = filePaths.get(widgetKey(b));
+		if (!path) return [`*[widget "${title}" – not saved]*`];
+		return [widgetFormat(String(input.widget_code)) === 'svg' ? `![[${path}]]` : `📎 [[${path}|${title}]] *(interactive widget: open it in a browser)*`];
+	}
+	if (b.type === 'image') {
+		const id = typeof b.file_uuid === 'string' ? b.file_uuid : '';
+		if (listed.has(id)) return []; // shown with the message's files below
+		const path = filePaths.get(id);
+		return [path ? `![[${path}]]` : '*[picture – not saved]*'];
+	}
+	if (b.type !== 'tool_result') return [];
+	const out: string[] = [];
+	for (const it of resultItems(b)) {
+		if (it.type === 'image') {
+			const path = typeof it.file_uuid === 'string' ? filePaths.get(it.file_uuid) : undefined;
+			out.push(path ? `![[${path}]]` : '*[picture – not saved]*');
+		} else if (it.type === 'image_gallery') {
+			const pics = (Array.isArray(it.images) ? it.images : []).map((x) => {
+				const p = x as Record<string, unknown>;
+				const url = webUrl(p.url);
+				if (!url) return null;
+				const img = `![${label(p.title, 'picture')}|${GALLERY_WIDTH}](<${url}>)`;
+				const page = webUrl(p.page_url);
+				return page ? `[${img}](<${page}>)` : img;
+			}).filter((x): x is string => x !== null);
+			if (pics.length) out.push(pics.join(' '));
+		}
+	}
+	return out;
+}
+
+/** Web sources a tool step read (search results, fetched pages): title, address, site. */
+function sourcesOf(b: ContentBlock): { title: string; url: string; site: string }[] {
+	if (b.type !== 'tool_result') return [];
+	return resultItems(b).filter((it) => it.type === 'knowledge').map((it) => {
+		const meta = (typeof it.metadata === 'object' && it.metadata !== null ? it.metadata : {}) as Record<string, unknown>;
+		return { title: label(it.title, ''), url: webUrl(it.url) ?? '', site: label(meta.site_name ?? meta.site_domain, '') };
+	}).filter((x) => x.url);
+}
+
+function sourcesCallout(list: { title: string; url: string; site: string }[]): string {
+	const lines = list.map((x) => `> - [${x.title || x.site || 'source'}](<${x.url}>)${x.site && x.title ? ` · ${x.site}` : ''}`);
+	return [`> [!info]- Sources (${list.length})`, ...lines].join('\n');
+}
+
 function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: PasteMode, showReasoning = false): string {
 	const out: string[] = [];
 	let tools = 0; // consecutive tool steps, merged into one line
+	let sources: { title: string; url: string; site: string }[] = []; // web sources of those steps
 	const flushTools = () => {
 		if (tools) out.push(toolLine(tools));
+		if (sources.length) out.push(sourcesCallout(sources));
 		tools = 0;
+		sources = [];
 	};
+	const listed = new Set([...(m.files ?? []), ...(m.attachments ?? [])].map((f) => f.file_uuid ?? ''));
 	if (Array.isArray(m.content) && m.content.length > 0) {
 		for (const b of m.content) {
-			const p = blockToPart(b, showReasoning);
-			if (!p) continue;
-			if (p.kind === 'tool') tools++;
-			else {
-				flushTools();
-				out.push(p.md);
+			for (const s of sourcesOf(b)) if (!sources.some((x) => x.url === s.url)) sources.push(s);
+			const shown = shownByTool(b, filePaths, listed);
+			if (b.type === 'image') {
+				if (shown.length) {
+					flushTools();
+					out.push(...shown);
+				}
+				continue;
 			}
+			const p = blockToPart(b, showReasoning);
+			if (p?.kind === 'tool') tools++;
+			if (shown.length) {
+				flushTools();
+				out.push(...shown);
+			}
+			if (!p || p.kind === 'tool') continue;
+			flushTools();
+			out.push(p.md);
 		}
 		flushTools();
 	} else if (typeof m.text === 'string' && m.text.trim()) {

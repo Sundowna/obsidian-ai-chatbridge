@@ -143,7 +143,9 @@ export class ClaudeApi {
 
 	chatPath(uuid: string): string {
 		if (!isUuid(uuid)) throw new StopError('Refusing to fetch: chat ID has an odd format.');
-		return `/api/organizations/${this.orgId}/chat_conversations/${uuid}?tree=True&rendering_mode=messages`;
+		// render_all_tools: every tool step in full, so the note can show the pictures, widgets and
+		// sources they show in the chat (issue #119); without it claude.ai sends a placeholder each.
+		return `/api/organizations/${this.orgId}/chat_conversations/${uuid}?tree=True&rendering_mode=messages&render_all_tools=true`;
 	}
 
 	/** One page of the Claude Code sessions listed on claude.ai/code, newest first. */
@@ -163,9 +165,9 @@ export class ClaudeApi {
 		return `/api/organizations/${this.orgId}/files/${fileUuid}/contents`;
 	}
 
-	/** The chat JSON with every tool call drawn in (the plain one leaves them out). */
+	/** The chat JSON with every tool call drawn in: since issue #119 the same request as chatPath. */
 	chatWithToolsPath(uuid: string): string {
-		return `${this.chatPath(uuid)}&render_all_tools=true`;
+		return this.chatPath(uuid);
 	}
 
 	/** A Claude-made file by its path in the chat's file store (what the chat view's download card asks for). */
