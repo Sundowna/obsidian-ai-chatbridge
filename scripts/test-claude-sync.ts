@@ -273,12 +273,17 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 			files.set(swap(p), files.get(p)!.split(oldStem).join(newStem));
 			files.delete(p);
 		}
+		// You also typed a line into it on the laptop: it stays a note you edited.
+		files.set(swap(md), files.get(swap(md))! + '\nMy own line\n');
+		const hashBefore = e.noteHash;
 		chatName = 'Laptop title';
 		const x = await runSync(plugin, account);
 		const versionsThere = (e.versions ?? []).flatMap((v) => v.files).every((p) => files.has(p));
 		expect('renamed on the other computer: found by chat ID, nothing restored or written twice', !x.stopped && x.relinked >= 1 && !x.restored.length && e.md === swap(md) && e.json === swap(json) && notes().length === 1 && ![...files.keys()].some((p) => p.includes(`/${oldStem}`)), x.stopped ?? JSON.stringify({ relinked: x.relinked, restored: x.restored, files: [...files.keys()] }));
 		expect('renamed on the other computer: the new title is remembered, nothing renamed again', e.title === 'Laptop title' && !(x.renamed ?? []).length && !(x.renameFailed ?? []).length, JSON.stringify({ title: e.title, renamed: x.renamed, failed: x.renameFailed }));
 		expect('renamed on the other computer: earlier versions point at the renamed files', versionsThere, JSON.stringify(e.versions));
+		expect('renamed on the other computer: a note you edited there still counts as edited', e.noteHash === hashBefore && e.noteHash !== noteHash(files.get(e.md)!));
+		files.set(e.md, files.get(e.md)!.replace('\nMy own line\n', ''));
 		// Back to the first title on claude.ai: this computer renames everything back.
 		chatName = 'Plan the vault';
 		const back = await runSync(plugin, account);
