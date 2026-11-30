@@ -106,6 +106,12 @@ const missing = [...used].filter((k) => !(k in english) && !(`${k}_other` in eng
 expect('keys: every key in the code has an English text', missing.length === 0, missing.slice(0, 8).join(', '));
 const pluralGaps = Object.keys(english).filter((k) => k.endsWith('_one') && !(`${k.slice(0, -4)}_other` in english));
 expect('keys: every plural has an _other form', pluralGaps.length === 0, pluralGaps.join(', '));
+// Weblate's "Unpluralised" check: a count is a plural key, not "link(s)".
+const fakePlural = Object.entries(english).filter(([, v]) => /\w\(s\)/.test(v));
+expect('keys: no "(s)" plural in English (use _one/_other)', fakePlural.length === 0, fakePlural.map(([k]) => k).join(', '));
+setLocale('en');
+expect('plural: merge preview counts rewritten links', t('merge.group.linksRewritten', { count: 1, source: 'A.md' }) === '1 link rewritten in: A.md' && t('merge.group.linksRewritten', { count: 3, source: 'A.md' }) === '3 links rewritten in: A.md');
+setLocale(null);
 const blank = Object.entries(english).filter(([, v]) => v.trim() === '');
 expect('keys: no English text is empty', blank.length === 0, blank.map(([k]) => k).join(', '));
 
