@@ -61,6 +61,7 @@ Details, and exactly what the extension can reach: [Browser link](#browser-link-
 - [Several computers](#several-computers)
 - [Phone and tablet](#phone-and-tablet)
 - [Commands](#commands)
+- [Help translate](#help-translate)
 - [Part of the Sundowna Second Brain Suite](#part-of-the-sundowna-second-brain-suite)
 - [Privacy and network use](#privacy-and-network-use)
 - [Requirements](#requirements)
@@ -553,6 +554,14 @@ The plugin's own files are named so you can leave them out of the graph and sear
 | **Update Active Context now (live sessions, archive, stale lines)** | Runs the Active Context upkeep now. See [Active Context](#active-context) |
 | **Hand over a chat to another AI (copies a ready message)** | Pick a recent chat; a message for the next AI (where the transcript is, how fresh it is, your last request) goes to the clipboard |
 | **Test mobile connection** | One request each to claude.ai and ChatGPT with the pasted logins; reports status, content type and whether a Cloudflare check page came back |
+
+## Help translate
+
+[![Translation status](https://hosted.weblate.org/widget/ai-chatbridge/plugin/svg-badge.svg)](https://hosted.weblate.org/engage/ai-chatbridge/)
+
+AI ChatBridge is translated on [Hosted Weblate](https://hosted.weblate.org/engage/ai-chatbridge/), which gives free hosting to open-source projects. Pick your language there and translate in the browser - no Git or coding needed. Finished translations come back to this repository as a pull request and ship with the next release.
+
+The plugin follows Obsidian's own language (**Settings → General → Language**). A text that isn't translated yet shows in English. The texts live in [`src/i18n/locales`](src/i18n/locales); `en.json` is the source.
 
 ## Part of the Sundowna Second Brain Suite
 
