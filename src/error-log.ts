@@ -3,9 +3,15 @@
 // data.json or a note. Cookies, session keys and login keys are removed before anything is kept;
 // request headers are never kept. Recording never throws and never waits on the sync.
 
-import type { DataAdapter } from 'obsidian';
 import type { Provider } from './login';
 import type { Settings } from './settings';
+
+/** Where the log file is read and written: the subset of Obsidian's DataAdapter this module uses. */
+export interface LogStore {
+	exists(path: string): Promise<boolean>;
+	read(path: string): Promise<string>;
+	write(path: string, data: string): Promise<void>;
+}
 
 export interface ErrorSource {
 	provider: Provider;
@@ -54,7 +60,7 @@ const SAVE_DELAY_MS = 500;
 const HIDDEN_HEADERS = new Set(['set-cookie', 'cookie', 'authorization', 'proxy-authorization', 'x-auth-token']);
 const PROVIDER_TITLE: Record<Provider, string> = { claude: 'Claude', chatgpt: 'ChatGPT', lumo: 'Lumo', gemini: 'Gemini' };
 
-let adapter: DataAdapter | null = null;
+let adapter: LogStore | null = null;
 let path: string | null = null;
 let env = '';
 let log: LogFile = { version: 1, accounts: {} };
@@ -107,7 +113,7 @@ function cut(text: string): string {
 }
 
 /** Loads the saved log. Call once on load; until then recording keeps nothing. */
-export async function initErrorLog(a: DataAdapter, dir: string | undefined, environment: string): Promise<void> {
+export async function initErrorLog(a: LogStore, dir: string | undefined, environment: string): Promise<void> {
 	adapter = a;
 	path = dir ? `${dir}/${FILE_NAME}` : null;
 	env = environment;
