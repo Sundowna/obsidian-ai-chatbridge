@@ -7,12 +7,13 @@
 // from secret storage) + the key the chatgpt.com page carries.
 // Both stay in memory; every error text is cleaned of them before it is shown or logged.
 
-import { requestUrl } from 'obsidian';
 import { StopError } from '../api';
 import { cookieHeader, cookieValue, deviceUserAgent, loginUserAgent, noteLoginAccepted, type LoginRef } from '../login';
 import { loginStopText } from '../login-error';
 import { BrowserLinkUnavailable } from '../link/errors';
-import { transportFor, type SiteResponse, type Transport } from '../transport';
+import { transportFor } from '../transport/factory';
+import { plainRequest } from '../transport/plain';
+import type { SiteResponse, Transport } from '../transport/types';
 import { checkGptFileInfo, isChatId, isFileId, isGptFileGone, isMessageId } from './schema';
 import { fingerprint, GptRateLimitError, retryDeadline } from './recovery';
 import { sandboxPath } from './files';
@@ -117,7 +118,7 @@ function header(headers: Record<string, string>, name: string): string {
 export async function probeAuthSession(cookie: string, ua: string): Promise<{ status: number; headers: Record<string, string>; text: string }> {
 	let res;
 	try {
-		res = await requestUrl({ url: `${ORIGIN}/api/auth/session`, method: 'GET', headers: { Accept: 'application/json', Cookie: cookie, 'User-Agent': ua, 'OAI-Language': 'en-US' }, throw: false });
+		res = await plainRequest({ url: `${ORIGIN}/api/auth/session`, method: 'GET', headers: { Accept: 'application/json', Cookie: cookie, 'User-Agent': ua, 'OAI-Language': 'en-US' } });
 	} catch (e) {
 		let why = e instanceof Error ? e.message : String(e);
 		for (const part of cookie.split('; ')) {
@@ -344,7 +345,7 @@ export class GptApi {
 			if (url.protocol !== 'https:' || url.username || url.password) throw new BlockedLinkError(`${where} (unsafe URL)`);
 			let res;
 			try {
-				res = await requestUrl({ url: url.toString(), method: 'GET', headers: { 'User-Agent': this.ua }, throw: false });
+				res = await plainRequest({ url: url.toString(), method: 'GET', headers: { 'User-Agent': this.ua } });
 			} catch {
 				recordError(this.source, { service: 'ChatGPT file link', method: 'GET', url: `https://${where}`, status: null, message: 'network error' });
 				throw new BlockedLinkError(`${where} (network error)`);

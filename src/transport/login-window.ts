@@ -5,6 +5,7 @@
 
 import { requestUrl, type RequestUrlParam } from 'obsidian';
 import { cookieValue, GEMINI_SIGNED_IN, hasLoginFetch, isLoggedIn, loginFetch, openReadyPage, type LoginRef, type PastedCookies } from '../login';
+import { setPlainRequester } from './plain';
 import type { PageAnswer, PageCall, PageValue, ReadyCheck, SitePage, SiteRequest, SiteResponse, SiteValue, Transport } from './types';
 
 /** The cookie behind each named site value. */
@@ -69,6 +70,8 @@ export async function loginWindowRequest(req: SiteRequest): Promise<SiteResponse
 	if (req.body !== undefined) param.body = req.body;
 	return requestUrl(param);
 }
+
+setPlainRequester(loginWindowRequest);
 
 export class LoginWindowTransport implements Transport {
 	readonly kind = 'login-window' as const;
