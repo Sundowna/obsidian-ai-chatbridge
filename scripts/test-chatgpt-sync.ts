@@ -1811,8 +1811,10 @@ async function testProviderRename() {
 		assert.equal(web.index[chatId]!.json, third.json, 'its raw file too');
 		assert.equal(fourth.relinked, 1);
 		assert(!fourth.restored.length && paths().filter((p) => p.endsWith('.md') && p !== 'Logs/sync.md').length === 1, 'nothing restored, no second note');
-		// ChatGPT looks at titles before this look-up, so the new title is remembered one sync later;
-		// the note already has that name, so nothing is renamed then either.
+		// Titles are looked at after the look-up, as for the other providers: the new title is
+		// remembered at this same sync, and the note already has that name, so nothing is renamed.
+		assert.equal(web.index[chatId]!.title, 'Third title', 'the new title is remembered at the same sync');
+		assert(!fourth.renamed?.length && !fourth.renameFailed?.length, 'nothing renamed or failed');
 		const fifth = await runGptSync(h.plugin, account);
 		assert.equal(web.index[chatId]!.title, 'Third title');
 		assert(!fifth.renamed?.length && web.index[chatId]!.md === third.md && h.entries.has(third.md), 'nothing renamed again');

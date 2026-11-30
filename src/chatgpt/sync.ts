@@ -350,8 +350,6 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			.filter((row) => row.generation === inventory.generation)
 			.map((row) => row.item), projectList));
 		const kept = catalog.filter((item) => g.index[item.uuid]);
-		// Renamed on chatgpt.com since: the note and its files take the new name (title-follow.ts).
-		await followTitles(app, plugin.settings, kept.map((it) => ({ id: it.uuid, title: it.name })), (id) => (g.index[id]?.archiveMove ? undefined : g.index[id]), result);
 		const catalogIds = new Set(catalog.map((item) => item.uuid));
 		const counts = { inventoryKey: a.inventoryKey, scope, saved: kept.length, total: catalog.length };
 		g.chatProgress = counts;
@@ -614,7 +612,10 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		// Before anything is written: missing chats are looked for by chat ID and relinked; many
 		// still missing means a wrong sync history or a vault still syncing, not deletions.
 		result.relinked = await relinkMissing(app, 'ChatGPT chats', webEntries(g.index), true, g.fileIndex);
-		if (result.relinked) await plugin.saveSettings();
+		// Renamed on chatgpt.com since: the note and its files take the new name (title-follow.ts).
+		// After the look-up, like the other providers: a chat found again has its new title at once.
+		const titles = await followTitles(app, plugin.settings, kept.map((it) => ({ id: it.uuid, title: it.name })), (id) => (g.index[id]?.archiveMove ? undefined : g.index[id]), result);
+		if (result.relinked || titles.changed) await plugin.saveSettings();
 		if (observations && result.archive) {
 			await reconcileArchived(plugin, { items: catalog.filter((item) => !pending[item.uuid]), web: g, state: archiveState, filing, progress, rememberView: true }, result.archive);
 		} else if (observeArchive) await rememberArchiveObservations(plugin, g.index, seenInScope, (id) => observeArchive.get(id));
