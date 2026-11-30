@@ -322,7 +322,7 @@ export async function openLogin(login: LoginRef, accountLabel?: string): Promise
 			if (win.isDestroyed()) break;
 			if (site.loginCookie && (await isLoggedIn(login)) && (await loginDone(win, site))) {
 				win.close();
-				refused.delete(refusedKey(login));
+				forgetVerdict(login);
 				return 'logged-in';
 			}
 			if (Date.now() - started > MAX_WAIT_MS) {
@@ -532,28 +532,49 @@ export async function isLoggedIn(login: LoginRef): Promise<boolean> {
 }
 
 /**
- * Accounts whose stored login the site refused at the last try: the login cookie is there, but
- * chatgpt.com answered without a login (#43). Kept until Obsidian closes; cleared by an
- * accepted login, "Log out" or a new "Log in".
+ * What the site said about each account's stored login this session: true = accepted,
+ * false = refused (the login cookie is there, but chatgpt.com answered without a login, #43).
+ * Kept until Obsidian closes; forgotten by "Log out" and a new "Log in".
  */
-const refused = new Set<string>();
-const refusedKey = (login: LoginRef) => `${login.provider}:${login.id}`;
+const verdicts = new Map<string, boolean>();
+const verdictKey = (login: LoginRef) => `${login.provider}:${login.id}`;
+const listeners = new Set<(login: LoginRef) => void>();
 
-/** Notes whether the site took the login stored in this account's login window. */
+function tell(login: LoginRef): void {
+	for (const l of [...listeners]) l(login);
+}
+
+/** Notes whether the site took the login stored in this account's login window, and tells the open login rows. */
 export function noteLoginAccepted(login: LoginRef, accepted: boolean): void {
-	if (accepted) refused.delete(refusedKey(login));
-	else refused.add(refusedKey(login));
+	verdicts.set(verdictKey(login), accepted);
+	tell(login);
+}
+
+/** Forgets what the site said, so the next look at the settings checks again. */
+function forgetVerdict(login: LoginRef): void {
+	if (verdicts.delete(verdictKey(login))) tell(login);
 }
 
 /** True when a login is stored but the site refused it at the last try. */
 export function loginRefused(login: LoginRef): boolean {
-	return refused.has(refusedKey(login));
+	return verdicts.get(verdictKey(login)) === false;
+}
+
+/** True once the site has answered about this login this session (a check, a sync or Fetch projects). */
+export function loginChecked(login: LoginRef): boolean {
+	return verdicts.has(verdictKey(login));
+}
+
+/** Calls `listener` whenever the site's answer about a login changes; returns the way to stop. */
+export function onLoginNoted(listener: (login: LoginRef) => void): () => void {
+	listeners.add(listener);
+	return () => void listeners.delete(listener);
 }
 
 /** Forgets the login: clears that window's cookies and storage. */
 export async function logout(login: LoginRef): Promise<void> {
-	refused.delete(refusedKey(login));
 	await session(login).clearStorageData();
+	forgetVerdict(login);
 }
 
 export function closeLoginWindows(): void {

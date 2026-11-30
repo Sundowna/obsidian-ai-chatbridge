@@ -3,7 +3,8 @@
 import { Notice, SecretComponent, Setting } from 'obsidian';
 import { hasPastedSession, loginRef, SITE_LABEL, withAccount, accountsOf, type AnyAccount } from '../accounts';
 import { DEFAULT_OVERLAP_MINUTES } from '../chatgpt/inventory';
-import { isLoggedIn, loginRefused, logout, openLogin, type Provider } from '../login';
+import { isLoggedIn, loginChecked, loginRefused, logout, onLoginNoted, openLogin, type Provider } from '../login';
+import { checkStoredLogin } from '../chatgpt/api';
 import { loginStatusText } from './login-status';
 import { isUuid } from '../schema';
 import type { ChatgptAccount, ClaudeAccount, GeminiAccount, LumoAccount } from '../settings';
@@ -51,8 +52,25 @@ function loginRow(ctx: PanelContext, el: HTMLElement, provider: Provider, accoun
 		});
 	void isLoggedIn(ref).then((ok) => {
 		if (!row.settingEl.isConnected) return;
-		const extra = note();
-		row.setDesc(`${loginStatusText(ok, loginRefused(ref), SITE_LABEL[provider])}${extra ? ` ${extra}` : ''}`);
+		const describe = () => {
+			const extra = note();
+			row.setDesc(`${loginStatusText(ok, loginRefused(ref), SITE_LABEL[provider])}${extra ? ` ${extra}` : ''}`);
+		};
+		if (ok) {
+			// The row follows every answer ChatGPT gives about this login: a sync, Fetch projects, the check below (#43).
+			const stop = onLoginNoted((l) => {
+				if (!row.settingEl.isConnected) return stop();
+				if (l.provider === ref.provider && l.id === ref.id) describe();
+			});
+			// Once per Obsidian session, the first time this account's settings open: the light check.
+			// Not while it syncs or ChatGPT asked it to pause; a Browser link account has its own row.
+			const cooling = coolingUntil(account.web) > 0;
+			if (provider === 'chatgpt' && !loginChecked(ref) && !plugin.isSyncing(provider, account.id) && !cooling) {
+				void checkStoredLogin(ref).catch(() => null).then((verdict) => {
+					if (verdict === null && row.settingEl.isConnected) describe(); // no clear answer: show what is stored
+				});
+			} else describe();
+		} else describe();
 		if (ok) {
 			row.addButton((b) =>
 				b.setButtonText(t('settings.web.login.logOut')).onClick(async () => {
