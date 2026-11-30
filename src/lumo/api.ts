@@ -5,7 +5,7 @@
 // takes the account's keys, which are unlocked here for one sync and kept in memory only.
 
 import { RateLimitError, StopError } from '../api';
-import { isLoggedIn, noteLoginAccepted, openHiddenPage, type HiddenPage, type LoginRef } from '../login';
+import { isLoggedIn, lastOpenFailure, noteLoginAccepted, openHiddenPage, type HiddenPage, type LoginRef } from '../login';
 import { recordError, type ErrorSource } from '../error-log';
 import { NetworkFailure, sendWithRetry, triedText } from '../net-retry';
 import { retryDeadline } from '../rate-limit';
@@ -60,7 +60,8 @@ export class LumoApi {
 		if (!(await isLoggedIn(login))) throw new StopError('Not logged in to Lumo. Select "Log in" for this account in the plugin settings.');
 		const page = await openHiddenPage(login, `${ORIGIN}/`, API_URLS, SESSION_READY, OPEN_TIMEOUT_MS);
 		if (!page) recordError({ provider: 'lumo', accountId: login.id }, { service: 'Lumo', method: 'OPEN', url: `${ORIGIN}/`, status: null, message: 'the Lumo page did not finish opening' });
-		if (!page) noteLoginAccepted(login, false); // its settings row says Proton refused the login (#43)
+		// Its settings row says Proton refused the login (#43), but only when Proton said so: offline or Lumo down notes nothing.
+		if (!page && lastOpenFailure(login) === 'refused') noteLoginAccepted(login, false);
 		if (!page) throw new StopError('Lumo did not finish opening. Log in again in the plugin settings, with "Keep me signed in" on.');
 		const api = new LumoApi(page, { provider: 'lumo', accountId: login.id }, login);
 		try {

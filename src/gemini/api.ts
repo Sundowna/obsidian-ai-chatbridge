@@ -6,7 +6,7 @@
 
 import { RateLimitError, StopError } from '../api';
 import { googleCookies } from '../cookies';
-import { noteLoginAccepted, type LoginRef, type PastedCookies } from '../login';
+import { lastOpenFailure, noteLoginAccepted, type LoginRef, type PastedCookies } from '../login';
 import { recordError, type ErrorSource } from '../error-log';
 import { transportFor, type PageAnswer, type SitePage, type Transport } from '../transport';
 import { googleAccountId } from './save';
@@ -56,7 +56,8 @@ export class GeminiApi {
 		// The login window's own login: its settings row learns what Google said (#43). Not pasted cookies or the Browser link.
 		const window = !pasted && transportFor(login).kind === 'login-window' ? login : undefined;
 		const page = await transportFor(login).openPage(`${geminiBase(googleUser)}/app`, 'gemini-signed-in', OPEN_TIMEOUT_MS, pasted);
-		if (window) noteLoginAccepted(window, !!page);
+		// Refused only when Google answered without the login; offline or a server error says nothing about it.
+		if (window && (page || lastOpenFailure(window) === 'refused')) noteLoginAccepted(window, !!page);
 		if (!page) {
 			recordError({ provider: 'gemini', accountId: login.id }, { service: 'Gemini', method: 'OPEN', url: START, status: null, message: 'the Gemini page did not open signed in' });
 			throw new StopError(pasted

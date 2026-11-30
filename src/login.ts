@@ -337,6 +337,41 @@ export async function openLogin(login: LoginRef, accountLabel?: string): Promise
 }
 
 /** A site opened invisibly with this account's login, once it has a working session. */
+/** Sign-in pages a site sends you to when it does not take the stored login. */
+const SIGN_IN_ORIGINS = ['https://accounts.google.com', 'https://account.proton.me'];
+
+/** Where a hidden page ended up, read in the page: its origin, whether it finished loading, and the HTTP status it got. */
+const LANDED_CODE = `(() => { try { const n = performance.getEntriesByType('navigation')[0]; return JSON.stringify({ origin: location.origin, complete: document.readyState === 'complete', status: (n && n.responseStatus) || 0 }); } catch (e) { return '{}'; } })()`;
+
+/**
+ * Why the last hidden page of each login did not get ready (#43): 'refused' when the site
+ * answered without the login, 'unclear' when it did not answer (offline, too slow, a server
+ * error). Only a refusal may tell the login row; the rest is not the site's verdict.
+ */
+const openFailures = new Map<string, 'refused' | 'unclear'>();
+
+/** 'refused' when the last hidden page of this login failed because the site did not take the login. */
+export function lastOpenFailure(login: LoginRef): 'refused' | 'unclear' | undefined {
+	return openFailures.get(verdictKey(login));
+}
+
+/**
+ * True when a page that never got ready was answered by the site without the login: it ended
+ * on a sign-in page, or (with `ownPage`) on the site's own page, loaded and not an error.
+ * Offline, Chromium shows its own error page (no http origin); a destroyed window cannot say.
+ */
+async function siteAnsweredSignedOut(win: Win, origin: string, ownPage: boolean): Promise<boolean> {
+	try {
+		const l = JSON.parse(String(await win.webContents.executeJavaScript(LANDED_CODE))) as { origin?: string; complete?: boolean; status?: number };
+		const served = typeof l.status === 'number' && (l.status === 0 || (l.status >= 200 && l.status < 400));
+		if (!l.origin || !served) return false;
+		if (SIGN_IN_ORIGINS.includes(l.origin)) return true;
+		return ownPage && l.origin === origin && l.complete === true;
+	} catch {
+		return false;
+	}
+}
+
 export interface HiddenPage {
 	uid: string;
 	appVersion: string;
@@ -363,6 +398,7 @@ export async function openHiddenPage(login: LoginRef, url: string, apiUrls: stri
 	ses.setUserAgent(plainUserAgent(ses));
 	const sent = new Map<number, { uid: string; appVersion: string }>();
 	let identity: { uid: string; appVersion: string } | null = null;
+	let apiRefused = false; // the page's own API said the login is not valid (401/403)
 	ses.webRequest.onSendHeaders({ urls: [apiUrls] }, (d) => {
 		sent.set(d.id, { uid: requestHeader(d.requestHeaders, 'x-pm-uid'), appVersion: requestHeader(d.requestHeaders, 'x-pm-appversion') });
 	});
@@ -370,6 +406,7 @@ export async function openHiddenPage(login: LoginRef, url: string, apiUrls: stri
 		const headers = sent.get(d.id);
 		sent.delete(d.id);
 		if (d.statusCode === 200 && headers?.uid && headers.appVersion && ready.test(new URL(d.url).pathname)) identity = headers;
+		if (d.statusCode === 401 || d.statusCode === 403) apiRefused = true;
 	});
 	const stopWatching = () => {
 		ses.webRequest.onSendHeaders(null);
@@ -393,9 +430,13 @@ export async function openHiddenPage(login: LoginRef, url: string, apiUrls: stri
 	const started = Date.now();
 	while (!identity && !win.isDestroyed() && Date.now() - started < timeoutMs) await sleep(250);
 	if (!identity || win.isDestroyed()) {
+		// Its own page loading is no verdict here: the API must say no, or the page must be the sign-in.
+		const refused = apiRefused || (await siteAnsweredSignedOut(win, SITES[login.provider].origin, false));
+		openFailures.set(verdictKey(login), refused ? 'refused' : 'unclear');
 		close();
 		return null;
 	}
+	openFailures.delete(verdictKey(login));
 	const { uid, appVersion } = identity as { uid: string; appVersion: string };
 	stopWatching();
 	return {
@@ -475,9 +516,12 @@ export async function openReadyPage(login: LoginRef, url: string, ready: string,
 		return false;
 	};
 	if (!(await goTo(url, ready, timeoutMs))) {
+		const refused = await siteAnsweredSignedOut(win, new URL(url).origin, true);
+		openFailures.set(verdictKey(login), refused ? 'refused' : 'unclear');
 		close();
 		return null;
 	}
+	openFailures.delete(verdictKey(login));
 	return {
 		close,
 		goTo,
