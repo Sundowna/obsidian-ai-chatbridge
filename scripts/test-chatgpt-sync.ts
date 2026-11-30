@@ -1612,6 +1612,19 @@ function testPluginBrowserWiring() {
 	expect('browser names (plugin): no kind, no name made up', !('new-01' in names));
 	plugin.setBrowserName('edge-01', '   ');
 	expect('browser names (plugin): Rename to blanks keeps the old name', plugin.browserNames()['edge-01'] === 'Edge');
+
+	// Audit 2026-11-30 (0.56.2): a name typed in the pairing window is used, unless it is made up
+	// or another browser's; then the browser's kind names it when it connects.
+	const namePaired = (b: string, typed: string) => {
+		plugin.pendingBrowserName = typed;
+		(plugin as unknown as { namePairedBrowser(b: string): void }).namePairedBrowser(b);
+	};
+	namePaired('typed-01', 'Laptop Firefox');
+	namePaired('typed-02', 'Browser 7');
+	namePaired('typed-03', 'edge');
+	const typed = plugin.browserNames();
+	expect('browser names (plugin): a name typed when pairing is used', typed['typed-01'] === 'Laptop Firefox', typed['typed-01']);
+	expect('browser names (plugin): a made-up or taken name typed when pairing is not used', typed['typed-02'] !== 'Browser 7' && typed['typed-03'] !== 'edge' && plugin.pendingBrowserName === null, JSON.stringify(typed));
 }
 
 
