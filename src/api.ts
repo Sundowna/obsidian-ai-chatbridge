@@ -5,15 +5,14 @@
 // ConversationService (allowlist below) and to the two READ methods of its memory store
 // (list, read) – never to anything that changes data.
 
-import { requestUrl, RequestUrlResponse } from 'obsidian';
 import { NetworkFailure, sendWithRetry, triedText } from './net-retry';
 import { retryDeadline } from './rate-limit';
 import { BrowserLinkUnavailable } from './link/errors';
 import { isUuid } from './schema';
 import { isOutputPath } from './files';
 import { recordAnswer, recordError, type ErrorSource } from './error-log';
-import { loginWindowRequest } from './transport/login-window';
-import type { Transport } from './transport/types';
+import { plainRequest } from './transport/plain';
+import type { SiteResponse, Transport } from './transport/types';
 import { loginChecked, loginRefused, noteLoginAccepted, type LoginRef } from './login';
 import { loginStopText } from './login-error';
 
@@ -88,7 +87,7 @@ const CODE_STATUSES = ['active', 'paused', 'failed', 'archived'];
 export async function probeOrganizations(key: string): Promise<{ status: number; headers: Record<string, string>; text: string }> {
 	let res;
 	try {
-		res = await requestUrl({ url: `${ORIGIN}/api/organizations`, method: 'GET', headers: { Cookie: `sessionKey=${key}`, Accept: 'application/json' }, throw: false });
+		res = await plainRequest({ url: `${ORIGIN}/api/organizations`, method: 'GET', headers: { Cookie: `sessionKey=${key}`, Accept: 'application/json' } });
 	} catch (e) {
 		throw new Error(`Network error: ${redact(e instanceof Error ? e.message : String(e), key)}`);
 	}
@@ -122,8 +121,8 @@ export class ClaudeApi {
 		private readonly getKey: () => string | null,
 		/** The account, so failed answers land in its error log. */
 		private readonly source?: ErrorSource,
-		/** How requests reach claude.ai (the account's transport); the login window's by default. */
-		private readonly transport: Pick<Transport, 'request'> = { request: loginWindowRequest },
+		/** How requests reach claude.ai (the account's transport); by default plainRequest (in Obsidian: the login window's requestUrl). */
+		private readonly transport: Pick<Transport, 'request'> = { request: plainRequest },
 		/** The login window whose login is used, so its settings row learns what claude.ai said (#43). Not for a pasted key or the Browser link. */
 		private readonly login?: LoginRef,
 	) {
@@ -361,10 +360,10 @@ export class ClaudeApi {
 	 * 'any' (diagnostics) and 'soft' (optional extras) hand back the answer instead; both still
 	 * stop on 401 and 429, 'any' also on 403. 'soft' records every answer but 200 and 404.
 	 */
-	private async request(path: string, accept: string, notFoundOk: 'any' | 'soft'): Promise<RequestUrlResponse>;
-	private async request(path: string, accept: string, notFoundOk: true): Promise<RequestUrlResponse | null>;
-	private async request(path: string, accept: string, notFoundOk: false): Promise<RequestUrlResponse>;
-	private async request(path: string, accept: string, notFoundOk: boolean | 'any' | 'soft'): Promise<RequestUrlResponse | null> {
+	private async request(path: string, accept: string, notFoundOk: 'any' | 'soft'): Promise<SiteResponse>;
+	private async request(path: string, accept: string, notFoundOk: true): Promise<SiteResponse | null>;
+	private async request(path: string, accept: string, notFoundOk: false): Promise<SiteResponse>;
+	private async request(path: string, accept: string, notFoundOk: boolean | 'any' | 'soft'): Promise<SiteResponse | null> {
 		const url = new URL(path, ORIGIN);
 		// Safety guard: never anything but claude.ai/api/organizations/<your org>/...,
 		// the Claude Code session list (claude.ai/v1/code/sessions…), the account profile or who is signed in, and only GET.

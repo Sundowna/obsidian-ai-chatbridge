@@ -56,6 +56,17 @@ export interface EmptyAnswer { id: number; ok: true }
 /** What a fetch gives back once all its parts are in. */
 export interface FetchResult { status: number; headers: Record<string, string>; body: Uint8Array }
 
+/** What each request gives back once it is all in, without its id (a fetch: its parts put together). */
+export interface LinkAnswers {
+	fetch: FetchResult;
+	open: { page: string };
+	call: { answer: PageAnswer };
+	read: { value: string };
+	close: object;
+	status: { tabOpen: boolean };
+}
+export type LinkAnswer = LinkAnswers[LinkRequest['op']];
+
 // ---- base64, binary-safe, without Node's Buffer (the extension has none) --------------------
 
 export function toBase64(bytes: Uint8Array): string {

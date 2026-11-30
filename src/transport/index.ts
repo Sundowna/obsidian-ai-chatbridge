@@ -6,9 +6,10 @@ import type { LinkServer } from '../link/server';
 import type { LoginRef } from '../login';
 import { BrowserLinkTransport } from './browser-link';
 import { LoginWindowTransport } from './login-window';
+import { setTransportFactory } from './factory';
 import type { Transport } from './types';
 
-export type { PageAnswer, PageCall, PageSigning, PageValue, ReadyCheck, SiteValue, SitePage, SiteRequest, Transport, TransportKind } from './types';
+export type { PageAnswer, PageCall, PageSigning, PageValue, ReadyCheck, SiteValue, SitePage, SiteRequest, SiteResponse, Transport, TransportKind } from './types';
 
 let usesLink: (login: LoginRef) => boolean = () => false;
 let linkServer: () => LinkServer | null = () => null;
@@ -25,3 +26,5 @@ export function transportFor(login: LoginRef): Transport {
 	if (login.provider !== 'lumo' && usesLink(login)) return new BrowserLinkTransport(() => linkServer(), browserOf(login));
 	return new LoginWindowTransport(login);
 }
+
+setTransportFactory(transportFor);
