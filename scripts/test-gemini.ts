@@ -8,13 +8,13 @@ import { promptFileId, readPrompt, readPromptList, studioPictureBytes } from '..
 import { normalizeSettings } from '../src/migrate';
 import { ShapeError } from '../src/schema';
 import { TFile } from 'obsidian';
-import { emptyResult, fileGone, geminiFromRaw, googleAccountId, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, type Saved } from '../src/gemini/save';
+import { emptyResult, fileGone, geminiFromRaw, googleAccountId, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, writeLog, type Saved } from '../src/gemini/save';
 import type { GeminiChat, StudioPrompt } from '../src/gemini/types';
 import { MassMissingError } from '../src/missing-guard';
 import { tagAccount } from '../src/naming';
 import type { IndexEntry, ListItem } from '../src/types';
 import { noteHash } from '../src/versions';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 import { pictureUrl } from '../src/gemini/api';
 import { chatPictures, studioPictures } from '../src/gemini/transcript';
 import { isLinkImage, isLinkTarget } from '../src/link/sites';
@@ -69,6 +69,7 @@ function fakeVault() {
 		},
 		process: async (f: { path: string }, fn: (d: string) => string) => void files.set(f.path, fn(files.get(f.path) ?? '')),
 		...readWrite(files),
+		getFiles: lookupParts(files).getFiles,
 	};
 	return { files, vault };
 }
@@ -85,7 +86,7 @@ async function saveLoop() {
 		files.set(to, files.get(f.path)!);
 		files.delete(f.path);
 	};
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
+	const plugin = { app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile } }, settings, saveSettings: async () => undefined } as never;
 	const index: Record<string, IndexEntry> = {};
 	const day = (d: number) => `2026-03-${String(d).padStart(2, '0')}T10:00:00.000Z`;
 	const chatOf = (item: ListItem, answer: string): GeminiChat => ({ id: item.uuid, title: item.name, createdAt: item.created_at, updatedAt: item.updated_at, turns: [{ rid: 'r1', createdAt: item.created_at, prompt: `Question of ${item.name}`, answer }], raw: [] } as unknown as GeminiChat);
@@ -242,8 +243,49 @@ async function saveLoop() {
 		for (const p of [...files.keys()].filter((k) => k.includes('Porto') || k.includes('Lisbon'))) files.delete(p);
 	}
 
-	// Safety stop: many saved chats missing stops before anything is read or written.
+	// Renamed or moved without a vault rename event (Obsidian Sync shows a rename on another device
+	// as a delete plus a new file): found by chat ID before anything is restored, never saved twice.
 	settings.maxChatsPerRun = 0;
+	const relItems: ListItem[] = Array.from({ length: 12 }, (_, i) => ({ uuid: `m_rel${i}`, name: `Moved ${i}`, created_at: day(i + 1), updated_at: day(i + 1) }));
+	const rIndex: Record<string, IndexEntry> = {};
+	await run(relItems, rIndex);
+	const moveNote = (e: IndexEntry, to: string) => {
+		files.set(to, files.get(e.md)!);
+		files.delete(e.md);
+	};
+	const vaultSize = () => [...files.keys()].filter((p) => p !== settings.logPath).length;
+	const settled = vaultSize();
+	const renamed = Object.values(rIndex).slice(0, 3);
+	const oldPaths = renamed.map((e) => e.md);
+	renamed.forEach((e, i) => moveNote(e, `G/Chat/Renamed ${i}.md`));
+	const rr = await run(relItems, rIndex);
+	expect('relink: three notes renamed elsewhere are found by chat ID and relinked, not restored or read', rr.relinked === 3 && !rr.restored.length && !reads.length && vaultSize() === settled && renamed.every((e, i) => e.md === `G/Chat/Renamed ${i}.md`) && oldPaths.every((p) => !files.has(p)), JSON.stringify({ ...rr, reads }));
+	await writeLog(plugin, 'Gemini', settings.gemini[0]!, rr);
+	const logText = files.get(settings.logPath) ?? '';
+	expect('relink: the sync log line counts them', logText.includes('3 found in a new place'), logText.slice(-300));
+	const rAgain = await run(relItems, rIndex);
+	expect('relink: the next sync has nothing to look for', rAgain.relinked === 0 && !rAgain.restored.length && !reads.length && vaultSize() === settled);
+	// Your edited version saved as a copy carries the chat ID too: a deleted note is restored, never relinked to it.
+	const edited = Object.values(rIndex)[0]!;
+	const editedMd = edited.md;
+	const copyPath = editedMd.replace(/\.md$/, ' (my edits 2026-03-20 1000).md');
+	files.set(copyPath, files.get(editedMd)!);
+	files.delete(editedMd);
+	const re = await run(relItems, rIndex);
+	expect('relink: a deleted note is restored, never relinked to your "my edits" copy', re.relinked === 0 && re.restored.length === 1 && edited.md === editedMd && files.has(editedMd), JSON.stringify(re));
+	files.delete(copyPath);
+	const movedAway = Object.values(rIndex).slice(2);
+	movedAway.forEach((e) => moveNote(e, `Elsewhere/${e.md.split('/').pop()!}`));
+	let movedStop = '';
+	let rm = emptyResult();
+	try {
+		rm = await run(relItems, rIndex);
+	} catch (e) {
+		movedStop = String(e);
+	}
+	expect('relink: ten of twelve moved to another folder are all found, the guard does not stop, nothing saved twice', !movedStop && rm.relinked === 10 && !rm.restored.length && !reads.length && vaultSize() === settled && movedAway.every((e) => e.md.startsWith('Elsewhere/')), movedStop || JSON.stringify(rm));
+
+	// Safety stop: many saved chats missing stops before anything is read or written.
 	const many: ListItem[] = Array.from({ length: 12 }, (_, i) => ({ uuid: `m_${i}`, name: `Many ${i}`, created_at: day(i + 1), updated_at: day(i + 1) }));
 	const mIndex: Record<string, IndexEntry> = {};
 	await run(many, mIndex);
@@ -258,7 +300,7 @@ async function saveLoop() {
 	} catch (e) {
 		stop = e instanceof MassMissingError ? e.message : `other: ${String(e)}`;
 	}
-	expect('guard: ten of twelve missing stops the sync, nothing read or written', stop.startsWith('10 of 12 saved Gemini chats are not where the sync history says') && !reads.length && files.size === count, stop);
+	expect('guard: ten of twelve missing stops the sync, nothing read or written', stop.startsWith('10 of 12 saved Gemini chats are not in this vault') && stop.includes('looked for by chat ID') && stop.includes('still syncing') && !reads.length && files.size === count, stop);
 }
 
 // --- quick list for Gemini and AI Studio (quick-list.ts) ---------------------------------
@@ -394,7 +436,7 @@ async function geminiPictures() {
 	expect('pictures: one name per picture, by turn', chatPictures(chat).map((p) => p.name).join() === 'Gemini picture 1-1,Gemini picture 2-1');
 	const { settings } = normalizeSettings({});
 	const { files, vault } = fakeVault();
-	const plugin = { app: { vault, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+	const plugin = { app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
 	const index: Record<string, IndexEntry> = {};
 	const item: ListItem = { uuid: 'c_9', name: 'Brains', created_at: chat.createdAt, updated_at: chat.updatedAt };
 	const read = async (): Promise<Saved> => ({ createdAt: chat.createdAt, json: '{}', md: (link, pics) => renderGeminiTranscript(chat, link, true, pics), pictures: chatPictures(chat) });

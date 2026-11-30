@@ -1,6 +1,6 @@
 // One sync run: list -> filter -> fetch new/changed -> write files -> log.
 
-import { guardMissing } from './missing-guard';
+import { relinkMissing, webEntries } from './reindex';
 import type AIChatBridge from './main';
 import { withAccount } from './accounts';
 import type { ClaudeAccount } from './settings';
@@ -72,6 +72,8 @@ export interface SyncResult {
 	outputsRead?: number;
 	/** Chats whose deleted .json/.md were written again. */
 	restored: string[];
+	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
+	relinked: number;
 	/** Notes drawn before pasted text was shown, redrawn from their saved .json (issue #64). */
 	redrawn: string[];
 	/** Notes you had edited whose chat continued. */
@@ -213,7 +215,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 	const s = account.web;
 	const app = plugin.app;
 	const delayMs = Math.max(MIN_DELAY_SECONDS, plugin.settings.delaySeconds) * 1000;
-	const result: SyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], otherPlatforms: new Set(), foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], backfilledChats: 0, viewNotRead: [], oddChats: [], flagChanges: 0, restored: [], redrawn: [], edits: noEdits() };
+	const result: SyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], otherPlatforms: new Set(), foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], backfilledChats: 0, viewNotRead: [], oddChats: [], flagChanges: 0, restored: [], relinked: 0, redrawn: [], edits: noEdits() };
 	const odd = new OddChats();
 	if (nothingSelected(s)) return { ...result, nothingSelected: true };
 	// Paused after a 429: wait for the pause to end; the plugin retries by itself.
@@ -385,9 +387,10 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		result.unchanged = kept.length - todoAll.length;
 		const maxChats = plugin.settings.maxChatsPerRun;
 
-		// Before anything is written: many saved chats missing means a wrong sync history, not deletions.
-		const savedChats = Object.values(s.index).filter((entry) => !entry.archiveMove);
-		guardMissing('claude.ai chats', savedChats.length, savedChats.filter((e) => !exists(e.md) || !exists(e.json)).length);
+		// Before anything is written: missing chats are looked for by chat ID and relinked; many
+		// still missing means a wrong sync history or a vault still syncing, not deletions.
+		result.relinked = relinkMissing(app, 'claude.ai chats', webEntries(s.index), true);
+		if (result.relinked) await plugin.saveSettings();
 
 		// 4. Make sure the folders exist: both base folders, and (if mirroring)
 		//    one subfolder per project in scope inside each of them.
@@ -709,6 +712,7 @@ function addCloud(r: SyncResult, c: CloudSyncResult): void {
 	r.written.push(...c.written);
 	r.restored.push(...c.restored);
 	addRenames(r, c);
+	r.relinked += c.relinked;
 	r.edits.copies.push(...c.edits.copies);
 	r.edits.kept.push(...c.edits.kept);
 	r.filesSaved += c.filesSaved;
@@ -724,6 +728,7 @@ async function writeLog(plugin: AIChatBridge, account: ClaudeAccount, r: SyncRes
 	if (r.filteredOut) parts.push(`${r.filteredOut} skipped (other projects)`);
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
+	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.redrawn.length) parts.push(`${r.redrawn.length} older notes redrawn with their pasted text: ${r.redrawn.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));

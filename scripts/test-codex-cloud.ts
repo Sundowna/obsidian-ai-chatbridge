@@ -11,7 +11,7 @@ import { emptyCloudResult } from '../src/cloud/sync';
 import { codexCloudBeside, normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import { followRename } from '../src/follow';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 
 (globalThis as { window?: unknown }).window ??= globalThis;
 
@@ -200,6 +200,7 @@ const vault = {
 	create: async (p: string, data: string) => void files.set(p, data),
 	createBinary: async (p: string, data: ArrayBuffer) => void files.set(p, new TextDecoder().decode(data)),
 	...readWrite(files),
+	getFiles: lookupParts(files).getFiles,
 	adapter: { read: async (p: string) => files.get(p) ?? '' },
 };
 let threads: unknown[] = [];
@@ -232,7 +233,7 @@ const account = s.chatgpt[0]!;
 expect('settings: Codex cloud off by default, folder in the layout', account.web.codexCloud === false && account.web.codexCloudFolder === 'AI Chats/ChatGPT/Codex-Cloud');
 expect('settings: steps not kept by default', account.web.codexCloudSteps !== true);
 account.web.codexCloudSteps = true; // the tests below check the diff; the default is checked at the end
-const ctx = (): CodexCloudContext => ({ app: { vault } as never, settings: s, account, client: async () => (opens++, client), delayMs: 0, progress: () => undefined, save: async () => undefined, sleep: async () => undefined });
+const ctx = (): CodexCloudContext => ({ app: { vault, metadataCache: lookupParts(files).metadataCache } as never, settings: s, account, client: async () => (opens++, client), delayMs: 0, progress: () => undefined, save: async () => undefined, sleep: async () => undefined });
 
 threads = [thread(DONE, T0 + 90), thread(RUNNING, T0 + 200, { status: 'active', name: 'Busy' }), thread(EMPTY, T0 + 30, { name: null, originator: 'codex_work_web' })];
 turnsOf[DONE] = [t1];
@@ -310,9 +311,9 @@ let stopped = '';
 try {
 	await syncCodexCloud(ctx(), emptyCloudResult());
 } catch (e) {
-	stopped = e instanceof MassMissingError ? 'stop' : String(e);
+	stopped = e instanceof MassMissingError && e.message.includes('not in this vault') && e.message.includes('still syncing') ? 'stop' : String(e);
 }
-expect('guard: mass missing stops the run', stopped === 'stop', stopped);
+expect('guard: mass missing stops the run, saying the tasks are not in this vault', stopped === 'stop', stopped);
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll passed');
 if (failures) process.exit(1);

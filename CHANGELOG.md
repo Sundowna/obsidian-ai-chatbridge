@@ -5,6 +5,13 @@
 ### Changed
 - **Ready for translation** - every interface text (commands, settings, notices, dialogs) now comes from one English file, `src/i18n/locales/en.json`, and follows Obsidian's language. Nothing looks different yet: no other language is included. A missing translation always shows English.
 
+## 0.57.1 - 2026-11-30
+
+### Fixed
+- **Renamed on another computer, restored as a duplicate** - Obsidian Sync most likely shows a rename on another device as a delete plus a new file, so this computer never heard of the rename and the next sync wrote the note again under its old name. Now every sync first looks for missing chats by their chat ID (as **Refresh index** does) and points the sync history at where they are; only chats that are really gone are restored. A notice and the sync log say how many were found in a new place. Works for every source: claude.ai, ChatGPT, Claude Code and Codex cloud, the desktop apps, Gemini, AI Studio, Lumo and Hermes.
+- **Safety stop message** - when many saved chats are still missing after that look-up, the sync still stops, and now says they are not in this vault: wait until the vault has finished syncing (a new device), or check the folder.
+- **"My edits" copies** - Refresh index no longer takes your "(my edits …)" copy of a note for the note itself. Hermes notes are now found by Refresh index too.
+
 ## 0.57.0 - 2026-11-30
 
 ### Added

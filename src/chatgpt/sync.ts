@@ -1,7 +1,7 @@
 // Preserve each conversation capture before downloading its assets. The saved
 // index and capture journal let the next run continue after a stop.
 
-import { guardMissing } from '../missing-guard';
+import { relinkMissing, webEntries } from '../reindex';
 import { TFile, TFolder } from 'obsidian';
 import type AIChatBridge from '../main';
 import { loginRef, withAccount } from '../accounts';
@@ -60,6 +60,8 @@ export interface GptSyncResult {
 	leftForLater: number;
 	written: string[];
 	restored: string[];
+	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
+	relinked: number;
 	foldersCreated: string[];
 	filesSaved: number;
 	filesDeduped: number;
@@ -128,7 +130,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	const g = account.web;
 	const app = plugin.app;
 	const delayMs = Math.max(MIN_DELAY_SECONDS, s.delaySeconds) * 1000;
-	const result: GptSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], backfilledChats: 0, tooLong: [], oddChats: [], projectsCut: false, pendingAssets: 0, refreshedViews: 0, edits: noEdits(), listingRequests: 0, projectRequests: 0, fullLists: 0, incrementalLists: 0 };
+	const result: GptSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], backfilledChats: 0, tooLong: [], oddChats: [], projectsCut: false, pendingAssets: 0, refreshedViews: 0, edits: noEdits(), listingRequests: 0, projectRequests: 0, fullLists: 0, incrementalLists: 0 };
 	const odd = new OddChats();
 	if (nothingSelected(g)) {
 		// A waiting retry would otherwise come back here every second.
@@ -609,9 +611,10 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			await plugin.saveSettings();
 		};
 
-		// Before anything is written: many saved chats missing means a wrong sync history, not deletions.
-		const savedChats = Object.values(g.index).filter((entry) => !entry.archiveMove);
-		guardMissing('ChatGPT chats', savedChats.length, savedChats.filter((e) => !exists(e.md) || !exists(e.json)).length);
+		// Before anything is written: missing chats are looked for by chat ID and relinked; many
+		// still missing means a wrong sync history or a vault still syncing, not deletions.
+		result.relinked = relinkMissing(app, 'ChatGPT chats', webEntries(g.index), true);
+		if (result.relinked) await plugin.saveSettings();
 		if (observations && result.archive) {
 			await reconcileArchived(plugin, { items: catalog.filter((item) => !pending[item.uuid]), web: g, state: archiveState, filing, progress, rememberView: true }, result.archive);
 		} else if (observeArchive) await rememberArchiveObservations(plugin, g.index, seenInScope, (id) => observeArchive.get(id));
@@ -739,6 +742,7 @@ function addCodexCloud(r: GptSyncResult, c: CloudSyncResult): void {
 	r.written.push(...c.written);
 	r.restored.push(...c.restored);
 	addRenames(r, c);
+	r.relinked += c.relinked;
 	r.edits.copies.push(...c.edits.copies);
 	r.edits.kept.push(...c.edits.kept);
 }
@@ -752,6 +756,7 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	if (r.filteredOut) parts.push(`${r.filteredOut} skipped (other projects)`);
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
+	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.filesSaved) parts.push(`${r.filesSaved} files saved${r.backfilledChats ? ` (incl. files for ${r.backfilledChats} older chats)` : ''}`);
 	if (r.filesDeduped) parts.push(`${r.filesDeduped} files already there (not copied)`);
 	if (r.pendingAssets) parts.push(`${r.pendingAssets} known assets pending`);

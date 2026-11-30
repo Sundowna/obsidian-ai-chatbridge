@@ -14,7 +14,7 @@ import type { IndexEntry, ListItem } from '../src/types';
 import { addVersion, bodyOf, carryProperties, continues, withFlag, keepNoteAsVersion, keepVersion, noteHash, splitNote, versionPath, wasEdited, withVersionInfo, writeNote } from '../src/versions';
 import { findFile, freeFileName } from '../src/vaultio';
 import { followTitle, renamedStem } from '../src/title-follow';
-import { readWrite } from './fake-vault';
+import { lookupParts, readWrite } from './fake-vault';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -33,8 +33,9 @@ function fakeVault() {
 			files.set(p, d);
 		},
 		...readWrite(files),
+		getFiles: lookupParts(files).getFiles,
 	};
-	const app = { vault } as never;
+	const app = { vault, metadataCache: lookupParts(files).metadataCache } as never;
 	return { files, mtimes, app };
 }
 

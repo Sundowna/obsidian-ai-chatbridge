@@ -6,7 +6,8 @@ import { TFile } from 'obsidian';
 import { withAccount } from '../accounts';
 import { StopError } from '../api';
 import { appendLog } from '../log';
-import { guardMissing, MassMissingError } from '../missing-guard';
+import { MassMissingError } from '../missing-guard';
+import { relinkMissing, webEntries } from '../reindex';
 import { restoreNote, savedChat, type FromRaw } from '../restore';
 import { keepFlags } from '../gemini/save';
 import type AIChatBridge from '../main';
@@ -44,6 +45,8 @@ export interface LumoSyncResult {
 	leftForLater: number;
 	written: string[];
 	restored: string[];
+	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
+	relinked: number;
 	/** Files saved: your uploads and what Lumo made. */
 	filesSaved: number;
 	/** Files that could not be saved, with the reason. */
@@ -151,9 +154,10 @@ export async function saveLumoChats(
 		const known = g.index[it.uuid];
 		return !!known && !queued.has(it.uuid) && (!exists(known.json) || !exists(known.md));
 	};
-	// Before anything is written: many saved chats missing means a wrong sync history, not deletions.
-	const saved = Object.values(g.index);
-	guardMissing('Lumo chats', saved.length, saved.filter((e) => !exists(e.md) || !exists(e.json)).length);
+	// Before anything is written: missing chats are looked for by chat ID and relinked; many
+	// still missing means a wrong sync history or a vault still syncing, not deletions.
+	result.relinked = relinkMissing(app, 'Lumo chats', webEntries(g.index), true);
+	if (result.relinked) await plugin.saveSettings();
 	// A deleted note whose raw file is still there is written again from it; the rest is fetched.
 	const fromRaw: FromRaw = (raw, link, uuid) => noteOf(savedChat<LumoChat>(raw, uuid, 'messages'), link);
 	const recoveries: Todo[] = [];
@@ -265,7 +269,7 @@ export async function runLumoSync(plugin: AIChatBridge, account: LumoAccount, pr
 	const g = account.web;
 	const delayMs = Math.max(MIN_DELAY_SECONDS, s.delaySeconds) * 1000;
 	const wait = async (): Promise<void> => { await sleep(delayMs); };
-	const result: LumoSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], filesSaved: 0, filesSkipped: [], backfilledChats: 0, flagChanges: 0, failed: [], edits: noEdits() };
+	const result: LumoSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, filesSaved: 0, filesSkipped: [], backfilledChats: 0, flagChanges: 0, failed: [], edits: noEdits() };
 	if (nothingSelected(g)) return { ...result, nothingSelected: true };
 	let api: LumoApi | null = null;
 
@@ -339,13 +343,14 @@ function failureText(e: unknown): string {
 	return `${e.name}: ${e.message.slice(0, 160)}`;
 }
 
-async function writeLog(plugin: AIChatBridge, account: LumoAccount, r: LumoSyncResult): Promise<void> {
+export async function writeLog(plugin: AIChatBridge, account: LumoAccount, r: LumoSyncResult): Promise<void> {
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
 	if (r.filteredOut) parts.push(`${r.filteredOut} skipped (other projects)`);
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion`);
+	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved`);
 	if (r.backfilledChats) parts.push(`files added to ${r.backfilledChats} chat${r.backfilledChats === 1 ? '' : 's'} saved earlier`);
 	if (r.flagChanges) parts.push(`starred updated on ${r.flagChanges} note${r.flagChanges === 1 ? '' : 's'}`);
