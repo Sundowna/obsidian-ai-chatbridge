@@ -17,7 +17,8 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
-- **0.58:** 19 interface languages · ChatGPT login checked when you open the settings ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
+- **0.59:** your messages in a rounded box on the right, like the chat screens, also in notes saved before (switch: **General → Show your messages in a box**) · Claude's visual elements (pictures, diagrams, sources) shown inline ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+- **0.58:** 19 interface languages · ChatGPT login checked when you open the settings ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43)) · chat text shows as written
 - **0.57:** chats renamed at the source are renamed in your vault · renames from another computer found
 - **0.56:** Firefox add-on that stays installed · paired browsers named · coding tools start off
 - **0.55:** AI Studio code and pictures
