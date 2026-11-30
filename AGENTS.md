@@ -123,6 +123,8 @@ Follow Obsidian's **Developer Policies** and **Plugin Guidelines**. In particula
 - Use **bold** to indicate literal UI labels. Prefer "select" for interactions.
 - Use arrow notation for navigation: **Settings → Community plugins**.
 - Keep in-app strings short, consistent, and free of jargon.
+- Every interface text goes through `t()` from `src/i18n` with its English in `src/i18n/locales/en.json` (flat dotted keys, `{{placeholders}}`, plurals as `key_one`/`key_other`). Never hard-code a shown text; `npm run test:i18n` fails on one. Text written into the vault (notes, frontmatter, folder names), command IDs and log lines stay untranslated.
+- Write whole sentences as one key; put links or bold words inside with `appendText`/`textFragment` instead of gluing pieces together.
 
 ## Performance
 

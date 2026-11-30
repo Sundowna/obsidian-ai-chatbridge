@@ -7,6 +7,7 @@ import { probeAuthSession } from '../chatgpt/api';
 import { browserLoginSecretId, browserLoginText, checkBrowserLogin, SESSION_COOKIE_NAME } from '../chatgpt/browser-login';
 import { deviceUserAgent, hasLoginWindows, loginUserAgent } from '../login';
 import { loginRef } from '../accounts';
+import { appendText, t } from '../i18n';
 
 export class BrowserLoginModal extends Modal {
 	constructor(
@@ -21,48 +22,45 @@ export class BrowserLoginModal extends Modal {
 
 	onOpen(): void {
 		const { contentEl } = this;
-		this.titleEl.setText(`Use your browser's login – ${this.label}`);
+		this.titleEl.setText(t('login.browser.title', { account: this.label }));
 		contentEl.addClass('ccs-browser-login');
 		contentEl.createEl('p', {
 			cls: 'setting-item-description',
-			text: 'For accounts made with "Continue with Google": Google does not allow its sign-in inside apps, so sign in in your own browser and bring the login over. Do this on a computer.',
+			text: t('login.browser.intro'),
 		});
 
 		const steps = contentEl.createEl('ol', { cls: 'ccs-browser-login-steps' });
 		const step1 = steps.createEl('li');
-		step1.createSpan({ text: 'Open chatgpt.com in your browser and sign in, Google included. ' });
-		const open = step1.createEl('button', { text: 'Open chatgpt.com' });
+		const open = createEl('button', { text: t('login.browser.openSite') });
 		open.addEventListener('click', () => window.open('https://chatgpt.com/', '_blank'));
+		appendText(step1, 'login.browser.step1', { button: open });
 
-		steps.createEl('li', { text: 'On chatgpt.com, press F12. Firefox: Storage → Cookies → https://chatgpt.com. Chrome or Edge: Application → Cookies → https://chatgpt.com.' });
+		steps.createEl('li', { text: t('login.browser.step2') });
 
 		const step3 = steps.createEl('li');
-		step3.createSpan({ text: 'Find the row ' });
-		step3.createEl('code', { text: SESSION_COOKIE_NAME });
-		step3.createSpan({ text: ' ' });
-		const copyName = step3.createEl('button', { text: 'Copy name', attr: { 'aria-label': `Copy the name ${SESSION_COOKIE_NAME}` } });
+		const copyName = createEl('button', { text: t('login.browser.copyName'), attr: { 'aria-label': t('login.browser.copyNameLabel', { name: SESSION_COOKIE_NAME }) } });
 		copyName.addEventListener('click', () => {
-			void navigator.clipboard.writeText(SESSION_COOKIE_NAME).then(() => copyName.setText('Copied'));
+			void navigator.clipboard.writeText(SESSION_COOKIE_NAME).then(() => copyName.setText(t('login.browser.copied')));
 		});
-		step3.createSpan({ text: ' and paste it in the filter box. Most logins show two rows, ending in .0 and .1.' });
+		appendText(step3, 'login.browser.step3', { name: createEl('code', { text: SESSION_COOKIE_NAME }), button: copyName });
 
-		steps.createEl('li', { text: 'Double-click the Value of each row, copy it, and paste it in the matching box below. Then select "Check and save".' });
+		steps.createEl('li', { text: t('login.browser.step4') });
 
 		const secretBox = (name: string, desc: string, placeholder: string): HTMLInputElement => {
 			let el!: HTMLInputElement;
-			new Setting(contentEl).setName(name).setDesc(desc).addText((t) => {
-				el = t.inputEl;
+			new Setting(contentEl).setName(name).setDesc(desc).addText((text) => {
+				el = text.inputEl;
 				el.type = 'password';
 				el.autocomplete = 'off';
 				el.spellcheck = false;
-				t.setPlaceholder(placeholder);
+				text.setPlaceholder(placeholder);
 			});
 			return el;
 		};
-		const first = secretBox('Value of .0', 'Or of the only row, if there is just one. Starts with "eyJ".', 'eyJhbGciOi…');
-		const second = secretBox('Value of .1', 'Only if there are two rows. Both are kept in Obsidian\'s secret storage on this computer, never in your vault.', 'Empty if one row…');
+		const first = secretBox(t('login.browser.value0.name'), t('login.browser.value0.desc'), 'eyJhbGciOi…');
+		const second = secretBox(t('login.browser.value1.name'), t('login.browser.value1.desc'), t('login.browser.value1.placeholder'));
 		const input = { get value() { return browserLoginText(first.value, second.value); } };
-		contentEl.createEl('p', { cls: 'setting-item-description', text: 'If the login window is also signed in, the window wins.' });
+		contentEl.createEl('p', { cls: 'setting-item-description', text: t('login.browser.windowWins') });
 		const status = contentEl.createDiv({ cls: 'ccs-browser-login-status', attr: { 'aria-live': 'polite' } });
 
 		const ref = loginRef('chatgpt', this.account);
@@ -72,9 +70,9 @@ export class BrowserLoginModal extends Modal {
 			if (busy) return;
 			busy = true;
 			button.disabled = true;
-			button.setText('Checking…');
+			button.setText(t('login.browser.checking'));
 			status.removeClass('mod-success', 'mod-warning');
-			status.setText('Asking chatgpt.com…');
+			status.setText(t('login.browser.asking'));
 			try {
 				const pasted = input.value;
 				const r = await checkBrowserLogin(pasted, (cookie) => probeAuthSession(cookie, ua));
@@ -85,20 +83,20 @@ export class BrowserLoginModal extends Modal {
 					g.secretId = browserLoginSecretId(g.secretId, this.account.id);
 					this.app.secretStorage.setSecret(g.secretId, pasted.trim());
 					await this.plugin.saveSettings();
-					new Notice(`${this.label}: browser login saved. Sync now uses it.`);
+					new Notice(t('login.browser.saved', { account: this.label }));
 					this.done();
 					window.setTimeout(() => this.close(), 1200);
 				}
 			} finally {
 				busy = false;
 				button.disabled = false;
-				button.setText('Check and save');
+				button.setText(t('login.browser.checkAndSave'));
 			}
 		};
 		const actions = new Setting(contentEl);
-		actions.addButton((b) => b.setButtonText('Cancel').onClick(() => this.close()));
+		actions.addButton((b) => b.setButtonText(t('common.cancel')).onClick(() => this.close()));
 		actions.addButton((b) => {
-			b.setButtonText('Check and save').setCta().onClick(() => void check(b.buttonEl));
+			b.setButtonText(t('login.browser.checkAndSave')).setCta().onClick(() => void check(b.buttonEl));
 			for (const box of [first, second]) {
 				box.addEventListener('keydown', (e) => {
 					if (e.key === 'Enter') void check(b.buttonEl);

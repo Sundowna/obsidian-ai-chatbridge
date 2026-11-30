@@ -11,9 +11,10 @@ import { homeFolder, isPrivatePath, nodeRequire } from '../hermes/reader';
 import { expandHome, hostPlatform } from '../platform';
 import { hermesIcon } from './icons';
 import { HERMES, lastRunLine } from '../last-run';
-import { advanced, bindSyncButton, count, type PanelContext } from './fields';
+import { advanced, bindSyncButton, type PanelContext } from './fields';
 import { chatFolderSetting } from './chat-folder';
 import { ConfirmModal, NameModal } from './modals';
+import { appendText, t } from '../i18n';
 
 // Kept between redraws (every switch redraws the tab), so the last Refresh result and the
 // "New" tags stay until the next Refresh or until Obsidian restarts.
@@ -28,48 +29,49 @@ export function hermesTab(ctx: PanelContext, el: HTMLElement): void {
 	const save = () => ctx.plugin.saveSettings();
 
 	if (!nodeRequire()) {
-		new Setting(el).setName('Hermes Agent').setDesc('Hermes chats are read from the Hermes database on a computer, so they can only be synced in Obsidian on desktop.');
+		new Setting(el).setName(t('settings.hermes.name')).setDesc(t('settings.hermes.desktopOnly'));
 		return;
 	}
 
+	const total = h.profiles.reduce((n, p) => n + Object.keys(p.index).length, 0);
 	const top = new Setting(el)
 		.setName('')
-		.setDesc(`Chats from Hermes Agent (Nous Research), read from each profile's state.db. Read-only: Hermes' files are never changed. ${count(h.profiles.reduce((n, p) => n + Object.keys(p.index).length, 0), 'session')} saved.`);
+		.setDesc(t('settings.hermes.intro', { count: total, n: total.toLocaleString() }));
 	top.settingEl.addClass('ccs-primary-row');
 	top.nameEl.addClass('ccs-name-with-icon');
 	hermesIcon(top.nameEl);
-	top.nameEl.createSpan({ text: 'Hermes Agent' });
+	top.nameEl.createSpan({ text: t('settings.hermes.name') });
 	if (h.profiles.some((p) => p.enabled)) {
 		lastRunLine(top.infoEl, ctx.plugin.settings.lastRuns[HERMES]);
 		top.addButton((b) =>
-			bindSyncButton(ctx, b.setButtonText('Sync now').setCta().buttonEl, () => ctx.plugin.isSyncingHermes(), () => void ctx.plugin.syncHermes('manual').then(ctx.refresh)),
+			bindSyncButton(ctx, b.setButtonText(t('settings.hermes.syncNow')).setCta().buttonEl, () => ctx.plugin.isSyncingHermes(), () => void ctx.plugin.syncHermes('manual').then(ctx.refresh)),
 		);
 	}
 
-	chatFolderSetting(ctx, el, 'Hermes folder', 'Where Hermes chats are saved. Each profile gets a subfolder named after it.', { kind: 'hermes' });
+	chatFolderSetting(ctx, el, t('settings.hermes.folder.name'), t('settings.hermes.folder.desc'), { kind: 'hermes' });
 
 	profileList(ctx, el);
 
 	const more = advanced(ctx, el, 'hermes');
 	new Setting(more)
-		.setName('Python')
-		.setDesc("Only used when Obsidian has no built-in SQLite. Empty = Hermes' own Python (in its tools folder), else the first Python found on this computer.")
-		.addText((t) =>
-			t.setPlaceholder(hostPlatform() === 'win32' ? 'D:/AI/Hermes/tools/python-…/python.exe' : '/usr/bin/python3').setValue(h.pythonPath).onChange(async (v) => {
+		.setName('Python') // i18n-ignore: product name
+		.setDesc(t('settings.hermes.python.desc'))
+		.addText((field) =>
+			field.setPlaceholder(hostPlatform() === 'win32' ? 'D:/AI/Hermes/tools/python-…/python.exe' : '/usr/bin/python3').setValue(h.pythonPath).onChange(async (v) => {
 				h.pythonPath = v.trim();
 				await save();
 			}),
 		);
 	new Setting(more)
-		.setName('How it reads')
-		.setDesc('Each sync opens state.db read-only and copies a consistent snapshot (including the -wal file) to a temporary file with SQLite\'s backup function, reads that copy and deletes it. Sessions active in the last few minutes wait for the next sync (General → "Wait until a session is quiet"). Helper runs (subagents) follow General → "Include helper sessions".');
+		.setName(t('settings.hermes.howItReads.name'))
+		.setDesc(t('settings.hermes.howItReads.desc'));
 }
 
 const sessionsOf = (p: HermesProfile): number => Object.keys(p.index).length;
 
-const GONE_TEXT: Record<ProfileGone, string> = {
-	folder: 'Folder not found',
-	database: 'No state.db in this folder',
+const GONE_TEXT: Record<ProfileGone, () => string> = {
+	folder: () => t('settings.hermes.gone.folder'),
+	database: () => t('settings.hermes.gone.database'),
 };
 
 const clock = (d: Date): string => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -83,24 +85,24 @@ function profileList(ctx: PanelContext, el: HTMLElement): void {
 	// The first visit finds what is there, the same way Refresh does.
 	if (!h.profiles.length && addFoundProfiles(h.profiles, discoverProfiles())) void save();
 
-	const head = new Setting(el).setName('Profiles').setHeading();
+	const head = new Setting(el).setName(t('settings.hermes.profiles.heading')).setHeading();
 	head.settingEl.addClass('ccs-hermes-profiles-head');
 	const status = head.descEl.createSpan({ cls: 'ccs-hermes-refresh-status', attr: { 'aria-live': 'polite' } });
-	if (lastRefresh) status.setText(`${lastRefresh.text}. Checked at ${lastRefresh.time}.`);
-	head.addButton((b) => b.setButtonText('Add by path').setTooltip('Add a profile folder that is somewhere else').onClick(() => addByPath(ctx)));
+	if (lastRefresh) status.setText(t('settings.hermes.profiles.checkedAt', { summary: lastRefresh.text, time: lastRefresh.time }));
+	head.addButton((b) => b.setButtonText(t('settings.hermes.profiles.addByPath.button')).setTooltip(t('settings.hermes.profiles.addByPath.tooltip')).onClick(() => addByPath(ctx)));
 	head.addButton((b) => {
 		const button = b.buttonEl;
 		button.addClass('ccs-hermes-refresh');
-		b.setTooltip('Look for profiles again in HERMES_HOME and the Hermes profiles folder. New ones are added turned off.');
+		b.setTooltip(t('settings.hermes.profiles.refresh.tooltip'));
 		const icon = button.createSpan({ cls: 'ccs-glyph', attr: { 'aria-hidden': 'true' } });
 		setIcon(icon, 'refresh-cw');
-		const text = button.createSpan({ text: 'Refresh' });
+		const text = button.createSpan({ text: t('settings.hermes.profiles.refresh.button') });
 		b.onClick(async () => {
 			if (button.disabled) return;
 			button.disabled = true;
 			button.addClass('is-busy');
-			text.setText('Refreshing…');
-			status.setText('Looking for Hermes profiles…');
+			text.setText(t('settings.hermes.profiles.refresh.busy'));
+			status.setText(t('settings.hermes.profiles.refresh.looking'));
 			const started = Date.now();
 			// Let "Refreshing…" paint before the folder scan, which blocks while it runs.
 			await new Promise((r) => window.setTimeout(r, 0));
@@ -123,30 +125,30 @@ function profileList(ctx: PanelContext, el: HTMLElement): void {
 
 	if (!found.length) {
 		new Setting(el).setDesc(gone.size
-			? 'None of the saved profiles can be found right now. Select Refresh once Hermes is back, or add a profile by path.'
-			: 'No Hermes profiles found yet. Hermes keeps them in its home folder (HERMES_HOME, else ~/.hermes). Select Refresh after setting it up, or add one by path.');
+			? t('settings.hermes.profiles.allGone')
+			: t('settings.hermes.profiles.none'));
 	}
 
 	for (const profile of found) {
 		const row = new Setting(el)
 			.setName(profile.label)
-			.setDesc(`${profile.path} · ${count(sessionsOf(profile), 'session')} saved`)
-			.addToggle((t) =>
-				t.setValue(profile.enabled).onChange(async (v) => {
+			.setDesc(t('settings.hermes.profile.desc', { path: profile.path, count: sessionsOf(profile), n: sessionsOf(profile).toLocaleString() }))
+			.addToggle((toggle) =>
+				toggle.setValue(profile.enabled).onChange(async (v) => {
 					profile.enabled = v;
 					await save();
 					ctx.refresh();
 				}),
 			);
-		if (freshIds.has(profile.id)) row.nameEl.createSpan({ cls: 'ccs-picker-tag is-new', text: 'New' });
+		if (freshIds.has(profile.id)) row.nameEl.createSpan({ cls: 'ccs-picker-tag is-new', text: t('settings.hermes.profile.new') });
 		if (profile.enabled) {
 			row.addButton((b) =>
-				bindSyncButton(ctx, b.setButtonText('Sync').buttonEl, () => ctx.plugin.isSyncingHermes(profile.id), () => void ctx.plugin.syncHermes('manual', profile.id).then(ctx.refresh)),
+				bindSyncButton(ctx, b.setButtonText(t('settings.hermes.profile.sync')).buttonEl, () => ctx.plugin.isSyncingHermes(profile.id), () => void ctx.plugin.syncHermes('manual', profile.id).then(ctx.refresh)),
 			);
 		}
 		if (!sessionsOf(profile)) {
 			row.addExtraButton((b) =>
-				b.setIcon('trash-2').setTooltip('Remove from this list (nothing is deleted)').onClick(async () => {
+				b.setIcon('trash-2').setTooltip(t('settings.hermes.profile.forget.tooltip')).onClick(async () => {
 					removeProfile(h.profiles, profile);
 					freshIds.delete(profile.id);
 					await save();
@@ -167,8 +169,8 @@ function missingProfiles(ctx: PanelContext, el: HTMLElement, gone: Map<HermesPro
 	const h = ctx.plugin.settings.hermes;
 	const save = () => ctx.plugin.saveSettings();
 	const head = new Setting(el)
-		.setName('No longer found')
-		.setDesc('Syncing skips these and carries on with the others. Their saved notes stay in the vault. Leave one on if it may come back, or remove it from the list.')
+		.setName(t('settings.hermes.missing.heading'))
+		.setDesc(t('settings.hermes.missing.desc'))
 		.setHeading();
 	head.settingEl.addClass('ccs-hermes-missing-head');
 
@@ -176,12 +178,11 @@ function missingProfiles(ctx: PanelContext, el: HTMLElement, gone: Map<HermesPro
 		const saved = sessionsOf(profile);
 		const row = new Setting(el).setName(profile.label);
 		row.settingEl.addClass('ccs-hermes-missing');
-		row.descEl.appendText(`${profile.path} · `);
-		row.descEl.createSpan({ cls: 'ccs-hermes-missing-why', text: GONE_TEXT[why] });
-		row.descEl.appendText(` · ${count(saved, 'session')} saved`);
-		row.addToggle((t) =>
-			t
-				.setTooltip(profile.enabled ? 'On: synced again as soon as it is back' : 'Off: not synced, even if it comes back')
+		const whyEl = createSpan({ cls: 'ccs-hermes-missing-why', text: GONE_TEXT[why]() });
+		appendText(row.descEl, 'settings.hermes.missing.row', { path: profile.path, why: whyEl, count: saved, n: saved.toLocaleString() });
+		row.addToggle((toggle) =>
+			toggle
+				.setTooltip(profile.enabled ? t('settings.hermes.missing.toggle.on') : t('settings.hermes.missing.toggle.off'))
 				.setValue(profile.enabled)
 				.onChange(async (v) => {
 					profile.enabled = v;
@@ -190,7 +191,7 @@ function missingProfiles(ctx: PanelContext, el: HTMLElement, gone: Map<HermesPro
 				}),
 		);
 		row.addButton((b) =>
-			b.setButtonText('Remove').setTooltip('Remove from this list. Saved notes stay in the vault.').onClick(() => {
+			b.setButtonText(t('settings.hermes.missing.remove.button')).setTooltip(t('settings.hermes.missing.remove.tooltip')).onClick(() => {
 				const remove = async () => {
 					removeProfile(h.profiles, profile);
 					await save();
@@ -202,9 +203,9 @@ function missingProfiles(ctx: PanelContext, el: HTMLElement, gone: Map<HermesPro
 				}
 				new ConfirmModal(
 					ctx.app,
-					`Remove "${profile.label}" from the list?`,
-					`Its ${count(saved, 'saved session')} stay${saved === 1 ? 's' : ''} in the vault under ${h.folder}. The plugin forgets which chats it already saved from this profile, so if you add it again later, they are saved again as new notes.`,
-					'Remove',
+					t('settings.hermes.missing.confirm.title', { profile: profile.label }),
+					t('settings.hermes.missing.confirm.body', { count: saved, n: saved.toLocaleString(), folder: h.folder }),
+					t('settings.hermes.missing.remove.button'),
 					remove,
 				).open();
 			}),
@@ -217,14 +218,14 @@ function addByPath(ctx: PanelContext): void {
 	// "~" is the home folder, as a shell on macOS or Linux reads it.
 	const folderOf = (typed: string) => expandHome(typed, homeFolder()).replace(/[\\/]state\.db$/i, '');
 	new NameModal(ctx.app, {
-		title: 'Add a Hermes profile',
-		hint: `The profile folder that holds state.db, for example ${hostPlatform() === 'win32' ? 'D:/AI/Hermes/profiles/coder' : '~/.hermes/profiles/coder'}.`,
-		action: 'Add profile',
+		title: t('settings.hermes.add.title'),
+		hint: t('settings.hermes.add.hint', { example: hostPlatform() === 'win32' ? 'D:/AI/Hermes/profiles/coder' : '~/.hermes/profiles/coder' }),
+		action: t('settings.hermes.add.action'),
 		problem: (p) => {
 			const path = folderOf(p);
-			if (!path) return 'Enter a folder.';
-			if (isPrivatePath(path)) return 'Folders named Private are never read.';
-			if (h.profiles.some((x) => x.id === profileId(path))) return 'This profile is already in the list.';
+			if (!path) return t('settings.hermes.add.problem.empty');
+			if (isPrivatePath(path)) return t('settings.hermes.add.problem.private');
+			if (h.profiles.some((x) => x.id === profileId(path))) return t('settings.hermes.add.problem.duplicate');
 			return null;
 		},
 		submit: async (p) => {

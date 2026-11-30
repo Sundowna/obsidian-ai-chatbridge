@@ -383,3 +383,10 @@ The vault (with `.obsidian`) may be synced between computers by a tool with no i
 - [ ] Per entry: status, service, method and address, time and environment, "Plugin said: …", collapsible Response with headers and body (scrolls, selectable), **Copy** (Markdown for an issue, fenced body with json/html language); per account **Copy all** and **Clear** (confirm, warning tone); copy notice "Copied – remove personal data before pasting."
 - [ ] The open tab redraws at most once a second while errors arrive
 - [ ] Rate-limit pause, network retry and odd-chat skip proven through Lumo's and AI Studio's own syncs [code: lumo/sync.ts `runLumoSync`, studio/sync.ts `runStudioSync`, lumo/api.ts, studio/api.ts]: a dropped connection is tried again, a 429 starts the pause and the next run asks nothing while it lasts, one odd chat is skipped and named, the third in one run stops — `npm run test:lumo` (Lumo sync), `npm run test:browser-link` (AI Studio)
+
+## 15. Interface language [code: src/i18n, covered by `npm run test:i18n`]
+
+- [ ] Every interface text (commands, ribbon, status bar, settings, modals, notices, progress notice) comes from `src/i18n/locales/en.json` through `t()`; English output unchanged from before (user decision 2026-11-30: prepare for community translation, e.g. Weblate)
+- [ ] The language follows Obsidian's own language (`getLanguage()`); a regional code uses its base language (pt-BR → pt); a language without a file, a missing or an empty text shows English; plurals use `_one`/`_other` keys (i18next JSON v4)
+- [ ] A new language is one flat JSON file in `src/i18n/locales/` plus one line in `locales/index.ts`; the test fails for an unlisted file, a key English lacks, or a lost `{{placeholder}}`
+- [ ] Not translated on purpose: notes, frontmatter, folder and file names written into the vault, command IDs, log lines, thrown error texts (later step)

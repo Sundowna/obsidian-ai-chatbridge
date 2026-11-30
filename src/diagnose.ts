@@ -10,6 +10,7 @@ import { decodeMessage, encodeStrings } from './proto';
 import { isUuid } from './schema';
 import { claudeAuth } from './claude-auth';
 import { createNew, ensureFolder } from './vaultio';
+import { t } from './i18n';
 
 const OUT = DIAGNOSTICS_FOLDER;
 
@@ -19,7 +20,7 @@ export async function diagnoseActiveChat(plugin: AIChatBridge): Promise<void> {
 	const file = app.workspace.getActiveFile();
 	const uuid = file instanceof TFile ? (app.metadataCache.getFileCache(file)?.frontmatter?.uuid as unknown) : undefined;
 	if (!isUuid(uuid)) {
-		new Notice('Open a synced chat transcript first (its frontmatter has the chat UUID).');
+		new Notice(t('diagnose.openChat'));
 		return;
 	}
 	const account = s.claude.find((a) => a.web.index[uuid]) ?? s.claude[0]!;
@@ -56,9 +57,9 @@ export async function diagnoseActiveChat(plugin: AIChatBridge): Promise<void> {
 			lines.push(`- ${v.name}: status ${r.status}, ${r.contentType || 'no type'}, ${r.bytes.byteLength} bytes${note}, ${ids.size} distinct IDs → [[${outPath.split('/').pop()}]]`);
 		}
 		await createNew(app, `${OUT}/${stamp} ${uuid.slice(0, 8)} summary.md`, `---\nunread: true\n---\n\n${lines.join('\n')}\n`);
-		new Notice(`AI ChatBridge diagnostic done: ${variants.length} answers saved in ${OUT}.`, 10_000);
+		new Notice(t('diagnose.done', { answers: variants.length, folder: OUT }), 10_000);
 	} catch (e) {
 		const msg = e instanceof StopError ? e.message : redact(e instanceof Error ? e.message : String(e), getKey());
-		new Notice(`Diagnostic stopped: ${msg}`, 15_000);
+		new Notice(t('diagnose.stopped', { error: msg }), 15_000);
 	}
 }

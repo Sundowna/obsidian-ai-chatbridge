@@ -13,13 +13,14 @@ import { ConfirmModal, NameModal } from './modals';
 import { LINK_OPEN_PATH } from '../link/sites';
 import { bindSyncButton, type PanelContext } from './fields';
 import { forgetLogin } from '../login-check';
+import { t } from '../i18n';
 
 /** Opens the extension's page in your default browser (through a small page on 127.0.0.1). */
 export async function openInBrowser(plugin: AIChatBridge): Promise<boolean> {
 	await plugin.updateBrowserLink();
 	const port = plugin.browserLink.server?.port;
 	if (!port) {
-		new Notice('Browser link: choose "Browser link" as the login method of an account first.');
+		new Notice(t('settings.browserLink.notice.chooseMethodFirst'));
 		return false;
 	}
 	const url = `http://127.0.0.1:${port}${LINK_OPEN_PATH}`;
@@ -52,7 +53,7 @@ export function browserLinkState(plugin: AIChatBridge, account?: { web: { linkBr
 	return linkState(plugin.browserLink.server, pairedBrowsers(plugin).length > 0);
 }
 
-const SHORT: Record<LinkState, string> = { 'not-paired': 'Browser not paired', 'browser-closed': 'Browser closed', linked: '' };
+const SHORT = (s: LinkState): string => (s === 'not-paired' ? t('settings.browserLink.state.notPaired') : s === 'browser-closed' ? t('settings.browserLink.state.browserClosed') : '');
 
 /**
  * Whether an account can sync now, for the Overview card and the account pills: its login
@@ -61,27 +62,28 @@ const SHORT: Record<LinkState, string> = { 'not-paired': 'Browser not paired', '
 export async function accountReady(plugin: AIChatBridge, provider: Provider, account: AnyAccount): Promise<{ ok: boolean; text: string }> {
 	if (usesBrowserLink(provider, account as GeminiAccount)) {
 		const s = browserLinkState(plugin, account as GeminiAccount);
-		return { ok: s === 'linked', text: SHORT[s] };
+		return { ok: s === 'linked', text: SHORT(s) };
 	}
-	return { ok: await isLoggedIn(loginRef(provider, account)), text: 'Not logged in' };
+	return { ok: await isLoggedIn(loginRef(provider, account)), text: t('settings.browserLink.state.notLoggedIn') };
 }
 
-const METHOD_TEXT: Partial<Record<Provider, string>> = {
-	gemini: 'Google blocks sign-in inside apps, so for Google accounts the Browser link is the reliable way: the sync uses your own browser, where you are already logged in. It needs the ChatBridge extension in Chrome, Edge or Brave, and the browser open while syncing. Used for Gemini and AI Studio.',
-	claude: 'Made your claude.ai account with "Continue with Google"? Google blocks that sign-in inside apps, so choose the Browser link: the sync uses your own browser, where you are already logged in. It needs the ChatBridge extension in Chrome, Edge or Brave, and the browser open while syncing.',
-	chatgpt: 'Made your ChatGPT account with "Continue with Google"? Google blocks that sign-in inside apps, so choose the Browser link: the sync uses your own browser, where you are already logged in. It needs the ChatBridge extension in Chrome, Edge or Brave, and the browser open while syncing.',
+/** The login method's description; only for the providers that offer the Browser link. */
+const METHOD_TEXT: Partial<Record<Provider, () => string>> = {
+	gemini: () => t('settings.browserLink.method.desc.gemini'),
+	claude: () => t('settings.browserLink.method.desc.claude'),
+	chatgpt: () => t('settings.browserLink.method.desc.chatgpt'),
 };
 
 /** Login method of an account: the login window or the Browser link. Computers only; not for Lumo. */
 export function loginMethodSetting(ctx: PanelContext, el: HTMLElement, provider: Provider, account: { web: { loginMethod?: LoginMethod; linkBrowser?: string } }): void {
-	const text = METHOD_TEXT[provider];
+	const text = METHOD_TEXT[provider]?.();
 	if (!Platform.isDesktopApp || !text) return;
 	new Setting(el)
-		.setName('Login method')
+		.setName(t('settings.browserLink.method.name'))
 		.setDesc(text)
 		.addDropdown((d) =>
-			d.addOption('window', 'Login window (inside Obsidian)')
-				.addOption('browser', 'Browser link (your own browser)')
+			d.addOption('window', t('settings.browserLink.method.window'))
+				.addOption('browser', t('settings.browserLink.method.browser'))
 				.setValue(account.web.loginMethod === 'browser' ? 'browser' : 'window')
 				.onChange(async (v) => {
 					account.web.loginMethod = v as LoginMethod;
@@ -95,13 +97,13 @@ export function loginMethodSetting(ctx: PanelContext, el: HTMLElement, provider:
 	const bound = provider === 'gemini' ? web.userId : web.loginUser;
 	if (bound) {
 		new Setting(el)
-			.setName('Login check')
-			.setDesc(`This account belongs to ${web.loginEmail ?? 'the login it was first synced with'}. A sync that finds another login (in the browser or the login window) is skipped and says who is logged in. Switched on purpose? Accept the current login; the next sync takes it.`)
-			.addButton((b) => b.setButtonText('Accept this login').onClick(async () => {
+			.setName(t('settings.browserLink.loginCheck.name'))
+			.setDesc(t('settings.browserLink.loginCheck.desc', { login: web.loginEmail ?? t('settings.browserLink.loginCheck.firstLogin') }))
+			.addButton((b) => b.setButtonText(t('settings.browserLink.loginCheck.accept')).onClick(async () => {
 				if (provider === 'gemini') delete web.userId;
 				forgetLogin(web);
 				await ctx.plugin.saveSettings();
-				new Notice('The next sync takes the login it finds for this account.');
+				new Notice(t('settings.browserLink.loginCheck.accepted'));
 				ctx.refresh();
 			}));
 	}
@@ -111,12 +113,12 @@ export function loginMethodSetting(ctx: PanelContext, el: HTMLElement, provider:
 	const browsers = pairedBrowsers(ctx.plugin);
 	const server = ctx.plugin.browserLink.server;
 	new Setting(el)
-		.setName('Browser')
-		.setDesc('Which paired browser this account uses. For a personal and a work account on the same site, use two browsers or two browser profiles (each with the extension, each paired), and choose one here for each account. "Any" takes whichever is connected.')
+		.setName(t('settings.browserLink.browser.name'))
+		.setDesc(t('settings.browserLink.browser.desc'))
 		.addDropdown((d) => {
-			d.addOption('', 'Any connected browser');
-			for (const b of browsers) d.addOption(b.id, `${b.name}${server?.isLinked(b.id) ? ' (connected)' : ''}`);
-			if (account.web.linkBrowser && !browsers.some((b) => b.id === account.web.linkBrowser)) d.addOption(account.web.linkBrowser, 'A browser that is no longer paired');
+			d.addOption('', t('settings.browserLink.browser.any'));
+			for (const b of browsers) d.addOption(b.id, server?.isLinked(b.id) ? t('settings.browserLink.browser.connected', { name: b.name }) : b.name);
+			if (account.web.linkBrowser && !browsers.some((b) => b.id === account.web.linkBrowser)) d.addOption(account.web.linkBrowser, t('settings.browserLink.browser.noLongerPaired'));
 			d.setValue(account.web.linkBrowser ?? '').onChange(async (v) => {
 				if (v) account.web.linkBrowser = v;
 				else delete account.web.linkBrowser;
@@ -127,12 +129,12 @@ export function loginMethodSetting(ctx: PanelContext, el: HTMLElement, provider:
 		.addButton((b) => {
 			// Renames the chosen browser (on this computer); with "Any", there is none to rename.
 			const chosen = browsers.find((x) => x.id === account.web.linkBrowser);
-			b.setButtonText('Rename…').setDisabled(!chosen).onClick(() => {
+			b.setButtonText(t('settings.browserLink.browser.rename')).setDisabled(!chosen).onClick(() => {
 				if (!chosen) return;
 				new NameModal(ctx.app, {
-					title: 'Rename this browser',
-					hint: 'A name for this paired browser or browser profile, e.g. "Chrome" or "Edge (work)". Kept on this computer only.',
-					action: 'Rename',
+					title: t('settings.browserLink.rename.title'),
+					hint: t('settings.browserLink.rename.hint'),
+					action: t('settings.browserLink.rename.action'),
 					initial: chosen.name,
 					problem: (n) => browserNameProblem(n, browsers.filter((x) => x.id !== chosen.id).map((x) => x.name)),
 					submit: (n) => {
@@ -150,8 +152,8 @@ export function linkLoginRow(ctx: PanelContext, el: HTMLElement, provider: Provi
 	const state = browserLinkState(plugin, account as GeminiAccount);
 	const own = accountBrowser(plugin, account as GeminiAccount);
 	const ownName = own ? pairedBrowsers(plugin).find((b) => b.id === own)?.name : undefined;
-	const extra = `${ownName ? `Browser: ${ownName}.` : ''}${note() ? ` ${note()}` : ''}`.trim();
-	const row = new Setting(el).setName('Login').setDesc(`${LINK_STATE_TEXT[state]}${extra ? ` ${extra}` : ''}`);
+	const extra = `${ownName ? t('settings.browserLink.login.browserName', { name: ownName }) : ''}${note() ? ` ${note()}` : ''}`.trim();
+	const row = new Setting(el).setName(t('settings.browserLink.login.name')).setDesc(`${LINK_STATE_TEXT[state]}${extra ? ` ${extra}` : ''}`);
 	row.settingEl.addClass('ccs-primary-row');
 	row.settingEl.dataset.linkState = state;
 	lastRunLine(row.infoEl, plugin.settings.lastRuns[runKey(surface, provider, account.id)]);
@@ -165,21 +167,21 @@ export function linkLoginRow(ctx: PanelContext, el: HTMLElement, provider: Provi
 				delete tokens[own];
 				plugin.linkTokens().set(Object.keys(tokens).length ? JSON.stringify(tokens) : null);
 			} else plugin.linkTokens().set(null);
-			new Notice(own ? `Browser link: ${ownName ?? 'this browser'} unpaired.` : 'Browser link: unpaired. Syncs through your browser stop until you pair again.');
+			new Notice(own ? t('settings.browserLink.unpair.notice.one', { name: ownName ?? t('settings.browserLink.unpair.notice.thisBrowser') }) : t('settings.browserLink.unpair.notice.all'));
 			ctx.refresh();
 		};
 		const all = unpairForgetsAll(own, pairedBrowsers(plugin).length);
 		row.addButton((b) =>
-			b.setButtonText(all ? 'Unpair all browsers' : 'Unpair').onClick(() => {
+			b.setButtonText(all ? t('settings.browserLink.unpair.allButton') : t('settings.browserLink.unpair.button')).onClick(() => {
 				// Without a browser picked, Unpair forgets every paired browser: say so first when there are several.
 				if (!all) return unpair();
-				new ConfirmModal(ctx.app, 'Unpair all browsers?', `This account has no browser of its own ("Any connected browser"), so every paired browser (${pairedBrowsers(plugin).map((x) => x.name).join(', ')}) is forgotten and all Browser link accounts stop until you pair again. To add a browser, use "Pair another browser…" instead.`, 'Unpair all', unpair).open();
+				new ConfirmModal(ctx.app, t('settings.browserLink.unpair.confirm.title'), t('settings.browserLink.unpair.confirm.body', { browsers: pairedBrowsers(plugin).map((x) => x.name).join(', ') }), t('settings.browserLink.unpair.confirm.action'), unpair).open();
 			}),
 		);
 	}
 	row.addButton((b) =>
-		b.setButtonText('Open in browser')
-			.setTooltip("Opens the extension's page in your default browser, which also starts the browser")
+		b.setButtonText(t('settings.browserLink.openInBrowser.button'))
+			.setTooltip(t('settings.browserLink.openInBrowser.tooltip'))
 			.onClick(() => void openInBrowser(plugin)),
 	);
 	// Always offered: a second browser (a work profile, say) is paired from here without unpairing the first.
@@ -189,7 +191,7 @@ export function linkLoginRow(ctx: PanelContext, el: HTMLElement, provider: Provi
 	});
 	if (state !== 'not-paired') {
 		row.addButton((b) => {
-			b.setButtonText('Sync now');
+			b.setButtonText(t('settings.browserLink.syncNow'));
 			if (state === 'linked') b.setCta();
 			bindSyncButton(ctx, b.buttonEl, () => plugin.isSyncing(provider, account.id), () => void plugin.syncAccount(provider, account, surface).then(ctx.refresh));
 		});
@@ -211,12 +213,12 @@ export class PairBrowserModal extends Modal {
 
 	private async show(): Promise<void> {
 		const { contentEl } = this;
-		this.setTitle('Pair your browser');
+		this.setTitle(t('settings.browserLink.pair.title'));
 		contentEl.addClass('ccs-pair-browser');
 		await this.plugin.updateBrowserLink();
 		const server = this.plugin.browserLink.server;
 		if (!server) {
-			contentEl.createEl('p', { text: 'The Browser link could not start on this computer. Choose "Browser link" as the login method of a Google account first, then try again.' });
+			contentEl.createEl('p', { text: t('settings.browserLink.pair.noServer') });
 			return;
 		}
 		const before = new Set(server.pairedBrowsers());
@@ -224,29 +226,29 @@ export class PairBrowserModal extends Modal {
 		const suggested = this.account?.web.linkBrowser ? this.plugin.browserNames()[this.account.web.linkBrowser] : undefined;
 		this.plugin.pendingBrowserName = suggested ?? `Browser ${before.size + 1}`;
 		new Setting(contentEl)
-			.setName('Name of this browser')
-			.setDesc('So you can tell your browsers apart, e.g. "Chrome personal" or "Edge work".')
-			.addText((t) => t.setValue(this.plugin.pendingBrowserName ?? '').onChange((v) => { this.plugin.pendingBrowserName = v.trim() || null; }));
+			.setName(t('settings.browserLink.pair.browserName.name'))
+			.setDesc(t('settings.browserLink.pair.browserName.desc'))
+			.addText((field) => field.setValue(this.plugin.pendingBrowserName ?? '').onChange((v) => { this.plugin.pendingBrowserName = v.trim() || null; }));
 		const code = server.newPairingCode();
 		const steps = contentEl.createEl('ol');
-		steps.createEl('li', { text: 'Install the ChatBridge extension in your browser (see "Browser link" in the plugin\'s README).' });
-		steps.createEl('li', { text: 'Select "Open in browser" below: the extension\'s page opens there.' });
-		steps.createEl('li', { text: 'Paste this code there and press Enter. It works once, for 5 minutes.' });
+		steps.createEl('li', { text: t('settings.browserLink.pair.step.install') });
+		steps.createEl('li', { text: t('settings.browserLink.pair.step.open') });
+		steps.createEl('li', { text: t('settings.browserLink.pair.step.paste') });
 		new Setting(contentEl)
-			.setName('Extension page')
-			.setDesc('Opens in your default browser. Keep that browser open while Obsidian syncs.')
-			.addButton((b) => b.setButtonText('Open in browser').setCta().onClick(() => void openInBrowser(this.plugin)));
+			.setName(t('settings.browserLink.pair.extensionPage.name'))
+			.setDesc(t('settings.browserLink.pair.extensionPage.desc'))
+			.addButton((b) => b.setButtonText(t('settings.browserLink.openInBrowser.button')).setCta().onClick(() => void openInBrowser(this.plugin)));
 		new Setting(contentEl)
-			.setName('Pairing code')
+			.setName(t('settings.browserLink.pair.code.name'))
 			.setDesc(code)
 			.addButton((b) =>
-				b.setButtonText('Copy').onClick(async () => {
+				b.setButtonText(t('settings.browserLink.pair.code.copy')).onClick(async () => {
 					await navigator.clipboard.writeText(code);
-					b.setButtonText('Copied');
+					b.setButtonText(t('settings.browserLink.pair.code.copied'));
 				}),
 			)
 			.descEl.addClass('ccs-pair-code');
-		const status = contentEl.createEl('p', { cls: 'ccs-pair-status', text: 'Waiting for your browser…' });
+		const status = contentEl.createEl('p', { cls: 'ccs-pair-status', text: t('settings.browserLink.pair.status.waiting') });
 		const started = Date.now();
 		this.timer = window.setInterval(() => {
 			const added = server.pairedBrowsers().find((b) => !before.has(b) && server.isLinked(b));
@@ -258,12 +260,12 @@ export class PairBrowserModal extends Modal {
 					this.account.web.linkBrowser = added;
 					void this.plugin.saveSettings();
 				}
-				status.setText('Linked. You can close this window.');
+				status.setText(t('settings.browserLink.pair.status.linked'));
 				status.addClass('is-ok');
 				this.stopTimer();
 				window.setTimeout(() => this.close(), 1500);
 			} else if (Date.now() - started > 5 * 60_000) {
-				status.setText('The code has run out. Close this window and select "Pair browser…" again.');
+				status.setText(t('settings.browserLink.pair.status.expired'));
 				this.stopTimer();
 			}
 		}, 500);

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Ready for translation** - every interface text (commands, settings, notices, dialogs) now comes from one English file, `src/i18n/locales/en.json`, and follows Obsidian's language. Nothing looks different yet: no other language is included. A missing translation always shows English.
+
 ## 0.57.1 - 2026-11-30
 
 ### Fixed

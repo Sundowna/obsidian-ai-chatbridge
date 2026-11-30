@@ -14,6 +14,7 @@ import { hermesIcon, providerIcon } from './icons';
 import { overviewTab } from './overview-tab';
 import { forgetProjectLists } from './project-picker';
 import { providerTab, type ProviderState } from './provider-tab';
+import { t } from '../i18n';
 
 type Tab = 'overview' | Provider | 'hermes' | 'memory' | 'general' | 'errors';
 
@@ -66,15 +67,15 @@ export class AIChatBridgeSettingTab extends PluginSettingTab {
 		containerEl.addClass('ccs-settings');
 
 		const bar = containerEl.createDiv({ cls: 'ccs-tabs', attr: { role: 'tablist' } });
-		this.tabButton(bar, 'overview', 'Overview');
+		this.tabButton(bar, 'overview', t('settings.tab.overview'));
 		this.tabButton(bar, 'claude', 'Claude');
 		this.tabButton(bar, 'chatgpt', 'ChatGPT');
 		this.tabButton(bar, 'lumo', 'Lumo');
 		this.tabButton(bar, 'gemini', 'Gemini');
 		this.tabButton(bar, 'hermes', 'Hermes');
-		this.tabButton(bar, 'memory', 'Memory');
-		this.tabButton(bar, 'general', 'General');
-		this.tabButton(bar, 'errors', 'Error logs');
+		this.tabButton(bar, 'memory', t('settings.tab.memory'));
+		this.tabButton(bar, 'general', t('settings.tab.general'));
+		this.tabButton(bar, 'errors', t('settings.tab.errors'));
 
 		const ctx: PanelContext = {
 			app: this.app,

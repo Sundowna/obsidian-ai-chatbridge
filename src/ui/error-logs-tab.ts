@@ -4,9 +4,10 @@ import { Notice, setIcon } from 'obsidian';
 import { clearErrors, entryMarkdown, errorEntries, errorLogAccounts, type ErrorEntry } from '../error-log';
 import { ConfirmModal } from './modals';
 import type { PanelContext } from './fields';
+import { t } from '../i18n';
 
-export const ERROR_LOG_WARNING = 'Remove all personal data (email addresses, names, chat titles and chat text) before you paste this into a GitHub issue. Cookies and login keys are removed automatically.';
-export const ERROR_LOG_EMPTY = 'No errors saved for this account.';
+export const ERROR_LOG_WARNING = t('errorLogs.warning');
+export const ERROR_LOG_EMPTY = t('errorLogs.empty');
 
 /** Which account is shown; kept while the settings window is open. */
 export interface ErrorLogsState {
@@ -16,9 +17,9 @@ export interface ErrorLogsState {
 async function copy(text: string): Promise<void> {
 	try {
 		await navigator.clipboard.writeText(text);
-		new Notice('Copied – remove personal data before pasting.');
+		new Notice(t('errorLogs.copied'));
 	} catch {
-		new Notice('Could not copy to the clipboard.');
+		new Notice(t('errorLogs.copyFailed'));
 	}
 }
 
@@ -30,19 +31,19 @@ function when(iso: string): string {
 function entryBlock(el: HTMLElement, e: ErrorEntry, title: string): void {
 	const box = el.createDiv({ cls: 'ccs-errorlog-entry' });
 	const head = box.createDiv({ cls: 'ccs-errorlog-head' });
-	const status = e.status === null ? 'no answer' : String(e.status);
+	const status = e.status === null ? t('errorLogs.noAnswer') : String(e.status);
 	head.createSpan({ cls: 'ccs-errorlog-status', text: status });
 	head.createSpan({ cls: 'ccs-errorlog-line', text: `${e.service} · ${e.method} ${e.url}` });
-	const b = head.createEl('button', { cls: 'ccs-errorlog-copy', attr: { 'aria-label': 'Copy this error' } });
+	const b = head.createEl('button', { cls: 'ccs-errorlog-copy', attr: { 'aria-label': t('errorLogs.copyOne') } });
 	setIcon(b.createSpan(), 'copy');
-	b.createSpan({ text: 'Copy' });
+	b.createSpan({ text: t('errorLogs.copy') });
 	b.addEventListener('click', () => void copy(entryMarkdown(e, title)));
 	box.createDiv({ cls: 'ccs-errorlog-meta', text: `${when(e.at)} · ${e.env}` });
-	if (e.message) box.createDiv({ cls: 'ccs-errorlog-meta', text: `Plugin said: ${e.message}` });
+	if (e.message) box.createDiv({ cls: 'ccs-errorlog-meta', text: t('errorLogs.pluginSaid', { message: e.message }) });
 	const headers = Object.entries(e.headers);
 	if (!headers.length && !e.body) return;
 	const details = box.createEl('details');
-	details.createEl('summary', { text: `Response${e.body ? ` (${(e.bodyBytes / 1024).toFixed(1)} KB)` : ''}` });
+	details.createEl('summary', { text: e.body ? t('errorLogs.responseSize', { size: (e.bodyBytes / 1024).toFixed(1) }) : t('errorLogs.response') });
 	if (headers.length) details.createEl('pre', { cls: 'ccs-errorlog-pre', text: headers.map(([k, v]) => `${k}: ${v}`).join('\n') });
 	if (e.body) details.createEl('pre', { cls: 'ccs-errorlog-pre', text: e.body });
 }
@@ -58,7 +59,7 @@ export function errorLogsTab(ctx: PanelContext, el: HTMLElement, state: ErrorLog
 	const current = accounts.find((a) => keyOf(a) === state.key) ?? accounts.find((a) => a.count > 0) ?? accounts[0]!;
 	state.key = keyOf(current);
 
-	const pills = el.createDiv({ cls: 'ccs-account-pills', attr: { role: 'tablist', 'aria-label': 'Accounts' } });
+	const pills = el.createDiv({ cls: 'ccs-account-pills', attr: { role: 'tablist', 'aria-label': t('errorLogs.accounts') } });
 	for (const a of accounts) {
 		const active = a === current;
 		const pill = pills.createEl('button', { cls: 'ccs-account-pill', attr: { role: 'tab', 'aria-selected': String(active) } });
@@ -73,13 +74,13 @@ export function errorLogsTab(ctx: PanelContext, el: HTMLElement, state: ErrorLog
 
 	const entries = errorEntries(current.source);
 	const bar = el.createDiv({ cls: 'ccs-errorlog-bar' });
-	bar.createSpan({ cls: 'ccs-errorlog-meta', text: entries.length ? `${entries.length} saved (the last 20 are kept)` : ERROR_LOG_EMPTY });
+	bar.createSpan({ cls: 'ccs-errorlog-meta', text: entries.length ? t('errorLogs.saved', { entries: entries.length }) : ERROR_LOG_EMPTY });
 	if (!entries.length) return;
-	const all = bar.createEl('button', { text: 'Copy all' });
+	const all = bar.createEl('button', { text: t('errorLogs.copyAll') });
 	all.addEventListener('click', () => void copy(entries.map((e) => entryMarkdown(e, current.title)).join('\n\n')));
-	const clear = bar.createEl('button', { text: 'Clear', cls: 'mod-warning' });
+	const clear = bar.createEl('button', { text: t('errorLogs.clear'), cls: 'mod-warning' });
 	clear.addEventListener('click', () => {
-		new ConfirmModal(ctx.app, `Clear the error log of ${current.title}?`, `The ${entries.length} saved errors are deleted. This cannot be undone.`, 'Clear', async () => {
+		new ConfirmModal(ctx.app, t('errorLogs.confirm.title', { account: current.title }), t('errorLogs.confirm.body', { entries: entries.length }), t('errorLogs.clear'), async () => {
 			await clearErrors(current.source);
 			ctx.refresh();
 		}).open();

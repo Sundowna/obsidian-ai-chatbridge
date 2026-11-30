@@ -5,6 +5,7 @@
 
 import { normalizePath, Notice, TFile, TFolder, type App } from 'obsidian';
 import type { Settings } from './settings';
+import { t } from './i18n';
 
 /** Bumped when another rename is added; the settings remember the last one done. */
 export const SYSTEM_NAMES_VERSION = 1;
@@ -99,8 +100,8 @@ export async function renameOldSystemFiles(app: App, s: Settings): Promise<boole
 	s.logPath = failed.some((f) => f.from === normalizePath(s.logPath)) ? s.logPath : plan.logPath;
 	s.systemNames = SYSTEM_NAMES_VERSION;
 	if (done.length || failed.length) {
-		const lines = [`AI ChatBridge: system files now start with "_", so you can leave them out of the graph. Renamed ${done.length}.`];
-		if (failed.length) lines.push(`Left as they are (the new name is taken or renaming failed): ${failed.map((f) => f.from).join(', ')}`);
+		const lines = [t('main.systemNames.renamed', { count: done.length })];
+		if (failed.length) lines.push(t('main.systemNames.leftAsTheyAre', { paths: failed.map((f) => f.from).join(', ') }));
 		new Notice(lines.join('\n'), 15_000);
 	}
 	return true;
