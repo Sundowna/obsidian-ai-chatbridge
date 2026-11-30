@@ -10,6 +10,7 @@
 import { requestUrl, RequestUrlResponse } from 'obsidian';
 import { StopError } from '../api';
 import { cookieHeader, cookieValue, deviceUserAgent, loginUserAgent, noteLoginAccepted, type LoginRef } from '../login';
+import { loginStopText } from '../login-error';
 import { BrowserLinkUnavailable } from '../link/errors';
 import { transportFor, type Transport } from '../transport';
 import { checkGptFileInfo, isChatId, isFileId, isGptFileGone, isMessageId } from './schema';
@@ -400,8 +401,8 @@ export class GptApi {
 		}
 		const s = res.status;
 		if (s !== 200) await recordFetchAnswer(this.source, 'ChatGPT', 'GET', `${ORIGIN}/ (login window)`, res, `start page answered ${s}`, this.secrets);
-		if (s === 401) throw new StopError('chatgpt.com answered 401 (not logged in). Log in to ChatGPT again in the plugin settings.');
-		if (s === 403) throw new StopError('chatgpt.com answered 403 (forbidden). Login expired, or Cloudflare blocked the request – log in again.');
+		if (s === 401) throw new StopError(loginStopText('ChatGPT', 401));
+		if (s === 403) throw new StopError(loginStopText('ChatGPT', 403));
 		if (s === 429) throw new GptRateLimitError(retryDeadline(res.headers.get('retry-after') ?? ''));
 		if (s !== 200) throw new StopError(`chatgpt.com answered ${s} – unexpected, so the sync stopped.`);
 		return res.text();
@@ -457,13 +458,13 @@ export class GptApi {
 		}
 		const s = res.status;
 		if (s !== 200 && !(s === 404 && notFoundOk)) recordAnswer(this.source, 'ChatGPT', method, url.toString(), res, `chatgpt.com answered ${s}`, this.secrets);
-		if (s === 401) throw new StopError('chatgpt.com answered 401 (not logged in). Log in to ChatGPT again in the plugin settings.');
+		if (s === 401) throw new StopError(loginStopText('ChatGPT', 401));
 		// One file refused with a JSON 403 ({"detail":"Forbidden"}, issue #48) while the chat itself
 		// loaded: skip only that file (retried later). A Cloudflare page (HTML) or any other 403 still stops.
 		if (s === 403 && FILE_INFO.test(url.pathname) && header(res.headers, 'content-type').includes('application/json')) {
 			throw new BlockedLinkError('chatgpt.com refused this file (403), will retry');
 		}
-		if (s === 403) throw new StopError('chatgpt.com answered 403 (forbidden). Login expired, or Cloudflare blocked the request – log in again.');
+		if (s === 403) throw new StopError(loginStopText('ChatGPT', 403));
 		if (s === 429) throw new GptRateLimitError(retryDeadline(header(res.headers, 'retry-after')));
 		if (s === 404 && notFoundOk) return null;
 		// One Library file it cannot serve (seen: 415 "Could not resolve file URL"): skip only that file, retried later.

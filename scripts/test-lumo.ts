@@ -16,6 +16,7 @@ import { netRetry } from '../src/net-retry';
 import { artifactFileName, artifactKey, assetKey, collectFiles, decryptAsset, extraKey, type CollectedFiles } from '../src/lumo/assets';
 import { unpack } from '../src/lumo/msgpack';
 import { StopError } from '../src/api';
+import { loginStopText } from '../src/login-error';
 import { ShapeError } from '../src/schema';
 import { followRename } from '../src/follow';
 import type { LumoChat, LumoWireAsset } from '../src/lumo/types';
@@ -551,7 +552,7 @@ async function loginRowParity(): Promise<void> {
 			const la = { provider: 'lumo' as const, id: `p-lumo-${status}` };
 			use('AUTH-uid-1', { ready: true, sessions: JSON.stringify([JSON.stringify({ UID: 'uid-1', blob: 'x' })]), call: { status, text: '' } });
 			const l3 = await rejection(LumoApi.connect(la));
-			expect(`parity Lumo: the API answers ${status}: refused`, l3 instanceof StopError && new RegExp(`answered ${status}`).test(l3.message) && loginRefused(la), l3?.message);
+			expect(`parity Lumo: the API answers ${status}: refused`, l3 instanceof StopError && l3.message === loginStopText('Lumo', status) && loginRefused(la), l3?.message);
 		}
 	} finally {
 		if (keepElectron === undefined) delete g.electron;

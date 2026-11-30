@@ -7,6 +7,7 @@
 - **Gemini and Lumo offline** - a sync while offline, with a page too slow to open, or during an outage no longer makes the login row say that Google or Lumo did not accept the stored login. That warning now needs the site's own answer (its sign-in page, or a 401/403), as for ChatGPT and claude.ai. The sync still stops and says why ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
 
 ### Changed
+- **One message for login errors** - when claude.ai, ChatGPT, Gemini, AI Studio or Lumo stops a sync with error 401 or 403, the message is now the same everywhere: the site, the error code, that it is usually the login (select **Log out**, then **Log in**), and that the **Error logs** tab shows what the site answered if the error stays ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43))
 - **More tests** - from the fresh-eyes audit: the login row itself ("Checking…", one check per session, none while syncing or paused, live updates), which requests tell it and which do not, and Lumo's 401/403 during a sync.
 
 ## 0.58.2 - 2026-11-30

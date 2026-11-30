@@ -6,6 +6,7 @@
 
 import { RateLimitError, StopError } from '../api';
 import { isLoggedIn, lastOpenFailure, noteLoginAccepted, openHiddenPage, type HiddenPage, type LoginRef } from '../login';
+import { loginStopText } from '../login-error';
 import { recordError, type ErrorSource } from '../error-log';
 import { NetworkFailure, sendWithRetry, triedText } from '../net-retry';
 import { retryDeadline } from '../rate-limit';
@@ -151,8 +152,7 @@ export class LumoApi {
 		if (goneOk && (res.status === 404 || res.status === 422)) return null;
 		if (res.status !== 200) recordError(this.source, { service: 'Lumo', method: 'GET', url: url.toString(), status: res.status, headers: res.headers, body: res.text, message: `Lumo answered ${res.status}`, secrets: [this.page.uid] });
 		if ((res.status === 401 || res.status === 403) && this.login) noteLoginAccepted(this.login, false);
-		if (res.status === 401) throw new StopError('Lumo answered 401 (not logged in). Log in to Lumo again in the plugin settings.');
-		if (res.status === 403) throw new StopError('Lumo answered 403 (forbidden). Log in to Lumo again in the plugin settings.');
+		if (res.status === 401 || res.status === 403) throw new StopError(loginStopText('Lumo', res.status));
 		if (res.status === 429) throw new RateLimitError('Lumo', retryDeadline(retryAfter(res.headers)));
 		let body: unknown;
 		try {

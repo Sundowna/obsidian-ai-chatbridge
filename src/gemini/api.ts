@@ -7,6 +7,7 @@
 import { RateLimitError, StopError } from '../api';
 import { googleCookies } from '../cookies';
 import { lastOpenFailure, noteLoginAccepted, type LoginRef, type PastedCookies } from '../login';
+import { loginStopText } from '../login-error';
 import { recordError, type ErrorSource } from '../error-log';
 import { transportFor, type PageAnswer, type SitePage, type Transport } from '../transport';
 import { googleAccountId } from './save';
@@ -179,7 +180,7 @@ export class GeminiApi {
 		}
 		if (res.status !== 200) recordError(this.source, { service: 'Gemini', method: 'POST', url: `https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=${rpcId}`, status: res.status, headers: res.headers, body: res.text, message: `Gemini answered ${res.status}` });
 		if ((res.status === 401 || res.status === 403) && this.login) noteLoginAccepted(this.login, false);
-		if (res.status === 401 || res.status === 403) throw new StopError(`Gemini answered ${res.status} (not logged in). Log in to Google again in the plugin settings.`);
+		if (res.status === 401 || res.status === 403) throw new StopError(loginStopText('Gemini', res.status));
 		if (res.status === 429) throw new RateLimitError('Gemini', retryDeadline(retryAfter(res.headers)));
 		if (res.status !== 200) throw new StopError(`Gemini answered ${res.status}, so the sync stopped.`);
 		return batchPayload(res.text, rpcId);

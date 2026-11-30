@@ -24,6 +24,7 @@ import { runSync } from '../src/sync';
 import { runGptSync } from '../src/chatgpt/sync';
 import { asFirefoxHeaders, isGoogleSignIn, loginChecked, loginRefused, logout, noteLoginAccepted, onLoginNoted, openLogin } from '../src/login';
 import { checkStoredLogin } from '../src/stored-login';
+import { loginStopText } from '../src/login-error';
 import { fakeElectron } from './fake-electron';
 import { loginStatusText } from '../src/ui/login-status';
 import { isLinkOpenPage, LINK_OPEN_PATH } from '../src/link/sites';
@@ -592,6 +593,9 @@ async function testLoginRowParity() {
 		const api = new ClaudeApi(ORG, () => 'session-key', { provider: 'claude', accountId: cl.id }, { request: async () => answer(status, '[]') }, cl);
 		const e = await rejection(api.get(api.listPath(0)));
 		expect('parity Claude: a 401 stops the sync and the row learns claude.ai refused the login', e instanceof StopError && loginRefused(cl), e?.message);
+		expect('one login message: claude.ai 401 says it like every site', e?.message === loginStopText('claude.ai', 401), e?.message);
+		const text = loginStopText('claude.ai', 403);
+		expect('one login message: names the site and the error code, says Log out then Log in, points to the Error logs tab', /^claude\.ai refused the request \(error 403\)\./.test(text) && /"Log out", then "Log in"/.test(text) && /Error logs tab/.test(text), text);
 		status = 200;
 		await api.get(api.listPath(0));
 		expect('parity Claude: a 200 afterwards counts as accepted again', loginChecked(cl) && !loginRefused(cl));
@@ -637,6 +641,7 @@ async function testLoginRowParity() {
 		expect('parity Gemini: the page opens signed in: accepted', loginChecked(gm) && !loginRefused(gm));
 		const g401 = await rejection(gapi.myGems());
 		expect('parity Gemini: a 401 to a call: refused', g401 instanceof StopError && loginRefused(gm), g401?.message);
+		expect('one login message: Gemini 401 says it like every site', g401?.message === loginStopText('Gemini', 401), g401?.message);
 		gapi.close();
 		const gp = { provider: 'gemini' as const, id: 'p-gemini-pasted' };
 		use('', { ready: false });
@@ -654,6 +659,7 @@ async function testLoginRowParity() {
 		expect('parity AI Studio: the page opens: accepted', loginChecked(st) && !loginRefused(st));
 		const s403 = await rejection(sapi.listPrompts(async () => undefined, () => undefined));
 		expect('parity AI Studio: a 403 to a call: refused', s403 instanceof StopError && loginRefused(st), s403?.message);
+		expect('one login message: AI Studio 403 says it like every site', s403?.message === loginStopText('AI Studio', 403), s403?.message);
 		sapi.close();
 
 	} finally {

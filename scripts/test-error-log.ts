@@ -8,6 +8,7 @@ import {
 } from '../src/error-log';
 import { DEFAULT_SETTINGS, type Settings } from '../src/settings';
 import { ClaudeApi } from '../src/api';
+import { loginStopText } from '../src/login-error';
 import { GptApi } from '../src/chatgpt/api';
 import { testHooks } from 'obsidian';
 import { GeminiApi } from '../src/gemini/api';
@@ -255,7 +256,7 @@ async function apiChecks() {
 	} catch (x) {
 		stop = x instanceof Error ? x.message : String(x);
 	}
-	expect('Claude: other 403 stop message unchanged, and logged', stop === 'claude.ai answered 403 (forbidden) to ReadConversation.' && errorEntries(claude)[0]?.body.includes('Forbidden') === true, stop);
+	expect('Claude: other 403 stops with the shared login message, and is logged', stop === loginStopText('claude.ai', 403) && errorEntries(claude)[0]?.body.includes('Forbidden') === true, stop);
 	errorEntries(claude).shift();
 	testHooks.requestUrl = async () => reply;
 	expect('Claude: 403 to ReadConversation recorded', e?.status === 403 && e.method === 'POST' && e.url.endsWith('.ConversationService/ReadConversation'));
@@ -309,7 +310,7 @@ async function apiChecks() {
 		stop = x instanceof Error ? x.message : String(x);
 	}
 	e = errorEntries(gptSource)[0];
-	expect('ChatGPT: stop message unchanged', stop === 'chatgpt.com answered 403 (forbidden). Login expired, or Cloudflare blocked the request – log in again.', stop);
+	expect('ChatGPT: 403 stops with the shared login message', stop === loginStopText('ChatGPT', 403), stop);
 	expect('ChatGPT: Cloudflare 403 recorded with headers and body', e?.status === 403 && e.headers['cf-mitigated'] === 'challenge' && e.headers['set-cookie'] === '[hidden]' && e.body.includes('Just a moment'));
 	expect('ChatGPT: address kept', !!e && e.url.startsWith('https://chatgpt.com/backend-api/conversations?'));
 

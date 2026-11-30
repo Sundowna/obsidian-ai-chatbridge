@@ -6,6 +6,7 @@
 
 import { RateLimitError, StopError } from '../api';
 import { noteLoginAccepted, type LoginRef } from '../login';
+import { loginStopText } from '../login-error';
 import { recordError, type ErrorSource } from '../error-log';
 import { transportFor, type PageAnswer, type SitePage } from '../transport';
 import { NetworkFailure, sendWithRetry, triedText } from '../net-retry';
@@ -98,7 +99,7 @@ export class StudioApi {
 			recordError(this.source, { service: 'AI Studio', method: 'POST', url: SERVICE + method, status: res.status, headers: res.headers, body: res.text, message: `AI Studio answered ${res.status}` });
 		}
 		if ((res.status === 401 || res.status === 403) && this.login) noteLoginAccepted(this.login, false);
-		if (res.status === 401 || res.status === 403) throw new StopError(`AI Studio answered ${res.status} (not logged in). Log in to Google again in the plugin settings.`);
+		if (res.status === 401 || res.status === 403) throw new StopError(loginStopText('AI Studio', res.status));
 		if (res.status === 404 && method === 'ResolveDriveResource') return null;
 		if (res.status === 429) throw new RateLimitError('AI Studio', retryDeadline(retryAfter(res.headers)));
 		if (res.status !== 200) throw new StopError(`AI Studio answered ${res.status}, so the sync stopped.`);
