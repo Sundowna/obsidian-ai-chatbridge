@@ -119,7 +119,7 @@ const hasExt = (name: string): boolean => /\.[A-Za-z0-9]{1,8}$/.test(name);
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp)$/i;
 
 /** What a picture's first bytes say it is, or undefined when they say nothing. */
-function pictureFormat(b: Uint8Array): 'png' | 'jpg' | 'gif' | 'webp' | undefined {
+export function pictureFormat(b: Uint8Array): 'png' | 'jpg' | 'gif' | 'webp' | undefined {
 	const at = (i: number, ...want: number[]): boolean => want.every((v, k) => b[i + k] === v);
 	if (at(0, 0x89, 0x50, 0x4e, 0x47)) return 'png';
 	if (at(0, 0xff, 0xd8, 0xff)) return 'jpg';
