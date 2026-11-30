@@ -174,7 +174,8 @@ if (existsSync('samples/chat-with-files.json')) {
 		msg('a', 'assistant', [{ type: 'thinking', thinking: 'Think about <div> and $5' }, { type: 'text', text: TRAP_TEXT }, { type: 'tool_use', name: 'web_search' }], 'h'),
 	] } as unknown as Parameters<typeof renderTranscript>[0];
 	const trapMd = renderTranscript(trapChat, { jsonFileName: 'trap.json', showReasoning: true });
-	for (const part of trapMd.split(/\n## (?:Human|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude text as written: ${label}`, ok, ok ? '' : part);
+	expect('claude speakers: your messages are "## You", answers "## Claude", never "## Human"', /\n## You · /.test(trapMd) && /\n## Claude · /.test(trapMd) && !/\n## Human/.test(trapMd), trapMd);
+	for (const part of trapMd.split(/\n## (?:You|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude text as written: ${label}`, ok, ok ? '' : part);
 	expect('claude text as written: reasoning too, plugin lines untouched', trapMd.includes('> Think about \\<div> and \\$5') && trapMd.includes('> [!note]- Reasoning') && trapMd.includes('*(1 tool step)*') && trapMd.includes('raw: "[[trap.json]]"'), trapMd);
 }
 expect('safeFileName keeps extension', safeFileName('my: file?.py') === 'my- file-.py', safeFileName('my: file?.py'));

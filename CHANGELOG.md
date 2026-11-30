@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Your messages in Claude notes are headed "You"** - claude.ai chat notes now head your messages `## You`, like the notes of every other provider, instead of `## Human`. Saved notes change when the chat is next redrawn; a link to an old `#Human · …` heading then needs its heading part updated.
+
 ## 0.58.6 - 2026-11-30
 
 ### Fixed
