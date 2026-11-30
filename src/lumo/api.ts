@@ -5,7 +5,7 @@
 // takes the account's keys, which are unlocked here for one sync and kept in memory only.
 
 import { RateLimitError, StopError } from '../api';
-import { isLoggedIn, openHiddenPage, type HiddenPage, type LoginRef } from '../login';
+import { isLoggedIn, noteLoginAccepted, openHiddenPage, type HiddenPage, type LoginRef } from '../login';
 import { recordError, type ErrorSource } from '../error-log';
 import { NetworkFailure, sendWithRetry, triedText } from '../net-retry';
 import { retryDeadline } from '../rate-limit';
@@ -53,15 +53,16 @@ export class LumoApi {
 	userId = '';
 	masterKeys: CryptoKey[] = [];
 
-	private constructor(private readonly page: HiddenPage, private readonly source: ErrorSource) {}
+	private constructor(private readonly page: HiddenPage, private readonly source: ErrorSource, private readonly login?: LoginRef) {}
 
 	/** Opens Lumo with this account's login and unlocks its chats. Close it when done. */
 	static async connect(login: LoginRef): Promise<LumoApi> {
 		if (!(await isLoggedIn(login))) throw new StopError('Not logged in to Lumo. Select "Log in" for this account in the plugin settings.');
 		const page = await openHiddenPage(login, `${ORIGIN}/`, API_URLS, SESSION_READY, OPEN_TIMEOUT_MS);
 		if (!page) recordError({ provider: 'lumo', accountId: login.id }, { service: 'Lumo', method: 'OPEN', url: `${ORIGIN}/`, status: null, message: 'the Lumo page did not finish opening' });
+		if (!page) noteLoginAccepted(login, false); // its settings row says Proton refused the login (#43)
 		if (!page) throw new StopError('Lumo did not finish opening. Log in again in the plugin settings, with "Keep me signed in" on.');
-		const api = new LumoApi(page, { provider: 'lumo', accountId: login.id });
+		const api = new LumoApi(page, { provider: 'lumo', accountId: login.id }, login);
 		try {
 			await api.unlock();
 			return api;
@@ -74,6 +75,7 @@ export class LumoApi {
 	private async unlock(): Promise<void> {
 		const rows = JSON.parse(await this.page.run(READ_SESSIONS)) as (string | null)[];
 		const session = rows.flatMap((row) => (row ? parseStoredSession(row) ?? [] : [])).find((s) => s.UID === this.page.uid);
+		if (this.login) noteLoginAccepted(this.login, !!session);
 		if (!session) throw new StopError('Lumo opened without an account. Log in again in the plugin settings.');
 		const keyPassword = await sessionKeyPassword(session, checkClientKey(await this.get(LOCAL_KEY)));
 		const user = checkUser(await this.get(USER));
@@ -147,6 +149,7 @@ export class LumoApi {
 		// A file Lumo no longer has (deleted meanwhile): not an error, and not recorded.
 		if (goneOk && (res.status === 404 || res.status === 422)) return null;
 		if (res.status !== 200) recordError(this.source, { service: 'Lumo', method: 'GET', url: url.toString(), status: res.status, headers: res.headers, body: res.text, message: `Lumo answered ${res.status}`, secrets: [this.page.uid] });
+		if ((res.status === 401 || res.status === 403) && this.login) noteLoginAccepted(this.login, false);
 		if (res.status === 401) throw new StopError('Lumo answered 401 (not logged in). Log in to Lumo again in the plugin settings.');
 		if (res.status === 403) throw new StopError('Lumo answered 403 (forbidden). Log in to Lumo again in the plugin settings.');
 		if (res.status === 429) throw new RateLimitError('Lumo', retryDeadline(retryAfter(res.headers)));

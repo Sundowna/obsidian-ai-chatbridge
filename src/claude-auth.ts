@@ -5,7 +5,7 @@
 
 import type AIChatBridge from './main';
 import { loginRef } from './accounts';
-import { cookieValue } from './login';
+import { cookieValue, type LoginRef } from './login';
 import { isUuid } from './schema';
 import type { ClaudeAccount } from './settings';
 import { transportFor, type Transport } from './transport';
@@ -19,6 +19,8 @@ export interface ClaudeAuth {
 	transport: Transport;
 	/** Browser link only: why the browser cannot be used right now (the sync skips the account). */
 	linkProblem?: BrowserLinkUnavailable;
+	/** Login window only: whose settings row learns what claude.ai said about the login (#43). */
+	login?: LoginRef;
 }
 
 /**
@@ -73,5 +75,6 @@ export async function claudeAuth(plugin: AIChatBridge, account: ClaudeAccount): 
 		orgId,
 		source: fromLogin ? 'login window' : fromSecret ? 'secret storage' : 'none',
 		transport,
+		...(fromLogin ? { login } : {}),
 	};
 }

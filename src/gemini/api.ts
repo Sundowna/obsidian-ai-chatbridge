@@ -6,7 +6,7 @@
 
 import { RateLimitError, StopError } from '../api';
 import { googleCookies } from '../cookies';
-import type { LoginRef, PastedCookies } from '../login';
+import { noteLoginAccepted, type LoginRef, type PastedCookies } from '../login';
 import { recordError, type ErrorSource } from '../error-log';
 import { transportFor, type PageAnswer, type SitePage, type Transport } from '../transport';
 import { googleAccountId } from './save';
@@ -48,19 +48,22 @@ export async function googleLogin(login: LoginRef, fallback: string | null): Pro
 const retryAfter = (headers: Record<string, string> | undefined): string => headers?.['retry-after'] ?? headers?.['Retry-After'] ?? '';
 
 export class GeminiApi {
-	private constructor(private readonly page: SitePage, private readonly source: ErrorSource, private readonly transport?: Transport, private readonly googleUser?: number) {}
+	private constructor(private readonly page: SitePage, private readonly source: ErrorSource, private readonly transport?: Transport, private readonly googleUser?: number, private readonly login?: LoginRef) {}
 
 	/** With no login in the login window, uses the pasted Google cookies (`fallback`) instead. */
 	static async connect(login: LoginRef, fallback: string | null = null, googleUser?: number): Promise<GeminiApi> {
 		const pasted = await googleLogin(login, fallback);
+		// The login window's own login: its settings row learns what Google said (#43). Not pasted cookies or the Browser link.
+		const window = !pasted && transportFor(login).kind === 'login-window' ? login : undefined;
 		const page = await transportFor(login).openPage(`${geminiBase(googleUser)}/app`, 'gemini-signed-in', OPEN_TIMEOUT_MS, pasted);
+		if (window) noteLoginAccepted(window, !!page);
 		if (!page) {
 			recordError({ provider: 'gemini', accountId: login.id }, { service: 'Gemini', method: 'OPEN', url: START, status: null, message: 'the Gemini page did not open signed in' });
 			throw new StopError(pasted
 				? 'Gemini did not open signed in with the pasted cookies. They may have expired: paste fresh ones, or log in instead.'
 				: 'Gemini did not open signed in. Log in to Google again in the plugin settings.');
 		}
-		return new GeminiApi(page, { provider: 'gemini', accountId: login.id }, transportFor(login), googleUser);
+		return new GeminiApi(page, { provider: 'gemini', accountId: login.id }, transportFor(login), googleUser, window);
 	}
 
 	close(): void {
@@ -174,6 +177,7 @@ export class GeminiApi {
 			throw new StopError(`Network error while talking to Gemini${tried}.`);
 		}
 		if (res.status !== 200) recordError(this.source, { service: 'Gemini', method: 'POST', url: `https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=${rpcId}`, status: res.status, headers: res.headers, body: res.text, message: `Gemini answered ${res.status}` });
+		if ((res.status === 401 || res.status === 403) && this.login) noteLoginAccepted(this.login, false);
 		if (res.status === 401 || res.status === 403) throw new StopError(`Gemini answered ${res.status} (not logged in). Log in to Google again in the plugin settings.`);
 		if (res.status === 429) throw new RateLimitError('Gemini', retryDeadline(retryAfter(res.headers)));
 		if (res.status !== 200) throw new StopError(`Gemini answered ${res.status}, so the sync stopped.`);
