@@ -1,7 +1,8 @@
 // The browser-safe core (src/core/index.ts) built for the browser, with no Obsidian alias:
 //   1. it builds, and the output names no obsidian, electron or node: module;
 //   2. it exposes everything the standalone extension needs;
-//   3. it reads a chat through a fake transport and renders the note;
+//   3. it reads a chat through a fake transport and renders the note, and reads whole chats
+//      (readClaudeChat, readGptChat with its older pages) through fake transports;
 //   4. with no `window` at all (as in an extension's service worker): a failed request is tried
 //      again, the error log saves through a LogStore, and the browser's failures map to the
 //      shared errors (toError).
@@ -22,7 +23,7 @@ function expect(label, ok, detail = '') {
 const NAMES = [
 	'ClaudeApi', 'StopError', 'RateLimitError', 'GptApi', 'GptRateLimitError', 'activeBranch', 'renderTranscript',
 	'renderGptTranscript', 'chatFiles', 'safeTitle', 'safeFileName', 'BrowserLinkUnavailable', 'setPlainRequester', 'InBrowserTransport',
-	'BrowserLinkError', 'toError', 'initErrorLog', 'flushErrorLog',
+	'BrowserLinkError', 'toError', 'initErrorLog', 'flushErrorLog', 'readClaudeChat', 'readGptChat',
 ];
 
 let code = '';
@@ -79,6 +80,46 @@ try {
 		expect('behaviour: the chat list names the chat, the note links it', page.json[0].name === 'Core bundle chat' && note.includes(`url: https://claude.ai/chat/${UUID}`));
 		expect('behaviour: the note has both messages', note.includes('What is the capital of France?') && note.includes('Paris is the capital.'));
 		expect('behaviour: the second request asks for that chat', typeof asked[1] === 'string' && asked[1].includes(`/chat_conversations/${UUID}`), asked[1]);
+
+		// The whole-chat readers, for any host: a Claude chat read and checked in one call.
+		const whole = await core.readClaudeChat(api, UUID);
+		expect('readClaudeChat returns the checked chat', whole.chat.uuid === UUID && whole.chat.chat_messages.length === 2
+			&& new TextDecoder().decode(whole.bytes) === JSON.stringify(chat) && asked.length === 3 && asked[2].includes(`/chat_conversations/${UUID}`));
+
+		// A long ChatGPT chat: the newest turns first, then two older parts (made up, not a real chat).
+		const GPT_ID = '33333333-3333-4333-8333-333333333333';
+		const msg = (id, role, text) => ({ id, author: { role }, content: { content_type: 'text', parts: [text] }, create_time: 1_780_000_000 });
+		const first = {
+			conversation_id: GPT_ID, title: 'Long made-up chat', create_time: 1_780_000_000, update_time: 1_780_000_600,
+			messages: [msg('msg-00005', 'user', 'five'), msg('msg-00006', 'assistant', 'six')],
+			page_info: { has_previous_page: true, start_cursor: 'msg-00005' },
+		};
+		const older1 = { messages: [msg('msg-00003', 'user', 'three'), msg('msg-00004', 'assistant', 'four')], page_info: { has_previous_page: true, start_cursor: 'msg-00003' } };
+		const older2 = { messages: [msg('msg-00001', 'user', 'one'), msg('msg-00002', 'assistant', 'two')], page_info: { has_previous_page: false } };
+		const KEY = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyJ9.c2lnbmF0dXJlLXZhbHVlLTEyMw';
+		const gptAsked = [];
+		const reply = (type, text, json) => ({ status: 200, headers: { 'content-type': type }, arrayBuffer: new TextEncoder().encode(text).buffer, text, json });
+		const gptTransport = {
+			kind: 'fake',
+			canFetchInBrowser: () => false,
+			siteValue: async () => null,
+			request: async (req) => {
+				gptAsked.push(req.url);
+				const u = new URL(req.url);
+				if (u.pathname === '/') return reply('text/html', `<script>window.__x={"accessToken":"${KEY}"}</script>`, null);
+				const json = u.searchParams.get('before') === 'msg-00005' ? older1 : u.searchParams.get('before') === 'msg-00003' ? older2 : first;
+				return reply('application/json', JSON.stringify(json), json);
+			},
+		};
+		const gpt = await core.GptApi.connectWith({ provider: 'chatgpt', id: 'g1' }, gptTransport, 'dev-1', 'Test/1');
+		gptAsked.length = 0;
+		const long = await core.readGptChat(gpt, GPT_ID, 5);
+		const texts = long === 'too-long' ? [] : long.chat.messages.map((m) => m.content.parts[0]);
+		expect('readGptChat joins two older pages in order', long !== 'too-long' && texts.join(',') === 'one,two,three,four,five,six' && long.bytes.length === 3
+			&& gptAsked.length === 3 && gptAsked[1].includes('before=msg-00005') && gptAsked[2].includes('before=msg-00003'), `${texts.join(',')} asked=${gptAsked.length}`);
+		gptAsked.length = 0;
+		const cut = await core.readGptChat(gpt, GPT_ID, 1);
+		expect("readGptChat stops at maxOlder with 'too-long'", cut === 'too-long' && gptAsked.length === 2, `got ${typeof cut === 'string' ? cut : 'a chat'}, asked=${gptAsked.length}`);
 
 		// A request that gets no answer once is tried again (net-retry's pause, about 2 s), without window.
 		let tries = 0;

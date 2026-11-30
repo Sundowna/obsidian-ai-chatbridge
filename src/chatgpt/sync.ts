@@ -20,8 +20,9 @@ import { KIND_FOLDER, numbered, safeFileName } from '../files';
 import type { IndexEntry, ListItem } from '../types';
 import { BlockedLinkError, GptApi } from './api';
 import { pastedSession } from '../cookies';
-import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone, isMessageId } from './schema';
+import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone } from './schema';
 import { joinParts, olderPartPath } from './parts';
+import { readGptChat } from './read-chat';
 import { toListItems } from './select';
 import { gptChatFiles, type GptFileTask } from './files';
 import { automaticRetryDeadline, fingerprint, GptRateLimitError, retryAsset, type Capture } from './recovery';
@@ -381,35 +382,24 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		const loadChat = async (item: ListItem): Promise<{ chat: GptChat; bytes: ArrayBuffer[] } | null> => {
 			await sleep(delayMs);
 			requestStage = 'fetching the conversation';
-			const r = await a.get(a.chatPath(item.uuid));
-			// One chat in an odd shape is skipped and tried again next run; the third one stops the sync.
-			const first = await readOrSkip(odd, item.name, () => checkGptChat(r.json, item.uuid));
-			if (!first) {
+			const loaded = await readGptChat(a, item.uuid, MAX_OLDER, {
+				// One chat in an odd shape is skipped and tried again next run; the third one stops the sync.
+				checkFirst: (check) => readOrSkip(odd, item.name, check),
+				beforeOlder: async (n) => {
+					progress(`loading older part ${n} of "${item.name}"`, undefined, undefined, activeDownload);
+					await sleep(delayMs);
+					requestStage = `fetching older conversation page ${n}`;
+				},
+			});
+			if (!loaded) {
 				result.oddChats.push(item.name);
 				return null;
 			}
-			const pages = [];
-			const bytes = [r.bytes];
-			const cursors = new Set<string>();
-			let info = first.page_info;
-			while (info?.has_previous_page) {
-				if (pages.length >= MAX_OLDER) {
-					result.tooLong.push(item.name);
-					return null;
-				}
-				const before = info.start_cursor;
-				if (!isMessageId(before) || cursors.has(before)) throw new ShapeError('ChatGPT older-page cursor is missing or repeated.');
-				cursors.add(before);
-				progress(`loading older part ${pages.length + 1} of "${item.name}"`, undefined, undefined, activeDownload);
-				await sleep(delayMs);
-				requestStage = `fetching older conversation page ${pages.length + 1}`;
-				const response = await a.get(a.olderPath(item.uuid, before));
-				const page = checkGptOlderPage(response.json);
-				pages.push(page);
-				bytes.push(response.bytes);
-				info = page.page_info;
+			if (loaded === 'too-long') {
+				result.tooLong.push(item.name);
+				return null;
 			}
-			return { chat: joinParts(first, pages), bytes };
+			return loaded;
 		};
 
 		const readSaved = async (item: ListItem, entry: IndexEntry): Promise<GptChat | null> => {
