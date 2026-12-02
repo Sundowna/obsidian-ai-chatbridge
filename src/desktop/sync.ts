@@ -287,7 +287,7 @@ export async function runDesktopSync(
 				if (which === 'claude') {
 					claude ??= await loadClaude();
 					const titles = new Map([...claude.byCli].flatMap(([id, m]) => (m.title ? [[id, m.title] as [string, string]] : [])));
-					session = parseClaudeSession(text, (file.path.split('/').pop() ?? '').replace(/\.jsonl$/, ''), titles);
+					session = parseClaudeSession(text, (file.path.split('/').pop() ?? '').replace(/\.jsonl$/, ''), titles, d.toolPictures);
 					if (session) session.ownerId = claude.orgByCli.get(session.id);
 				} else {
 					if (!codexTitleMap || !codexProjects) {
@@ -295,7 +295,7 @@ export async function runDesktopSync(
 						codexTitleMap = codex.titles;
 						codexProjects = codex.projects;
 					}
-					session = parseCodexSession(text, codexTitleMap);
+					session = parseCodexSession(text, codexTitleMap, d.toolPictures);
 				}
 				if (session) session.section = sectionOf(session);
 				if (!session || (session.isSubagent && !d.includeSubagents)) {

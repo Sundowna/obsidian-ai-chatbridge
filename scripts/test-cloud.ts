@@ -64,6 +64,25 @@ expect('parse: session found', !!parsed);
 	for (const part of trapMd.split(/\n## (?:You|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude code cloud text as written: ${label}`, ok, ok ? '' : part);
 	expect('claude code cloud text as written: both turns there', (trapMd.match(/\n## (?:You|Claude)/g) ?? []).length === 2, trapMd);
 }
+{
+	// A widget drawn in the chat (issue #119) is kept from the session itself.
+	const wEvents = checkCloudEvents({ data: newestFirst([
+		ev('user', { type: 'user', uuid: 'wu', message: { role: 'user', content: 'Draw it' } }, '2026-11-10T13:00:05Z'),
+		ev('assistant', { type: 'assistant', uuid: 'wa', timestamp: '2026-11-10T13:00:09Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'w1', name: 'mcp__visualize__show_widget', input: { title: 'flow', widget_code: '<svg viewBox="0 0 10 10"></svg>' } }] } }),
+	]) }).events;
+	const drawn = parseCloudSession(list.sessions[0]!, wEvents)!;
+	expect('widget: kept from the cloud session', drawn.files?.length === 1 && drawn.files[0]!.name === 'flow.svg' && drawn.files[0]!.text!.includes('xmlns='), JSON.stringify(drawn.files));
+	const wMd = renderDesktopTranscript(drawn, { source: 'https://claude.ai/code/x', appLabel: 'Claude Code cloud', files: new Map([[drawn.files![0]!.key, 'A/flow.svg']]) });
+	const pEvents = checkCloudEvents({ data: newestFirst([
+		ev('user', { type: 'user', uuid: 'pu', message: { role: 'user', content: 'Look' } }, '2026-11-10T13:00:05Z'),
+		ev('assistant', { type: 'assistant', uuid: 'pa', timestamp: '2026-11-10T13:00:08Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'p1', name: 'Read', input: {} }] } }),
+		ev('user', { type: 'user', uuid: 'pr', timestamp: '2026-11-10T13:00:09Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'p1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }] }] } }),
+	]) }).events;
+	const looked = parseCloudSession(list.sessions[0]!, pEvents)!;
+	expect('tool picture: kept from the cloud session', looked.files?.map((f) => f.name).join() === 'Picture 1.png', JSON.stringify(looked.files));
+	expect('tool picture: switched off leaves it out', parseCloudSession(list.sessions[0]!, pEvents, false)!.files!.length === 0);
+	expect('widget: embedded in the cloud note', wMd.includes('![[A/flow.svg]]') && wMd.includes('*(1 tool step)*'), wMd);
+}
 expect('parse: title from claude.ai', parsed.title === 'Fix the README');
 expect('parse: oldest first, prompt cleaned', parsed.turns[0]!.role === 'user' && 'text' in parsed.turns[0]!.parts[0]! && parsed.turns[0]!.parts[0].text === 'Please fix the README');
 expect('parse: prompt time from the event', parsed.turns[0]!.time === '2026-11-10T13:00:05Z');

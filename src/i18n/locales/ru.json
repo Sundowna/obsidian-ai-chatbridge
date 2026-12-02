@@ -535,6 +535,8 @@
 	"settings.general.desktop.saveFiles.name": "Сохранять файлы сессий",
 	"settings.general.desktop.subfolders.desc": "Claude: одна папка на каждую группу боковой панели, иначе по рабочей папке. Codex: одна папка на проект, остальное — в \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Повторять боковую панель приложений подпапками",
+	"settings.general.desktop.toolPictures.desc": "Claude Code и Codex: снимки экрана и изображения, которые вернул инструмент или просмотрел ассистент, попадают в Artifacts/ и показываются в заметке. Они могут занимать много места. Требуется «Сохранять файлы сессий».",
+	"settings.general.desktop.toolPictures.name": "Сохранять изображения из шагов инструментов",
 	"settings.general.index.heading": "Индекс",
 	"settings.general.index.merge.button": "Предпросмотр…",
 	"settings.general.index.merge.desc": "Ранние версии плагина сохраняли вторую заметку с именем \"(updated …)\" каждый раз, когда чат продолжался. Эта функция объединяет копии каждого чата в его первую заметку, сохраняет прежние версии как сырые файлы и переписывает ссылки. Сначала вы увидите предпросмотр; ничего не изменится, пока вы не подтвердите.",

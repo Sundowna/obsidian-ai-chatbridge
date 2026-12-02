@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Pictures from tool steps in Claude Code and Codex sessions** - screenshots and pictures a tool returned or the assistant looked at (Claude Code local and cloud, Codex local) are saved in the session's `Artifacts` folder, each once, and shown in the note. They can take a lot of space: switch them off with **General → Save pictures from tool steps** (on by default). Notes change when their session is next written ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+
+- **Web sources for every provider** - the pages an answer is based on now sit in a folded **Sources** list, as in claude.ai chats: ChatGPT, Gemini, AI Studio, Lumo, Claude Code (local and cloud) and Codex local. Saved notes get it when their chat is next written (ChatGPT: at the next sync)
+- **ChatGPT image galleries** - pictures ChatGPT showed from an image search appear small in the note, linked to their pages, as in claude.ai chats
+- **Files Claude sent** - in Claude Code sessions a file Claude sends you is linked where it was sent; in claude.ai chats it is linked, or named as not saved
+
+### Fixed
+- **Diagrams in plain claude.ai chats** - drawings and widgets in ordinary claude.ai chats were still missing, because claude.ai names the tool `visualize:show_widget` there. They are saved and shown now, and notes already saved are redrawn once from their raw file ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+- **Drawings and widgets in Claude Code sessions** - a diagram or interactive widget Claude draws in a Claude Code session (local or cloud) now reaches the note, as in claude.ai chats: saved in the session's `Artifacts` folder, SVG shown where it was drawn, interactive ones linked as `.html`. Notes change when their session is next written ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+
 ## 0.59.1 - 2026-11-30
 
 ### Added

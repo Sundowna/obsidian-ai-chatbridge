@@ -487,6 +487,8 @@
 	"settings.general.desktop.saveFiles.name": "Tallenna istuntojen tiedostot",
 	"settings.general.desktop.subfolders.desc": "Claude: yksi kansio sivupalkin ryhmää kohden, muuten työkansion mukaan. Codex: yksi kansio projektia kohden, loput kansioon \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Peilaa sovellusten sivupalkki alikansioiksi",
+	"settings.general.desktop.toolPictures.desc": "Claude Code ja Codex: näyttökuvat ja kuvat, jotka työkalu palautti tai joita avustaja katsoi, menevät kansioon Artifacts/ ja näkyvät muistiinpanossa. Ne voivat viedä paljon tilaa. Vaatii asetuksen ”Tallenna istuntojen tiedostot”.",
+	"settings.general.desktop.toolPictures.name": "Tallenna työkaluvaiheiden kuvat",
 	"settings.general.index.heading": "Hakemisto",
 	"settings.general.index.merge.button": "Esikatsele…",
 	"settings.general.index.merge.desc": "Aiemmat versiot tallensivat toisen muistiinpanon nimellä \"(updated …)\" aina, kun keskustelu jatkui. Tämä yhdistää kunkin keskustelun kopiot sen ensimmäiseen muistiinpanoon, säilyttää aiemmat versiot raakatiedostoina ja kirjoittaa linkit uudelleen. Näet ensin esikatselun; mitään ei muuteta, ennen kuin vahvistat.",

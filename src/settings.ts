@@ -434,6 +434,7 @@ export const DEFAULT_DESKTOP: DesktopSettings = {
 	quietMinutes: 15,
 	includeSubagents: false,
 	saveFiles: true,
+	toolPictures: true,
 };
 
 /** The account a vault had before there could be several. Its login window keeps working. */

@@ -4,6 +4,7 @@ import { localDateTime } from '../naming';
 import type { GeminiChat, GeminiGenerated, GeminiImage, StudioPrompt } from './types';
 import { GENERATED_PLACEHOLDER } from './wire';
 import { noteText } from '../note-text';
+import { sourcesCallout } from '../tool-content';
 
 /** Gemini's picture tags stay as written until imagesAsLinks turns them into links. */
 const IMAGE_TAG = /<Image\b[^>]*\/?>/g;
@@ -56,6 +57,7 @@ export function renderGeminiTranscript(chat: GeminiChat, jsonFileName: string, s
 		const answer: string[] = [];
 		if (t.reasoning && showReasoning) answer.push(callout('Reasoning', noteText(t.reasoning)));
 		answer.push(generatedAsLinks(imagesAsLinks(noteText(t.answer, { keep: [IMAGE_TAG] }), t.images), t.generated, pictures).trim() || '*(no text)*');
+		if (t.sources?.length) answer.push(sourcesCallout(t.sources));
 		if (t.otherDrafts) answer.push(`*(${t.otherDrafts} other draft${t.otherDrafts === 1 ? '' : 's'} in the raw file)*`);
 		return [
 			`## You · ${localDateTime(t.createdAt)}`, '', noteText(t.prompt.trim()) || '*(no text)*', '',
@@ -142,6 +144,7 @@ export function renderStudioTranscript(p: StudioPrompt, jsonFileName: string, sh
 		heading(m);
 		if (m.text.trim()) body.push(noteText(m.text.trim()), '');
 		else if (fresh) body.push('*(no text)*', '');
+		if (m.sources?.length) body.push(sourcesCallout(m.sources), '');
 	});
 	return fm.join('\n') + body.join('\n');
 }

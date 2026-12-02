@@ -511,6 +511,8 @@
 	"settings.general.desktop.saveFiles.name": "Salvați fișierele sesiunilor",
 	"settings.general.desktop.subfolders.desc": "Claude: câte un director pentru fiecare grup din bara laterală, altfel după directorul de lucru. Codex: câte un director pe proiect, restul în \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Reproduceți bara laterală a aplicațiilor ca subdirectoare",
+	"settings.general.desktop.toolPictures.desc": "Claude Code și Codex: capturile de ecran și imaginile returnate de un instrument sau văzute de asistent ajung în Artifacts/ și apar în notă. Pot ocupa mult spațiu. Necesită „Salvați fișierele sesiunilor”.",
+	"settings.general.desktop.toolPictures.name": "Salvați imaginile din pașii instrumentelor",
 	"settings.general.index.heading": "Index",
 	"settings.general.index.merge.button": "Previzualizare…",
 	"settings.general.index.merge.desc": "Versiunile anterioare salvau o a doua notă, numită \"(updated …)\", ori de câte ori o conversație continua. Această funcție îmbină copiile fiecărei conversații în prima ei notă, păstrează versiunile anterioare ca fișiere brute și rescrie linkurile. Vedeți mai întâi o previzualizare; nimic nu se schimbă până nu confirmați.",

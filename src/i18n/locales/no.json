@@ -487,6 +487,8 @@
 	"settings.general.desktop.saveFiles.name": "Lagre øktfiler",
 	"settings.general.desktop.subfolders.desc": "Claude: én mappe per sidepanelgruppe, ellers etter arbeidsmappe. Codex: én mappe per prosjekt, resten i \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Speil appenes sidepanel som undermapper",
+	"settings.general.desktop.toolPictures.desc": "Claude Code og Codex: skjermbilder og bilder et verktøy returnerte eller assistenten så på, havner i Artifacts/ og vises i notatet. De kan ta mye plass. Krever «Lagre øktfiler».",
+	"settings.general.desktop.toolPictures.name": "Lagre bilder fra verktøytrinn",
 	"settings.general.index.heading": "Indeks",
 	"settings.general.index.merge.button": "Forhåndsvis…",
 	"settings.general.index.merge.desc": "Tidligere versjoner lagret et ekstra notat med navnet \"(updated …)\" hver gang en chat fortsatte. Dette slår sammen kopiene av hver chat inn i det første notatet, beholder de tidligere versjonene som råfiler og skriver om lenker. Du ser en forhåndsvisning først; ingenting endres før du bekrefter.",

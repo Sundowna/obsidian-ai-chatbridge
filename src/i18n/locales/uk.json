@@ -535,6 +535,8 @@
 	"settings.general.desktop.saveFiles.name": "Зберігати файли сесій",
 	"settings.general.desktop.subfolders.desc": "Claude: одна тека на кожну групу бічної панелі, інакше за робочою текою. Codex: одна тека на проєкт, решта — в \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Відтворювати бічну панель застосунків підтеками",
+	"settings.general.desktop.toolPictures.desc": "Claude Code і Codex: знімки екрана й зображення, які повернув інструмент або переглянув асистент, потрапляють до Artifacts/ і показуються в нотатці. Вони можуть займати багато місця. Потрібно «Зберігати файли сесій».",
+	"settings.general.desktop.toolPictures.name": "Зберігати зображення з кроків інструментів",
 	"settings.general.index.heading": "Індекс",
 	"settings.general.index.merge.button": "Попередній перегляд…",
 	"settings.general.index.merge.desc": "Ранні версії додатка зберігали другу нотатку з назвою \"(updated …)\" щоразу, коли чат продовжувався. Ця функція об'єднує копії кожного чату в його першу нотатку, зберігає попередні версії як сирі файли й переписує посилання. Спочатку ви побачите попередній перегляд; нічого не зміниться, доки ви не підтвердите.",

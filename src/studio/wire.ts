@@ -5,6 +5,7 @@ import { ShapeError } from '../schema';
 import { isoFromStamp } from '../gemini/wire';
 import type { StudioMessage, StudioPrompt } from '../gemini/types';
 import type { ListItem } from '../types';
+import { cleanSources } from '../tool-content';
 
 type List = unknown[];
 const isList = (v: unknown): v is List => Array.isArray(v);
@@ -56,6 +57,12 @@ function readChunk(c: unknown, i: number): StudioMessage {
 	if (isList(c[10]) && str(c[10][1])) m.code = { language: c[10][0] === 1 ? 'python' : 'text', text: c[10][1] };
 	if (isList(c[11])) m.codeResult = str(c[11][1]) ? c[11][1] : '';
 	if (isList(c[12]) && str(c[12][0]) && c[12][0].startsWith('image/') && str(c[12][1])) m.picture = { type: c[12][0], chunk: i };
+	// Search grounding: [15][2] = [[number, address, title], …] (seen 2026-12-02).
+	const grounding: unknown = isList(c[15]) ? c[15][2] : undefined;
+	if (isList(grounding)) {
+		const sources = cleanSources(grounding.filter(isList).map((g) => ({ url: g[1], title: g[2] })));
+		if (sources.length) m.sources = sources;
+	}
 	if (isList(c[32])) {
 		try {
 			m.createdAt = isoFromStamp(c[32], `AI Studio message ${i} time`);

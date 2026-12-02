@@ -539,6 +539,19 @@ async function main() {
 	const chatPage = readChatPage([newestFirst, 'older']);
 	expect('chat page', chatPage.turns.length === 3 && chatPage.next === 'older');
 	const t = readTurn(newestFirst[0]!, 0);
+	{
+		// The pages an answer is based on (issue #119): candidate [2][1][i][2][0] = [url, title, …].
+		const src = structuredClone(newestFirst[0]!) as unknown[];
+		const cand = ((src[3] as unknown[])[0] as unknown[][]).find((c) => c[0] === (src[3] as unknown[])[3]) ?? ((src[3] as unknown[])[0] as unknown[][])[0]!;
+		const row = (url: string, title: string) => [['x'], [1], [[url, title, 'thumb', 'snippet']], 's'];
+		cand[2] = [null, [row('https://a.example/1', 'Page A'), row('https://a.example/1', 'Again'), row('javascript:1', 'Bad')]];
+		const st = readTurn(src as never, 0);
+		expect('sources read from the answer, each once', JSON.stringify(st.sources) === JSON.stringify([{ title: 'Page A', url: 'https://a.example/1' }]), JSON.stringify(st.sources));
+		const sn = renderGeminiTranscript({ ...buildChat({ ...page.items[1]!, pinned: true }, newestFirst), turns: [st] }, 'x.json');
+		expect('sources listed folded in the note', sn.includes('> [!info]- Sources (1)\n> - [Page A](<https://a.example/1>)'), sn);
+		const studio = renderStudioTranscript({ id: 'prompts/x', title: 'T', updatedAt: '2026-11-10T10:00:00Z', messages: [{ role: 'model', text: 'Answer', sources: [{ title: 'S', url: 'https://s.example/' }] }], raw: [] }, 'x.json');
+		expect('studio sources listed folded in the note', studio.includes('Answer\n\n> [!info]- Sources (1)\n> - [S](<https://s.example/>)'), studio);
+	}
 	expect('turn fields', t.id === 'r_3' && t.prompt === 'third' && t.answer === 'C' && t.model === '3.6 Flash');
 	expect('turn reasoning and drafts', t.reasoning === 'thinking it over' && t.otherDrafts === 2);
 	throws('turn without prompt refused', () => readTurn([['c_1', 'r_1'], null, [[null]], [[]], at(1)], 0), ShapeError);

@@ -487,6 +487,8 @@
 	"settings.general.desktop.saveFiles.name": "Sitzungsdateien speichern",
 	"settings.general.desktop.subfolders.desc": "Claude: ein Ordner pro Seitenleisten-Gruppe, sonst nach Arbeitsordner. Codex: ein Ordner pro Projekt, der Rest in \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Seitenleiste der Apps als Unterordner nachbilden",
+	"settings.general.desktop.toolPictures.desc": "Claude Code und Codex: Screenshots und Bilder, die ein Werkzeug geliefert oder die der Assistent angesehen hat, kommen nach Artifacts/ und erscheinen in der Notiz. Sie können viel Platz brauchen. Benötigt „Sitzungsdateien speichern“.",
+	"settings.general.desktop.toolPictures.name": "Bilder aus Werkzeugschritten speichern",
 	"settings.general.index.heading": "Index",
 	"settings.general.index.merge.button": "Vorschau…",
 	"settings.general.index.merge.desc": "Frühere Versionen haben jedes Mal eine zweite Notiz namens \"(updated …)\" gespeichert, wenn ein Chat fortgesetzt wurde. Dies führt die Kopien jedes Chats in seine erste Notiz zusammen, behält die früheren Versionen als Rohdateien und schreibt Links um. Du siehst zuerst eine Vorschau; nichts ändert sich, bis du bestätigst.",

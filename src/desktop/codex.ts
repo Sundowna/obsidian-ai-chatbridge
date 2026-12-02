@@ -9,6 +9,7 @@
 // Thread titles live in ~/.codex/session_index.jsonl, not in the thread file.
 
 import { IMAGE_MARKER, SessionFileCollector } from './session-files';
+import { cleanSources } from '../tool-content';
 import { jsonLines, obj, str, titleFrom, TurnBuilder } from './turns';
 import type { DesktopSession } from './types';
 
@@ -64,7 +65,7 @@ export function codexTitles(indexText: string): Map<string, string> {
 	return titles;
 }
 
-export function parseCodexSession(text: string, titles: Map<string, string> = new Map()): DesktopSession | null {
+export function parseCodexSession(text: string, titles: Map<string, string> = new Map(), toolPictures = true): DesktopSession | null {
 	const records = jsonLines(text);
 	const metaRec = records.find((r) => r.type === 'session_meta');
 	const meta = obj(metaRec?.payload);
@@ -107,6 +108,10 @@ export function parseCodexSession(text: string, titles: Map<string, string> = ne
 	};
 
 	for (const { time, type, p } of payloads) {
+		// Pictures a tool returned sit in the model's own records, between the steps.
+		if (toolPictures && type === 'response_item' && /call_output$/.test(str(p.type) ?? '')) {
+			for (const marker of files.outputPictures(p)) b.assistant(marker, time);
+		}
 		if (hasItems) {
 			if (p.type !== 'item_completed') continue;
 			const item = obj(p.item);
@@ -117,6 +122,10 @@ export function parseCodexSession(text: string, titles: Map<string, string> = ne
 				b.tool(time);
 				const changes = obj(item?.changes);
 				if (kind === 'FileChange' && changes) files.fileChanges(changes);
+				// A web search: { type: "Extension", kind: "web.search", results: [{ title, url, domain }] } (seen 2026-12-02).
+				if (kind === 'Extension' && str(item?.kind)?.startsWith('web.') && Array.isArray(item?.results)) {
+					b.sources(cleanSources((item.results as unknown[]).map((x) => ({ title: obj(x)?.title, url: obj(x)?.url, site: obj(x)?.domain }))), time);
+				}
 			}
 		} else if (hasEvents) {
 			if (type !== 'event_msg') {

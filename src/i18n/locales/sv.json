@@ -487,6 +487,8 @@
 	"settings.general.desktop.saveFiles.name": "Spara sessionsfiler",
 	"settings.general.desktop.subfolders.desc": "Claude: en mapp per sidofältsgrupp, annars efter arbetsmapp. Codex: en mapp per projekt, resten i \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Spegla apparnas sidofält som undermappar",
+	"settings.general.desktop.toolPictures.desc": "Claude Code och Codex: skärmbilder och bilder som ett verktyg returnerade eller som assistenten tittade på hamnar i Artifacts/ och visas i anteckningen. De kan ta mycket plats. Kräver ”Spara sessionsfiler”.",
+	"settings.general.desktop.toolPictures.name": "Spara bilder från verktygssteg",
 	"settings.general.index.heading": "Index",
 	"settings.general.index.merge.button": "Förhandsvisa…",
 	"settings.general.index.merge.desc": "Tidigare versioner sparade en andra anteckning med namnet \"(updated …)\" när en chatt fortsatte. Detta slår ihop kopiorna av varje chatt till dess första anteckning, behåller de tidigare versionerna som råfiler och skriver om länkar. Du ser en förhandsvisning först; inget ändras förrän du bekräftar.",

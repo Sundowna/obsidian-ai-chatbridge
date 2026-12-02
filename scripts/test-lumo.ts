@@ -717,6 +717,12 @@ async function main() {
 	const md = renderLumoTranscript(chat, 'x.json');
 	expect('transcript has the answer', md.includes('Retried answer') && !md.includes('First answer'));
 	expect('transcript folds the reasoning', md.includes('> [!note]- Reasoning\n> Think of roots.'));
+	{
+		// The pages Lumo searched (issue #119).
+		const found = { ...chat, messages: [{ id: 's1', role: 'assistant' as const, createdAt: '2026-03-01T10:00:00Z', private: { content: 'Found.', blocks: [{ type: 'tool_call', content: '{}' }, { type: 'tool_result', toolResult: { type: 'WebSearch', results: [{ title: 'Page', url: 'https://p.example/' }, { title: 'Bad', url: 'javascript:1' }] } }] } }] };
+		const sn = renderLumoTranscript(found, 'x.json');
+		expect('note: web sources listed folded after the tool step', sn.includes('*(1 tool step)*\n\n> [!info]- Sources (1)\n> - [Page](<https://p.example/>)'), sn);
+	}
 	const quiet = renderLumoTranscript(chat, 'x.json', undefined, false);
 	expect('reasoning switch: off leaves the reasoning out, the answer stays', !quiet.includes('Think of roots.') && quiet.includes('Retried answer'));
 	expect('transcript counts tool steps', md.includes('*(1 tool step)*'));

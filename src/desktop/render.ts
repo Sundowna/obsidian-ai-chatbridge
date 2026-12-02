@@ -4,6 +4,7 @@ import { localDateTime, safeTitle } from '../naming';
 import { IMAGE_MARKER } from './session-files';
 import { noteText } from '../note-text';
 import { gptNoteText } from '../chatgpt/directives';
+import { label, sourcesCallout } from '../tool-content';
 import { APP_LABEL, ASSISTANT_NAME, type DesktopSession } from './types';
 
 /** YAML-safe string (JSON strings are valid YAML double-quoted strings). */
@@ -38,14 +39,14 @@ export interface DesktopRenderMeta {
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
-const inline = (key: string) => key.startsWith('image:') || key.startsWith('attach:');
+const inline = (key: string) => key.startsWith('image:') || key.startsWith('attach:') || key.startsWith('widget:') || key.startsWith('picture:');
 const fileLink = (path: string, name: string) => (IMAGE_EXT.test(path) ? `![[${path}]]` : `📎 [[${path}|${name}]]`);
 
 /** Files and published artifacts not shown inside a message, listed at the end. */
 function filesSection(s: DesktopSession, files: Map<string, string>): string[] {
 	const out: string[] = [];
 	const list = (kind: 'attachment' | 'artifact', heading: string) => {
-		// Pasted images and attached files are shown in your message already.
+		// Pasted images, attached files, widgets and tool pictures are shown in their message already.
 		const lines = (s.files ?? []).filter((f) => f.kind === kind && !inline(f.key)).flatMap((f) => {
 			const p = files.get(f.key);
 			return p ? [fileLink(p, f.name)] : [];
@@ -81,9 +82,15 @@ export function renderDesktopTranscript(s: DesktopSession, meta: DesktopRenderMe
 		const parts = t.parts.map((p) => ('text' in p ? shown(p.text, { keep: [IMAGE_MARKER] }).replace(IMAGE_MARKER, (_m, key: string) => {
 			const path = files.get(key);
 			const f = s.files?.find((x) => x.key === key);
+			if (key.startsWith('widget:')) {
+				const title = label(f?.name.replace(/\.(svg|html)$/, ''), 'Widget');
+				if (!path) return `*[widget "${title}" – not saved]*`;
+				return /\.svg$/i.test(path) ? `![[${path}]]` : `📎 [[${path}|${title}]] *(interactive widget: open it in a browser)*`;
+			}
 			if (path) return fileLink(path, f?.name ?? 'file');
-			return key.startsWith('image:') ? '*[image]*' : `📎 ${f?.name ?? 'file'}`;
-		}) : toolLine(p.tools)));
+			if (key.startsWith('picture:')) return '*[picture – not saved]*';
+			return key.startsWith('image:') ? '*[image]*' : `📎 ${f?.name ?? key.split('/').pop()}`;
+		}) : [p.tools ? toolLine(p.tools) : '', p.sources?.length ? sourcesCallout(p.sources) : ''].filter(Boolean).join('\n\n')));
 		if (!parts.length) continue;
 		const when = t.time ? ` · ${localDateTime(t.time)}` : '';
 		body.push(`## ${t.role === 'user' ? 'You' : name}${when}`, '', parts.join('\n\n'), '');

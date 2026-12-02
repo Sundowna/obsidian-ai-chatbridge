@@ -171,7 +171,7 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 	for (const [i, { session, entry }] of todo.entries()) {
 		c.progress(`${i + 1} of ${todo.length} Claude Code cloud sessions: ${session.title ?? session.id}`, i, todo.length);
 		const events = await fetchEvents(c, session.id);
-		const parsed = parseCloudSession(session, events);
+		const parsed = parseCloudSession(session, events, c.settings.desktop.toolPictures);
 		done.add(session.id);
 		if (!parsed) {
 			// No message from you yet: remember the version so it is not fetched again until it changes.
@@ -226,7 +226,7 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 			// The .json is gone: fetch the session again (its current version).
 			saved = { session, events: await fetchEvents(c, session.id) };
 		}
-		const parsed = parseCloudSession(saved.session, saved.events);
+		const parsed = parseCloudSession(saved.session, saved.events, c.settings.desktop.toolPictures);
 		if (!parsed) continue;
 		const jsonPath = entry.json && dirOf(entry.json) ? entry.json : `${cloudFolders(c.settings, account, session, parsed).raw}/${(entry.md.split('/').pop() ?? 'session').replace(/\.md$/, '')}.json`;
 		await ensureFolder(app, dirOf(jsonPath));

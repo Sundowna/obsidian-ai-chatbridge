@@ -12,6 +12,7 @@ import { normalizeSettings } from '../src/migrate';
 import { forgetLogin } from '../src/login-check';
 import { RateLimitError, StopError } from '../src/api';
 import { LumoApi } from '../src/lumo/api';
+import { renderGptTranscript } from '../src/chatgpt/transcript';
 import { DESKTOP_ALL } from '../src/last-run';
 import { planArchiveLinks, rebaseArchiveLinks } from '../src/archive-links';
 import { hasArchiveToRestore, restoreSavedChats, separateSavedChats } from '../src/archive-local';
@@ -34,6 +35,23 @@ const older = { messages: [message('message-old', 'Older text')], page_info: { h
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).buffer;
 const raw = (json: unknown) => ({ json, bytes: bytes(JSON.stringify(json)) });
+
+/** Issue #119: image galleries and the Sources list reach the note. */
+function testShownContent() {
+	const group = '\uE200image_group\uE202{"query":["cats"]}\uE201';
+	const fetched = '【{"image_fetch": "a dog"}】';
+	const chat = { ...top, messages: [{ ...message('m1', `Look:\n\n${group}\n\n:::contextList\nDog\n${fetched}\n:::\n\nEnd`), metadata: { content_references: [
+		{ type: 'image_group', matched_text: group, alt: '![x](https://img.example/wrong.jpg)', images: [{ image_result: { url: 'https://page.example/cat', content_url: 'https://img.example/cat.jpg', title: 'Cat [1]' } }, { image_result: { url: 'https://p.example', content_url: 'javascript:1', title: 'bad' } }] },
+		{ type: 'image_v2', matched_text: fetched, images: [{ url: 'https://page.example/dog', content_url: 'https://img.example/dog.jpg', title: 'Dog' }] },
+		{ type: 'sources_footnote', matched_text: ' ', sources: [{ title: 'Paper', url: 'https://src.example/1', attribution: 'Src' }, { title: 'Paper again', url: 'https://src.example/1' }] },
+	] } }] };
+	const md = renderGptTranscript(chat as never, { jsonFileName: 'x.json' });
+	assert.ok(md.includes('[![Cat 1|240](<https://img.example/cat.jpg>)](<https://page.example/cat>)'), md);
+	assert.ok(md.includes('[![Dog|240](<https://img.example/dog.jpg>)](<https://page.example/dog>)'), md);
+	assert.ok(md.includes('> [!info]- Sources (1)\n> - [Paper](<https://src.example/1>) · Src'), md);
+	assert.ok(!md.includes('javascript') && !md.includes('wrong.jpg') && !md.includes('[Source'), md);
+	console.log('ChatGPT shown content passed: galleries and sources.');
+}
 
 async function testAutomaticResume() {
 	const originalWindow = globalThis.window;
@@ -1827,6 +1845,7 @@ async function testProviderRename() {
 }
 
 async function main() {
+	testShownContent();
 	testPluginBrowserWiring();
 	await testFileForbiddenSkipsFile();
 	await testNetworkErrorRetried();

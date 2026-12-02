@@ -463,6 +463,8 @@
 	"settings.general.desktop.saveFiles.name": "セッションのファイルを保存",
 	"settings.general.desktop.subfolders.desc": "Claude：サイドバーのグループごとに 1 フォルダ、それ以外は作業フォルダ別。Codex：プロジェクトごとに 1 フォルダ、残りは「Recent」に入ります。",
 	"settings.general.desktop.subfolders.name": "アプリのサイドバーをサブフォルダとして再現",
+	"settings.general.desktop.toolPictures.desc": "Claude Code と Codex：ツールが返した、または アシスタントが見たスクリーンショットや画像を Artifacts/ に保存し、ノートに表示します。多くの容量を使うことがあります。「セッションのファイルを保存」が必要です。",
+	"settings.general.desktop.toolPictures.name": "ツールステップの画像を保存",
 	"settings.general.index.heading": "インデックス",
 	"settings.general.index.merge.button": "プレビュー…",
 	"settings.general.index.merge.desc": "以前のバージョンでは、チャットが続くたびに「(updated …)」という名前の 2 つ目のノートが保存されていました。この機能は各チャットのコピーを最初のノートに統合し、以前のバージョンを生データファイルとして残し、リンクを書き換えます。まずプレビューが表示され、確定するまで何も変更されません。",

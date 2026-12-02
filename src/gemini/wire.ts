@@ -3,6 +3,7 @@
 // Positions below were read from live replies on 2026-11-10. Pure code, testable offline.
 
 import { ShapeError } from '../schema';
+import { cleanSources, type WebSource } from '../tool-content';
 import type { GeminiChat, GeminiGenerated, GeminiImage, GeminiListItem, GeminiTurn } from './types';
 
 type List = unknown[];
@@ -118,6 +119,19 @@ export function readImages(candidate: List): GeminiImage[] {
 	});
 }
 
+/**
+ * The pages an answer is based on, in a candidate's [2][1] (seen 2026-12-02): each row's [2] holds
+ * [url, title, thumbnail, snippet, …] entries. Anything unreadable is left out.
+ */
+export function readSources(candidate: List): WebSource[] {
+	const rows = at(candidate, 2, 1);
+	if (!isList(rows)) return [];
+	return cleanSources(rows.flatMap((r) => {
+		const pages = at(r, 2);
+		return isList(pages) ? pages.map((p) => ({ url: at(p, 0), title: at(p, 1) })) : [];
+	}));
+}
+
 /** The placeholder Gemini writes into an answer where a picture it made goes. */
 export const GENERATED_PLACEHOLDER = /http:\/\/googleusercontent\.com\/image_generation_content\/\d+(?:_\d+)?/g;
 
@@ -166,6 +180,8 @@ export function readTurn(t: List, i: number): GeminiTurn {
 	if (images.length) turn.images = images;
 	const generated = chosen ? readGenerated(chosen) : [];
 	if (generated.length) turn.generated = generated;
+	const sources = chosen ? readSources(chosen) : [];
+	if (sources.length) turn.sources = sources;
 	if (candidates.length > 1) turn.otherDrafts = candidates.length - 1;
 	return turn;
 }

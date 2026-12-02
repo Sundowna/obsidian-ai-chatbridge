@@ -463,6 +463,8 @@
 	"settings.general.desktop.saveFiles.name": "保存会话文件",
 	"settings.general.desktop.subfolders.desc": "Claude：每个侧边栏分组一个文件夹，否则按工作文件夹。Codex：每个项目一个文件夹，其余放在“Recent”中。",
 	"settings.general.desktop.subfolders.name": "将应用的侧边栏映射为子文件夹",
+	"settings.general.desktop.toolPictures.desc": "Claude Code 和 Codex：工具返回或 助手查看过的截图和图片放入 Artifacts/，并显示在笔记中。可能占用大量空间。需要开启“保存会话文件”。",
+	"settings.general.desktop.toolPictures.name": "保存工具步骤的图片",
 	"settings.general.index.heading": "索引",
 	"settings.general.index.merge.button": "预览…",
 	"settings.general.index.merge.desc": "早期版本在对话继续时会另存第二个笔记，名为“(updated …)”。此功能会将每个对话的副本合并到其第一个笔记中，将早期版本保留为原始文件，并重写链接。你会先看到预览；在你确认之前不会有任何更改。",

@@ -552,6 +552,14 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 				{ type: 'text', text: 'Here is a chart.' },
 				{ type: 'tool_use', id: 'w1', name: 'mcp__visualize__show_widget', input: { title: 'Apple chart', widget_code: '<svg width="100%" viewBox="0 0 680 120" role="img"><g class="c-gray"><rect width="5" height="5"/><text class="th">Apples</text></g></svg>' } },
 				{ type: 'tool_use', id: 'w2', name: 'show_widget', input: { title: 'Apple quiz', widget_code: '<div>Pick one</div><script>1</script>' } },
+				{ type: 'tool_use', id: 'w3', name: 'visualize:show_widget', input: { title: 'Plain chat drawing', widget_code: '<svg viewBox="0 0 10 10"></svg>' } },
+				{ type: 'tool_use', id: 't5', name: 'WebSearch', input: { query: 'pears' } },
+				{ type: 'tool_result', tool_use_id: 't5', name: 'WebSearch', content: [{ type: 'text', text: 'Pear [guide]\nhttps://pears.example/guide\n\nPear news\nhttps://pears.example/news\n' }] },
+				{ type: 'tool_use', id: 't6', name: 'WebFetch', input: { url: 'https://pears.example/fetched', prompt: 'x' } },
+				{ type: 'tool_result', tool_use_id: 't6', name: 'WebFetch', content: [{ type: 'text', text: 'page' }] },
+				{ type: 'tool_use', id: 't7', name: 'WebFetch', input: { url: 'https://pears.example/failed', prompt: 'x' } },
+				{ type: 'tool_result', tool_use_id: 't7', name: 'WebFetch', is_error: true, content: [{ type: 'text', text: '404' }] },
+				{ type: 'tool_use', id: 't8', name: 'SendUserFile', input: { files: ['/mnt/out/Gone report.pdf'] } },
 				{ type: 'tool_use', id: 't3', name: 'computer', input: { action: 'screenshot' } },
 				{ type: 'tool_result', tool_use_id: 't3', name: 'computer', content: [{ type: 'image', file_uuid: PIC, preview_url: '/p', thumbnail_url: '/t' }] },
 				{ type: 'tool_use', id: 't4', name: 'Bash', input: { command: 'cat big.log' } },
@@ -578,6 +586,16 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	const raw119 = files.get(e119.json) ?? '';
 	expect('#119: the raw file keeps every tool step; tool text over 50,000 characters is cut', raw119.includes('"image_gallery"') && raw119.includes('"map_card"') && raw119.includes('cut by AI ChatBridge: 10000 more characters') && !raw119.includes(LONG119), String(raw119.length));
 	expect('#119: a result kind the note does not know is named in the log', !shown.stopped && (files.get('log.md') ?? '').includes('tool results of a kind the note does not show yet (kept in the raw file): map_card'), shown.stopped ?? '');
+	expect('#119: a plain chat\'s widget (visualize:show_widget) is saved and shown', savedAs('widget:w3').endsWith('/Plain chat drawing.svg') && note119.includes(`![[${savedAs('widget:w3')}]]`), savedAs('widget:w3'));
+	expect('#119: WebSearch and WebFetch sources are listed, a failed fetch is not', note119.includes('> [!info]- Sources (3)\n> - [Pear guide](<https://pears.example/guide>)\n> - [Pear news](<https://pears.example/news>)\n> - [pears.example/fetched](<https://pears.example/fetched>)') && !note119.includes('pears.example/failed'), note119);
+	expect('#119: a file Claude sent is named where it was sent', note119.includes('📎 Gone report.pdf *(not saved)*'), note119);
+	// A note drawn before plain chats' widgets were known is redrawn once from its saved file.
+	files.set(e119.md, note119.replace(/!\[\[[^\]]*Plain chat drawing\.svg\]\]/, ''));
+	e119.noteHash = undefined as never;
+	delete e119.shown;
+	const asked119 = chatPaths.length;
+	await runSync(plugin, account);
+	expect('#119: an older note gets its widget from the saved file, no request', (files.get(e119.md) ?? '').includes('Plain chat drawing.svg]]') && chatPaths.length === asked119 && e119.shown === 1, String(chatPaths.length - asked119));
 	expect('#119: a chat read with its tool steps is marked as such', e119.tools === 1);
 
 	// A chat saved before #119 holds claude.ai's placeholder: it is read once more, its raw file and

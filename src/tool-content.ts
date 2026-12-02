@@ -20,13 +20,16 @@ export const KNOWN_RESULT_KINDS = new Set(['text', 'image', 'image_gallery', 'kn
 /** Longest string kept inside a tool step in the raw file; longer ones are cut (Codex keeps 50,000 too). */
 export const RAW_TOOL_TEXT_LIMIT = 50_000;
 
+/** Width of an image-search picture in the note. */
+export const GALLERY_WIDTH = 240;
+
 const obj = (x: unknown): Record<string, unknown> | null => (typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
 const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 const str = (x: unknown): string => (typeof x === 'string' ? x : '');
 
-/** A widget's tool step: its name ends in "show_widget" (connector prefixes vary). */
+/** A widget's tool step: its name ends in "show_widget" (prefixes vary: "visualize:" in plain chats, "mcp__visualize__" in Claude Code). */
 export function isWidgetStep(b: ContentBlock): boolean {
-	return b.type === 'tool_use' && typeof b.name === 'string' && /(^|_)show_widget$/.test(b.name) && typeof obj(b.input)?.widget_code === 'string';
+	return b.type === 'tool_use' && typeof b.name === 'string' && /(^|[_:])show_widget$/.test(b.name) && typeof obj(b.input)?.widget_code === 'string';
 }
 
 /** Index key of a widget saved as a file. */
@@ -203,4 +206,64 @@ export function webUrl(x: unknown): string | null {
 export function label(x: unknown, fallback: string): string {
 	const t = str(x).replace(/[\r\n]+/g, ' ').replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim();
 	return t || fallback;
+}
+
+/** A web page an answer or a tool step is based on. */
+export interface WebSource {
+	title: string;
+	url: string;
+	site?: string;
+}
+
+/** The sources with a web address, each address once. */
+export function cleanSources(list: { title?: unknown; url?: unknown; site?: unknown }[]): WebSource[] {
+	const out = new Map<string, WebSource>();
+	for (const x of list) {
+		const url = webUrl(x.url);
+		if (!url || out.has(url)) continue;
+		const site = label(x.site, '');
+		out.set(url, { title: label(x.title, ''), url, ...(site ? { site } : {}) });
+	}
+	return [...out.values()];
+}
+
+/** The folded list of sources a note shows. */
+export function sourcesCallout(list: WebSource[]): string {
+	const lines = list.map((x) => `> - [${x.title || x.site || 'source'}](<${x.url}>)${x.site && x.title ? ` · ${x.site}` : ''}`);
+	return [`> [!info]- Sources (${list.length})`, ...lines].join('\n');
+}
+
+/** Pictures of an image search: each small, linked to its page. Empty when none has a web address. */
+export function galleryLine(pics: { url?: unknown; page?: unknown; title?: unknown }[]): string {
+	return pics.flatMap((p) => {
+		const url = webUrl(p.url);
+		if (!url) return [];
+		const img = `![${label(p.title, 'picture')}|${GALLERY_WIDTH}](<${url}>)`;
+		const page = webUrl(p.page);
+		return [page ? `[${img}](<${page}>)` : img];
+	}).join(' ');
+}
+
+/**
+ * The pages a Claude Code search or fetch step read, from its call and its result's text. Seen
+ * 2026-12-02: WebSearch answers 'Links: [{"title","url"}]' on one line (desktop), or a title line
+ * followed by its address line (claude.ai); WebFetch names its page only in the call.
+ */
+export function webStepSources(name: unknown, input: unknown, result: unknown, failed: boolean): WebSource[] {
+	if (failed) return [];
+	if (name === 'WebFetch') {
+		const url = webUrl(obj(input)?.url);
+		return url ? cleanSources([{ url, title: url.replace(/^https?:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '') }]) : [];
+	}
+	if (name !== 'WebSearch') return [];
+	const text = typeof result === 'string' ? result : arr(result).map((x) => str(obj(x)?.text)).join('\n');
+	const json = /^Links: (\[.*\])\s*$/m.exec(text)?.[1];
+	if (json) {
+		try {
+			return cleanSources(arr(JSON.parse(json)).map((x) => obj(x) ?? {}));
+		} catch {
+			return [];
+		}
+	}
+	return cleanSources([...text.matchAll(/^(\S.*)\r?\n(https?:\/\/\S+)[ \t]*$/gm)].map((m) => ({ title: m[1], url: m[2] })));
 }

@@ -118,7 +118,7 @@ export function inOrder(events: CloudEvent[]): CloudEvent[] {
  * Files keep only what the session itself holds (pasted images, files Claude wrote in full):
  * their paths are inside the cloud machine, not on this computer.
  */
-export function parseCloudSession(session: CloudSession, events: CloudEvent[]): DesktopSession | null {
+export function parseCloudSession(session: CloudSession, events: CloudEvent[], toolPictures = true): DesktopSession | null {
 	const ordered = inOrder(events);
 	const init = ordered.find((e) => e.payload.type === 'system' && e.payload.subtype === 'init')?.payload;
 	const cwd = str(init?.cwd);
@@ -127,7 +127,7 @@ export function parseCloudSession(session: CloudSession, events: CloudEvent[]): 
 		.map((e) => JSON.stringify({ ...e.payload, sessionId: session.id, cwd, timestamp: str(e.payload.timestamp) ?? e.created_at }));
 	const titles = new Map<string, string>();
 	if (session.title?.trim()) titles.set(session.id, session.title.trim());
-	const parsed = parseClaudeSession(lines.join('\n'), session.id, titles);
+	const parsed = parseClaudeSession(lines.join('\n'), session.id, titles, toolPictures);
 	if (!parsed) return null;
 	return {
 		...parsed,

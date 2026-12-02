@@ -487,6 +487,8 @@
 	"settings.general.desktop.saveFiles.name": "Gem sessionsfiler",
 	"settings.general.desktop.subfolders.desc": "Claude: én mappe pr. sidepanelgruppe, ellers efter arbejdsmappe. Codex: én mappe pr. projekt, resten i \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Spejl appernes sidepanel som undermapper",
+	"settings.general.desktop.toolPictures.desc": "Claude Code og Codex: skærmbilleder og billeder, som et værktøj returnerede, eller som assistenten så på, havner i Artifacts/ og vises i noten. De kan fylde meget. Kræver „Gem sessionsfiler“.",
+	"settings.general.desktop.toolPictures.name": "Gem billeder fra værktøjstrin",
 	"settings.general.index.heading": "Indeks",
 	"settings.general.index.merge.button": "Forhåndsvis…",
 	"settings.general.index.merge.desc": "Tidligere versioner gemte en ekstra note med navnet \"(updated …)\", hver gang en chat fortsatte. Dette fletter kopierne af hver chat ind i dens første note, beholder de tidligere versioner som rå filer og omskriver links. Du ser først en forhåndsvisning; intet ændres, før du bekræfter.",

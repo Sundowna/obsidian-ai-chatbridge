@@ -4,6 +4,7 @@ import { localDateTime, modelProperty } from '../naming';
 import { messageArtifacts, messageAttachments } from './assets';
 import type { LumoChat, LumoMessage } from './types';
 import { noteText } from '../note-text';
+import { cleanSources, sourcesCallout } from '../tool-content';
 
 const y = (s: string): string => JSON.stringify(s);
 
@@ -47,6 +48,12 @@ function messageBody(m: LumoMessage, links?: LumoFileLinks, showReasoning = true
 	const blocks = Array.isArray(p.blocks) ? p.blocks as { type?: unknown }[] : [];
 	const tools = blocks.filter((b) => b?.type === 'tool_call').length || (p.toolCall ? 1 : 0);
 	if (tools) parts.push(`*(${tools} tool step${tools === 1 ? '' : 's'})*`);
+	// The pages Lumo searched: blocks { type: "tool_result", toolResult: { results: [{ title, url }] } } (seen 2026-12-02).
+	const sources = cleanSources(blocks.flatMap((b) => {
+		const results = b?.type === 'tool_result' ? (b as { toolResult?: { results?: unknown } }).toolResult?.results : undefined;
+		return (Array.isArray(results) ? results : []).filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null);
+	}).map((x) => ({ title: x.title, url: x.url })));
+	if (sources.length) parts.push(sourcesCallout(sources));
 	// Files Lumo made in this message, then the files attached to it.
 	const made = new Set<string>();
 	for (const a of messageArtifacts(m)) {

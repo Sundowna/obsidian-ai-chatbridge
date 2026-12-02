@@ -6,6 +6,7 @@
 //           (the app also adds a text "[Image: source: <temp path>]" for each pasted image).
 //   Claude: tool_use "Write" { file_path, content }, "Edit" { file_path, old_string, new_string, replace_all },
 //           "MultiEdit" { file_path, edits[] }, "NotebookEdit" { notebook_path },
+//           "…show_widget" { title, widget_code } (a drawing or interactive widget; seen 2026-12-02),
 //           "SendUserFile" { files[] }, "Artifact" { file_path?, files?, root?, url?, title? }
 //           whose tool_result says "... Artifact at https://claude.ai/artifact/<id> ...",
 //           and Claude Docs (an MCP "batch" call with a "container") whose result links the doc.
@@ -21,12 +22,14 @@
 // from disk falls back to what the session itself wrote, if it holds the whole file.
 
 import { obj, str } from './turns';
+import { isWidgetStep, standaloneHtml, standaloneSvg, widgetFormat, widgetKey } from '../tool-content';
+import type { ContentBlock } from '../types';
 
 export type SessionFileKind = 'artifact' | 'attachment';
 
 export interface SessionFile {
 	kind: SessionFileKind;
-	/** Stable ID across syncs: "image:…" (pasted image), "attach:…" (attached file) or the lower-case source path. */
+	/** Stable ID across syncs: "image:…" (pasted image), "attach:…" (attached file), "widget:…" (drawn in the chat), "picture:…" (a tool returned it) or the lower-case source path. */
 	key: string;
 	/** File name to save it under. */
 	name: string;
@@ -69,6 +72,8 @@ export class SessionFileCollector {
 	/** tool_use id -> what to do with its result. */
 	private readonly pending = new Map<string, { kind: 'artifact' | 'doc'; title: string; skip: Set<string> }>();
 	private imageCount = 0;
+	/** Tool pictures by content, so one seen twice is saved once. */
+	private readonly pictureKeys = new Map<string, string>();
 
 	/** A pasted image; returns the marker to put in the prompt. */
 	image(recordId: string, block: Record<string, unknown>): string | null {
@@ -147,7 +152,55 @@ export class SessionFileCollector {
 		return f;
 	}
 
-	toolUse(block: Record<string, unknown>, cwd: string | undefined): void {
+	/** Pictures a tool returned (a screenshot, a picture Claude read), each saved once; returns the markers to show them. */
+	toolPictures(block: Record<string, unknown>): string[] {
+		if (!Array.isArray(block.content)) return [];
+		return this.pictures(block.content.map((x) => {
+			const item = obj(x);
+			const src = obj(item?.source);
+			return item?.type === 'image' && src?.type === 'base64' ? { data: str(src.data), media: str(src.media_type) } : {};
+		}), str(block.tool_use_id));
+	}
+
+	/** Codex: pictures in a tool's output ({ type: "input_image", image_url: "data:…" }). */
+	outputPictures(payload: Record<string, unknown>): string[] {
+		if (!Array.isArray(payload.output)) return [];
+		return this.pictures(payload.output.map((x) => {
+			const m = obj(x)?.type === 'input_image' ? /^data:([^;,]+);base64,(.*)$/s.exec(str(obj(x)?.image_url) ?? '') : null;
+			return m ? { data: m[2], media: m[1] } : {};
+		}), str(payload.call_id));
+	}
+
+	private pictures(list: { data?: string; media?: string }[], id: string | undefined): string[] {
+		const out: string[] = [];
+		for (const [i, { data, media }] of list.entries()) {
+			if (!data) continue;
+			let key = this.pictureKeys.get(data);
+			if (!key) {
+				key = `picture:${id ?? this.files.size}:${i}`;
+				this.pictureKeys.set(data, key);
+				this.files.set(key, { kind: 'artifact', key, name: `Picture ${this.pictureKeys.size}.${MEDIA_EXT[media ?? ''] ?? 'png'}`, base64: data, explicit: true });
+			}
+			out.push(imageMarker(key));
+		}
+		return out;
+	}
+
+	/** A widget drawn in the chat, saved from the session itself; returns the marker to put in the answer. */
+	widget(block: Record<string, unknown>): string | null {
+		const step = block as ContentBlock;
+		if (!isWidgetStep(step)) return null;
+		const input = obj(step.input)!;
+		const code = str(input.widget_code) ?? '';
+		const title = str(input.title)?.trim() || 'Widget';
+		const key = widgetKey(step);
+		const svg = widgetFormat(code) === 'svg';
+		this.files.set(key, { kind: 'artifact', key, name: `${title}.${svg ? 'svg' : 'html'}`, text: svg ? standaloneSvg(code) : standaloneHtml(code, title), explicit: true });
+		return imageMarker(key);
+	}
+
+	/** Notes a file or page a step made; returns the markers of files it sent you, to show them there. */
+	toolUse(block: Record<string, unknown>, cwd: string | undefined): string[] {
 		const name = str(block.name) ?? '';
 		const input = obj(block.input) ?? {};
 		const id = str(block.id);
@@ -157,24 +210,27 @@ export class SessionFileCollector {
 			if (f) f.text = str(input.content);
 		} else if (name === 'Edit' || name === 'MultiEdit') {
 			const f = this.artifact(at(input.file_path), false);
-			if (!f || f.text === undefined) return;
+			if (!f || f.text === undefined) return [];
 			const edits = name === 'Edit' ? [input] : (Array.isArray(input.edits) ? input.edits.map(obj).filter((e) => !!e) : []);
 			for (const e of edits) {
 				const from = str(e.old_string);
 				const to = str(e.new_string) ?? '';
 				if (!from || !f.text.includes(from)) {
 					f.text = undefined; // can't follow the edit: only the file on disk is trusted
-					return;
+					return [];
 				}
 				f.text = e.replace_all === true ? f.text.split(from).join(to) : f.text.replace(from, () => to);
 			}
 		} else if (name === 'NotebookEdit') {
 			this.artifact(at(input.notebook_path), false);
 		} else if (name === 'SendUserFile') {
-			for (const p of Array.isArray(input.files) ? input.files : []) this.artifact(at(p), true);
+			return (Array.isArray(input.files) ? input.files : []).flatMap((p) => {
+				const f = this.artifact(at(p), true);
+				return f ? [imageMarker(f.key)] : [];
+			});
 		} else if (name === 'Artifact') {
 			const action = str(input.action) ?? 'publish';
-			if (action !== 'publish' || input.asset === true) return;
+			if (action !== 'publish' || input.asset === true) return [];
 			const root = typeof input.root === 'string' ? resolvePath(input.root, cwd) : cwd;
 			const page = at(input.file_path);
 			if (page) this.artifact(page, true);
@@ -194,6 +250,7 @@ export class SessionFileCollector {
 			const title = str(create?.name) ?? 'Claude Doc';
 			if (id) this.pending.set(id, { kind: 'doc', title, skip: new Set() });
 		}
+		return [];
 	}
 
 	toolResult(block: Record<string, unknown>): void {
