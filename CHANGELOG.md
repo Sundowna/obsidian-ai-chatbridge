@@ -5,12 +5,17 @@
 ### Added
 - **Pictures from tool steps in Claude Code and Codex sessions** - screenshots and pictures a tool returned or the assistant looked at (Claude Code local and cloud, Codex local) are saved in the session's `Artifacts` folder, each once, and shown in the note. They can take a lot of space: switch them off with **General → Save pictures from tool steps** (on by default). Notes change when their session is next written ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 
+- **Gemini canvas files and drawings** - files from Gemini's canvas and drawings in Gemini and AI Studio answers are saved beside the note and shown; pictures Gemini made that were missing are shown too
+- **ChatGPT layout answers** - cards, pictures, maps and drawings that fell back to bare text are shown
+- **Codex answers** - drawings, pictures and documents in a local Codex answer are saved and shown where they stood; in Codex cloud they are named as not saved
+- **Documents Claude made** - a document or page made in a claude.ai chat is linked in the note
 - **Web sources for every provider** - the pages an answer is based on now sit in a folded **Sources** list, as in claude.ai chats: ChatGPT, Gemini, AI Studio, Lumo, Claude Code (local and cloud) and Codex local. Saved notes get it when their chat is next written (ChatGPT: at the next sync)
 - **ChatGPT image galleries** - pictures ChatGPT showed from an image search appear small in the note, linked to their pages, as in claude.ai chats
 - **Files Claude sent** - in Claude Code sessions a file Claude sends you is linked where it was sent; in claude.ai chats it is downloaded and linked, or named as not saved
 - **Charts, maps and link previews in claude.ai chats** - a chart shows as a table of its numbers, a map as its places with map links, link previews and suggested tasks as lists
 
 ### Fixed
+- **AI Studio thinking** - the model's thinking sits under its own heading, no longer inside your message
 - **Diagrams in plain claude.ai chats** - drawings and widgets in ordinary claude.ai chats were still missing, because claude.ai names the tool `visualize:show_widget` there. They are saved and shown now, and notes already saved are redrawn once from their raw file ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **Drawings and widgets in Claude Code sessions** - a diagram or interactive widget Claude draws in a Claude Code session (local or cloud) now reaches the note, as in claude.ai chats: saved in the session's `Artifacts` folder, SVG shown where it was drawn, interactive ones linked as `.html`. Notes change when their session is next written ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 

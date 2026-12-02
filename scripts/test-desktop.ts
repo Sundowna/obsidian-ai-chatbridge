@@ -871,6 +871,17 @@ async function filesTest() {
 	const cxl = parseCodexSession(codexLook)!;
 	const cxNote = renderDesktopTranscript(cxl, { source: 'x', files: new Map(cxl.files!.map((f) => [f.key, `A/${f.name}`])) });
 	expect('codex sources and tool pictures: shown in place', /\(1 tool step\)[\s\S]*> - \[Doc\]\(<https:\/\/d\.example\/1>\) · d\.example[\s\S]*!\[\[A\/Picture 1\.png\]\][\s\S]*Done/.test(cxNote), cxNote);
+	const codexShow = jl(
+		{ timestamp: T(0), type: 'session_meta', payload: { id: 'cx-show', timestamp: T(0), cwd: 'C:/W' } },
+		{ timestamp: T(1), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'text', text: 'Make' }] } } },
+		{ timestamp: T(2), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'Extension', kind: 'image_gen.generation', result: PNG, savedPath: 'C:\\gen\\circle.png' } } },
+		{ timestamp: T(3), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'AgentMessage', content: [{ type: 'text', text: '\uE200visualize\uE202{"path":"C:/W/boxes.html"}\uE201\n\n![Circle](C:/gen/circle.png)\n\n[CSV](C:/W/a.csv) · [code](C:/W/main.ts:12)\n\n:codex-file-citation{path="C:/W/b.json" purpose="output"}\n\n::page-preview{page_id="page_1a"}\n\n`![x](C:/gen/no.png)`' }] } } },
+	);
+	const cs2 = parseCodexSession(codexShow)!;
+	const csNote = renderDesktopTranscript(cs2, { source: 'x', files: new Map(cs2.files!.map((f) => [f.key, `A/${f.name}`])) });
+	expect('codex files shown in the answer: drawing, picture, linked file, citation, page', csNote.includes('📎 [[A/boxes.html|boxes.html]]') && csNote.includes('![[A/circle.png]]') && csNote.includes('📎 [[A/a.csv|a.csv]]') && csNote.includes('📎 [[A/b.json|b.json]]') && csNote.includes('[Page](https://chatgpt.com/space/page_1a)') && !csNote.includes('visualize') && !csNote.includes('codex-file-citation'), csNote);
+	expect('codex files: source code links and code stay as written', cs2.files!.every((f) => f.name !== 'main.ts' && f.name !== 'no.png') && csNote.includes('[code](C:/W/main.ts:12)') && csNote.includes('`![x](C:/gen/no.png)`'), JSON.stringify(cs2.files!.map((f) => f.name)));
+	expect('codex made picture kept from the session itself', cs2.files!.find((f) => f.name === 'circle.png')!.base64 === PNG);
 	expect('codex tool pictures: switched off leaves them out', parseCodexSession(codexLook, new Map(), false)!.files!.length === 0);
 
 	expect('widgets: svg embedded, tool steps still counted, not listed again', /!\[\[[^\]]*sync_flow\.svg\]\]/.test(wt) && (wt.match(/\(1 tool step\)/g) ?? []).length === 2 && !wt.includes('## Files'), wt);

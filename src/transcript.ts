@@ -3,7 +3,7 @@
 import type { Chat, ChatMessage, ContentBlock, FileRef } from './types';
 import { localDateTime, modelProperty } from './naming';
 import { fitsInline, PASTE_PREVIEW_LINES, pastedLines, pastedText, type PastedText, type PasteMode } from './files';
-import { cleanSources, displayStep, galleryLine, isWidgetStep, label, resultItems, sentFileIds, sourcesCallout, webStepSources, widgetFormat, widgetKey, type WebSource } from './tool-content';
+import { cleanSources, displayStep, galleryLine, isWidgetStep, label, madeDocument, resultItems, sentFileIds, sourcesCallout, webStepSources, widgetFormat, widgetKey, type WebSource } from './tool-content';
 import { noteText } from './note-text';
 
 const ROOT_PARENT = '00000000-0000-4000-8000-000000000000';
@@ -186,12 +186,18 @@ function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: Paste
 		sources = [];
 	};
 	const listed = new Set([...(m.files ?? []), ...(m.attachments ?? [])].map((f) => f.file_uuid ?? ''));
+	const docs = new Set<string>();
 	const results = new Map((m.content ?? []).filter((b) => b.type === 'tool_result').map((b) => [String(b.tool_use_id), b]));
 	const calls = new Map((m.content ?? []).filter((b) => b.type === 'tool_use').map((b) => [String(b.id), b]));
 	if (Array.isArray(m.content) && m.content.length > 0) {
 		for (const b of m.content) {
 			for (const s of sourcesOf(b, calls)) if (!sources.some((x) => x.url === s.url)) sources.push(s);
 			const shown = [...shownByTool(b, filePaths, listed), ...sentFiles(b, results, filePaths, extraPaths)];
+			const doc = madeDocument(b, results.get(String(b.id)));
+			if (doc && !docs.has(doc.url)) {
+				docs.add(doc.url);
+				shown.push(`📄 [${doc.title}](<${doc.url}>)`);
+			}
 			const display = displayStep(b);
 			if (display) shown.push(display);
 			if (b.type === 'image') {

@@ -574,6 +574,9 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 				{ type: 'tool_use', id: 'd2', name: 'places_map_display_v0', input: { locations: [{ name: 'Old [mill]', latitude: -22.5, longitude: 17.1, place_id: 'x', notes: 'Closed Mondays' }, { name: 'Nowhere', latitude: 'x', longitude: 1 }] } },
 				{ type: 'tool_use', id: 'd3', name: 'mcp__widgets__link_preview_display_v0', input: { links: [{ url: 'https://link.example/a', title: 'A link', domain: 'link.example', snippet: 'About <b>it</b>' }, { url: 'javascript:1', title: 'Bad' }], summary: 's' } },
 				{ type: 'tool_use', id: 'd4', name: 'mcp__widgets__starter_tasks_display_v0', input: { tasks: [{ title: 'Try this', description: 'A first step', prompt: 'p' }], summary: 's' } },
+				{ type: 'tool_use', id: 'doc1', name: 'mcp__claude-artifacts__create_from_type', input: { slug: 'x', title: 'My [doc]' } },
+				{ type: 'tool_result', tool_use_id: 'doc1', name: 'mcp__claude-artifacts__create_from_type', content: [{ type: 'text', text: 'url: https://claude.ai/artifact/DOC119 from https://claude.ai/artifact/TYPE119' }] },
+				{ type: 'tool_use', id: 'doc2', name: 'mcp__Claude_Docs__batch', input: { container: { kind: 'project', create: { artifact: 'https://claude.ai/artifact/DOC119', name: 'My [doc]' } } } },
 				{ type: 'tool_use', id: 't3', name: 'computer', input: { action: 'screenshot' } },
 				{ type: 'tool_result', tool_use_id: 't3', name: 'computer', content: [{ type: 'image', file_uuid: PIC, preview_url: '/p', thumbnail_url: '/t' }] },
 				{ type: 'tool_use', id: 't4', name: 'Bash', input: { command: 'cat big.log' } },
@@ -608,6 +611,7 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('#119: a chart is shown as a table with its numbers', note119.includes('**Fruit / sales** (bar chart, kg)\n\n|  | Apples | Pears |\n| --- | --- | --- |\n| May | 1 | 3 |\n| June | 2 |  |'), note119);
 	expect('#119: a map is shown as its places, linked; odd ones left out', note119.includes('📍 [Old mill](<https://www.openstreetmap.org/?mlat=-22.5&mlon=17.1#map=16/-22.5/17.1>) – Closed Mondays') && !note119.includes('Nowhere'), note119);
 	expect('#119: link previews and starter tasks are listed', note119.includes('- [A link](<https://link.example/a>) – About \\<b>it\\</b>') && note119.includes('- **Try this** – A first step') && !note119.includes('javascript'), note119);
+	expect('#119: a document Claude made is linked once', note119.split('📄 [My doc](<https://claude.ai/artifact/DOC119>)').length === 2 && !note119.includes('TYPE119'), note119);
 	// A note drawn before plain chats' widgets were known is redrawn once from its saved file.
 	files.set(e119.md, note119.replace(/!\[\[[^\]]*Plain chat drawing\.svg\]\]/, ''));
 	e119.noteHash = undefined as never;

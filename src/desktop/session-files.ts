@@ -152,6 +152,41 @@ export class SessionFileCollector {
 		return f;
 	}
 
+	/** Codex: a picture it made, kept by the session itself ({ result: base64, savedPath }); returns its marker. */
+	madePicture(item: Record<string, unknown>): string | null {
+		const path = str(item.savedPath);
+		const data = str(item.result);
+		if (!path || !isAbs(path)) return null;
+		const f = this.artifact(path, true)!;
+		if (data && /^[A-Za-z0-9+/=\s]+$/.test(data)) f.base64 ??= data;
+		return imageMarker(f.key);
+	}
+
+	/**
+	 * Codex: files an answer shows, as markers (seen 2026-12-02): its drawings (visualize{"path":…}), pictures
+	 * and documents linked by their path on this computer, cited files and pages. Links to
+	 * source code and everything inside code stay as written.
+	 */
+	shownInAnswer(text: string): string {
+		return text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((piece, i) => {
+			if (i % 2) return piece;
+			const mark = (path: string, explicit: boolean, else_: string): string => {
+				const p = path.trim().replace(/^<|>$/g, '').replace(/^file:\/\/\//, '');
+				const f = isAbs(p) && !/:\d+$/.test(p) ? this.artifact(p, explicit) : undefined;
+				return f ? imageMarker(f.key) : else_;
+			};
+			return piece
+				.replace(/\uE200visualize\uE202(\{[^\uE201]*\})\uE201/g, (m, json: string) => {
+					const path = /"path":\s*"((?:[^"\\]|\\.)*)"/.exec(json)?.[1];
+					return path ? mark(path.replace(/\\\\/g, '\\'), true, m) : m;
+				})
+				.replace(/!\[[^\]\n]*\]\(((?:file:\/\/\/)?[A-Za-z]:[\\/][^)\n]+|\/[^)\n]+)\)/g, (m, path: string) => mark(path, true, m))
+				.replace(/(?<!!)\[[^\]\n]*\]\(((?:file:\/\/\/)?[A-Za-z]:[\\/][^)\n]+)\)/g, (m, path: string) => mark(path, false, m))
+				.replace(/:codex-file-citation\{[^}\n]*?path="([^"\n]+)"[^}\n]*\}/g, (m, path: string) => mark(path, true, m))
+				.replace(/::page-preview\{page_id="([\w-]+)"\}/g, '[Page](https://chatgpt.com/space/$1)');
+		}).join('');
+	}
+
 	/** Pictures a tool returned (a screenshot, a picture Claude read), each saved once; returns the markers to show them. */
 	toolPictures(block: Record<string, unknown>): string[] {
 		if (!Array.isArray(block.content)) return [];

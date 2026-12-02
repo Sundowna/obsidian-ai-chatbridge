@@ -2,6 +2,7 @@
 // plus ones whose files were deleted from the vault. A chat has one note: when it continues,
 // the note is rewritten and the version before stays in the raw folder (see versions.ts).
 
+import { safeFileName } from '../files';
 import { TFile, type App } from 'obsidian';
 import { withAccount } from '../accounts';
 import { appendLog } from '../log';
@@ -62,7 +63,7 @@ export interface Saved {
 	/** Gets the transcript's link to the raw .json (its file name, or its path when in another folder), and the pictures saved for this chat (address -> vault path). */
 	md: (jsonLink: string, pictures?: ReadonlyMap<string, string>) => string;
 	/** Pictures the AI made in this chat, to save beside it: their address and a file name without ending. */
-	pictures?: { url: string; name: string }[];
+	pictures?: { url: string; name: string; text?: string }[];
 }
 
 /** Fetches one picture (GeminiApi.picture); null = not available, the note keeps its link. */
@@ -75,9 +76,20 @@ const PICTURE_ENDING: Record<string, string> = { 'image/png': 'png', 'image/jpeg
  * saved before (same name, any ending) is kept and not fetched again; one that cannot be fetched
  * is counted and keeps its link in the note.
  */
-async function savePictures(app: App, list: readonly { url: string; name: string }[], dir: string, fetch: PictureSource, result: GoogleSyncResult): Promise<Map<string, string>> {
+async function savePictures(app: App, list: readonly { url: string; name: string; text?: string }[], dir: string, fetch: PictureSource, result: GoogleSyncResult): Promise<Map<string, string>> {
 	const where = new Map<string, string>();
-	for (const { url, name } of list) {
+	for (const { url, name, text } of list) {
+		if (text !== undefined) {
+			// Held by the chat itself (a canvas file, a drawing), under its own name; kept once saved.
+			const own = `${dir}/${safeFileName(name)}`;
+			if (!(findFile(app, own) instanceof TFile)) {
+				await ensureFolder(app, dir);
+				await createNew(app, own, new TextEncoder().encode(text).buffer);
+				result.picturesSaved = (result.picturesSaved ?? 0) + 1;
+			}
+			where.set(url, own);
+			continue;
+		}
 		const have = [...new Set(Object.values(PICTURE_ENDING))].map((e) => `${dir}/${name}.${e}`).find((path) => findFile(app, path) instanceof TFile);
 		if (have) {
 			where.set(url, have);

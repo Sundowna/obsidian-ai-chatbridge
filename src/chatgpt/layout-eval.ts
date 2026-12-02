@@ -91,6 +91,13 @@ export function evalExpr(src: string, scope: Scope): unknown {
 		});
 		return ok ? out : undefined;
 	}
+	// A list written out and one of its items: ["Input","Output"][i]
+	const item = /^(\[[^]*\])\s*\[([^[\]]+)\]$/.exec(src.trim());
+	if (item) {
+		const list = parseLiteral(item[1]!);
+		const k = evalExpr(item[2]!, scope);
+		return Array.isArray(list) && typeof k === 'number' ? (list as unknown[])[k] : undefined;
+	}
 	const toks = tokens(src);
 	if (!toks?.length) return undefined;
 	let i = 0;

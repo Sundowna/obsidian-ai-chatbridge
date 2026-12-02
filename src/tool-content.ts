@@ -322,3 +322,48 @@ export function displayStep(b: ContentBlock): string | null {
 	});
 	return lines.length ? lines.join('\n') : null;
 }
+
+/** Marks where a drawing stood in an answer; the renderer replaces it (kept as written by noteText). */
+const DRAWING = /\uE000SVG(\d+)\uE000/g;
+export const DRAWING_MARKER = /\uE000SVG\d+\uE000/g;
+
+/**
+ * Drawings written into an answer as <svg>…</svg> (Gemini, AI Studio), taken out of the text.
+ * Code blocks and inline code stay as written. Google turns the namespace address into a Markdown
+ * link ("[http…](http…)", seen 2026-12-02): undone.
+ */
+export function takeDrawings(text: string): { text: string; svgs: string[] } {
+	const svgs: string[] = [];
+	const out = text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((piece, i) => (i % 2 ? piece : piece.replace(/<svg\b[^]*?<\/svg>/gi, (svg) => {
+		let code = svg.replace(/\[(https?:\/\/[^\]\s]+)\]\(\1\)/g, '$1');
+		if (!/<svg\b[^>]*\sxmlns=/i.test(code)) code = code.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+		svgs.push(code);
+		return `\uE000SVG${svgs.length - 1}\uE000`;
+	})));
+	return { text: out.join(''), svgs };
+}
+
+/** Puts the saved drawings back where they stood. */
+export function placeDrawings(md: string, pathOf: (n: number) => string | undefined): string {
+	return md.replace(DRAWING, (_m, n: string) => {
+		const path = pathOf(Number(n));
+		return path ? `![[${path}]]` : '*(Drawing, not saved)*';
+	});
+}
+
+/** A document or page Claude made on claude.ai in this step: its address and title. */
+export function madeDocument(use: ContentBlock, result: ContentBlock | undefined): { url: string; title: string } | null {
+	if (use.type !== 'tool_use' || typeof use.name !== 'string') return null;
+	const input = obj(use.input);
+	const create = obj(obj(input?.container)?.create);
+	const artifact = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]+/;
+	if (/Claude[ _]Docs/.test(use.name) && create) {
+		const url = artifact.exec(str(create.artifact))?.[0] ?? (result && result.is_error !== true ? artifact.exec(JSON.stringify(result.content))?.[0] : undefined);
+		return url ? { url, title: label(create.name, 'Claude Doc') } : null;
+	}
+	if (/(^|[_:])create_from_type$/.test(use.name) && result && result.is_error !== true) {
+		const url = artifact.exec(JSON.stringify(result.content))?.[0];
+		return url ? { url, title: label(input?.title, 'Artifact') } : null;
+	}
+	return null;
+}

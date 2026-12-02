@@ -12,6 +12,7 @@ import { codexCloudBeside, normalizeSettings } from '../src/migrate';
 import { MassMissingError } from '../src/missing-guard';
 import { followRename } from '../src/follow';
 import { lookupParts, readWrite } from './fake-vault';
+import { cloudShown } from '../src/cloud/codex-cloud';
 import { renderDesktopTranscript } from '../src/desktop/render';
 import { TRAP_TEXT, trapChecks } from './note-text-cases';
 
@@ -178,6 +179,9 @@ expect('parse: found', !!parsed);
 	expect('codex cloud text as written: the diff is untouched', trapMd.includes('> +# Notes') && trapMd.includes('> +Uses ```code``` fences.'), trapMd);
 	// ChatGPT's :::writing block in a Codex answer (seen in real Codex cloud tasks), drawn as in ChatGPT notes.
 	const drafted = parseCodexTask(task, { turns: [turn(T0, 'Draft the email', 'Here it is:\n\n:::writing{variant="email" id="1" subject="Weekly report"}\nHi all, costs $5.\n:::\n\nDone.')] })!;
+	// Files and pictures inside the cloud machine are named, not shown as broken links (issue #119).
+	const shownCloud = cloudShown('A \uE200visualize\uE202{"path":"/workspace/x/boxes.html"}\uE201 ![Chart](/workspace/x/c.png) [CSV](/workspace/x/a.csv) [Web](https://w.example/) \uE200i\uE202turn2image0\uE202turn2image1\uE201 `[c](/workspace/c.csv)`');
+	expect('cloud files named, web links and code kept', shownCloud === 'A 📎 boxes.html *(not saved)* *(Picture: Chart, not saved)* 📎 a.csv *(not saved)* [Web](https://w.example/) *(Pictures from the web, not saved)* `[c](/workspace/c.csv)`', shownCloud);
 	const draftMd = renderDesktopTranscript(drafted.session, { source: 'https://chatgpt.com/x', appLabel: 'Codex cloud' });
 	expect('codex cloud :::writing: drawn as a quote callout, no raw ::: lines', draftMd.includes('Here it is:\n\n> [!quote] Email: Weekly report\n> Hi all, costs \\$5.\n\nDone.') && !/^:::/m.test(draftMd), draftMd);
 }

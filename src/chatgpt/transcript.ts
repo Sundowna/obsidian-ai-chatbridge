@@ -91,6 +91,9 @@ function footnoteSources(references: unknown): WebSource[] {
 		.flatMap((x) => (Array.isArray(x.sources) ? x.sources as unknown[] : []).map(asRecord)).map((x) => ({ title: x.title, url: x.url, site: x.attribution })));
 }
 
+/** ChatGPT's round-bracket math, which Obsidian does not draw, as $ math (outside code). Other answers get this in noteText. */
+const inlineMath = (md: string): string => md.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((x, i) => (i % 2 ? x : x.replace(/\\\((.+?)\\\)/g, (_m, t: string) => `$${t.trim()}$`))).join('');
+
 /** What one message adds to the transcript. */
 /** ChatGPT's reasoning as a folded callout: each thought's heading and text, as chatgpt.com keeps them. */
 function reasoningCallout(thoughts: unknown): string {
@@ -115,11 +118,12 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 	// The chat's own text is shown as written (note-text.ts); a converted layout already is, so only its headings move.
 	const renderText = (value: string, layout = false): string => {
 		const marked = cleanMarkers(value, m.metadata?.content_references ?? [], sources, layout).trim();
-		const clean = layout ? shiftHeadings(marked) : gptNoteText(marked);
+		const clean = layout ? inlineMath(shiftHeadings(marked)) : gptNoteText(marked);
 		if (role !== 'assistant') return clean;
-		return sandboxLinks(clean, (label, path) => {
+		return sandboxLinks(clean, (label, path, picture) => {
 			const local = filePaths.get(sandboxKey(chatId, m.id, path));
 			const name = label.replace(/[[|\]]/g, '') || 'Generated file';
+			if (local && picture && IMAGE_EXT.test(local)) return `![[${local}]]`;
 			return local ? '[[' + local + '|' + name + ']]' : name + ' *(generated file not downloaded)*';
 		});
 	};

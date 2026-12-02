@@ -232,6 +232,23 @@ export interface CodexCloudTranscript {
 	error?: string;
 }
 
+/**
+ * An answer's files and pictures lie inside the cloud machine, so they are named instead of linked
+ * to nothing (seen 2026-12-02). Web links and code stay as written.
+ */
+export function cloudShown(text: string): string {
+	const name = (path: string): string => path.split('/').pop() || 'file';
+	return text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((piece, i) => (i % 2 ? piece : piece
+		.replace(/\uE200visualize\uE202(\{[^\uE201]*\})\uE201/g, (m, json: string) => {
+			const path = /"path":\s*"([^"]+)"/.exec(json)?.[1];
+			return path ? `📎 ${name(path)} *(not saved)*` : m;
+		})
+		.replace(/\uE200i\uE202[^\uE201]*\uE201/g, '*(Pictures from the web, not saved)*')
+		.replace(/!\[([^\]\n]*)\]\(\/[^)\n]+\)/g, (_m, alt: string) => `*(Picture: ${alt.replace(/[*_[\]]/g, ' ').trim() || 'picture'}, not saved)*`)
+		.replace(/(?<!!)\[[^\]\n]*\]\((\/[^)\n]+)\)/g, (_m, path: string) => `📎 ${name(path)} *(not saved)*`)
+		.replace(/:codex-file-citation\{[^}\n]*?path="([^"\n]+)"[^}\n]*\}/g, (_m, path: string) => `📎 ${name(path)} *(not saved)*`))).join('');
+}
+
 /** Steps that are not words: commands, tool calls, file edits, searches … */
 const TOOL_ITEMS = /^(commandExecution|mcpToolCall|fileChange|webSearch|imageView|dynamicToolCall|collabAgentToolCall|toolCall|functionCall)$/;
 
@@ -258,7 +275,7 @@ export function parseCodexTask(task: CodexTask, details: CodexTaskDetails): Code
 				created ??= time;
 				t.user(text, time);
 			} else if (type === 'agentMessage') {
-				t.assistant(str(item.text) ?? '', time);
+				t.assistant(cloudShown(str(item.text) ?? ''), time);
 			} else if (type === 'stepsSkipped') {
 				const n = typeof item.count === 'number' && item.count > 0 ? item.count : 0;
 				if (n) t.tool(time, n);

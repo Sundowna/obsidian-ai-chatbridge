@@ -30,6 +30,14 @@ export interface GeminiGenerated {
 	url?: string;
 }
 
+/** A file from Gemini's canvas, held by the chat itself; the answer shows its card at `placeholder`. */
+export interface GeminiFile {
+	id: string;
+	name: string;
+	text: string;
+	placeholder?: string;
+}
+
 export interface GeminiTurn {
 	id: string;
 	createdAt: string;
@@ -39,6 +47,8 @@ export interface GeminiTurn {
 	model?: string;
 	images?: GeminiImage[];
 	generated?: GeminiGenerated[];
+	/** Files Gemini wrote in its canvas. */
+	files?: GeminiFile[];
 	/** The web pages the answer is based on. */
 	sources?: WebSource[];
 	/** Other drafts Gemini wrote for this prompt; only the one shown is in `answer`. */

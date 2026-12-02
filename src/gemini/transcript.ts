@@ -1,10 +1,10 @@
 // Gemini chats and AI Studio prompts as Markdown transcripts. Pure code, no AI.
 
 import { localDateTime } from '../naming';
-import type { GeminiChat, GeminiGenerated, GeminiImage, StudioPrompt } from './types';
-import { GENERATED_PLACEHOLDER } from './wire';
+import type { GeminiChat, GeminiGenerated, GeminiImage, GeminiTurn, StudioPrompt } from './types';
+import { CANVAS_PLACEHOLDER, GENERATED_PLACEHOLDER } from './wire';
 import { noteText } from '../note-text';
-import { sourcesCallout } from '../tool-content';
+import { DRAWING_MARKER, placeDrawings, sourcesCallout, takeDrawings } from '../tool-content';
 
 /** Gemini's picture tags stay as written until imagesAsLinks turns them into links. */
 const IMAGE_TAG = /<Image\b[^>]*\/?>/g;
@@ -22,9 +22,12 @@ const plain = (s: string): string => s.replace(/[[\]*_`<>|]/g, ' ').replace(/\s+
  * Gemini writes pictures into its answers as <Image alt="…" caption="…" src="image_agent_tag_…"/>.
  * They become a line with a link to the picture, so opening a note loads nothing from the web.
  */
-export function imagesAsLinks(answer: string, images: readonly GeminiImage[] = []): string {
+export function imagesAsLinks(answer: string, images: readonly GeminiImage[] = [], generated: readonly GeminiGenerated[] = []): string {
 	return answer.replace(/<Image\b[^>]*\/?>/g, (tag) => {
 		const src = attr(tag, 'src') ?? '';
+		// A picture Gemini made, named by its placeholder without the address: left to generatedAsLinks.
+		const made = src ? generated.find((g) => g.placeholder.endsWith(`/${src}`)) : undefined;
+		if (made) return made.placeholder;
 		const image = images.find((i) => i.tag === src);
 		const what = plain(attr(tag, 'caption') || attr(tag, 'alt') || 'picture');
 		const links: string[] = [];
@@ -48,6 +51,30 @@ export function generatedAsLinks(answer: string, generated: readonly GeminiGener
 	});
 }
 
+/** Keys of what a turn holds itself: canvas files and drawings. */
+const canvasKey = (t: GeminiTurn, id: string): string => `canvas:${t.id}:${id}`;
+const drawingKey = (owner: string, n: number): string => `drawing:${owner}:${n}`;
+
+/** A turn's answer: pictures, canvas files and drawings shown or linked, or named as not saved. */
+function geminiAnswer(t: GeminiTurn, pictures?: ReadonlyMap<string, string>): string {
+	const taken = takeDrawings(t.answer);
+	let md = imagesAsLinks(noteText(taken.text, { keep: [IMAGE_TAG, DRAWING_MARKER] }), t.images, t.generated);
+	const unseen = (t.generated ?? []).filter((g) => !md.includes(g.placeholder)).map((g) => g.placeholder);
+	md = generatedAsLinks([md, ...unseen].join('\n\n'), t.generated, pictures);
+	const card = (name: string, path: string | undefined): string => (path ? `📎 [[${path}|${name.replace(/[[\]|]/g, ' ')}]]` : `📎 ${name} *(not saved)*`);
+	const shown = new Set<string>();
+	md = md.replace(CANVAS_PLACEHOLDER, (chip) => {
+		const f = t.files?.find((x) => x.placeholder === chip);
+		if (!f) return '*(canvas file, not saved)*';
+		shown.add(f.id);
+		return card(f.name, pictures?.get(canvasKey(t, f.id)));
+	});
+	const rest = (t.files ?? []).filter((f) => !shown.has(f.id)).map((f) => card(f.name, pictures?.get(canvasKey(t, f.id))));
+	// Files made by code: the chat names them, their bytes stay at Google.
+	md = md.replace(/\[([^\]\n]+)\]\(file-tag:[^)\s]*\)/g, (_m, name: string) => `📎 ${name} *(not saved)*`);
+	return [placeDrawings(md, (n) => pictures?.get(drawingKey(t.id, n))).trim(), ...rest].filter(Boolean).join('\n\n');
+}
+
 /** `showReasoning`: the AI's reasoning, folded, above each answer (the account's switch; on unless turned off). */
 export function renderGeminiTranscript(chat: GeminiChat, jsonFileName: string, showReasoning = true, pictures?: ReadonlyMap<string, string>): string {
 	const fm = ['---', `uuid: ${chat.id}`, `created: ${chat.createdAt}`, `updated: ${chat.updatedAt}`];
@@ -56,7 +83,7 @@ export function renderGeminiTranscript(chat: GeminiChat, jsonFileName: string, s
 	const body = chat.turns.flatMap((t) => {
 		const answer: string[] = [];
 		if (t.reasoning && showReasoning) answer.push(callout('Reasoning', noteText(t.reasoning)));
-		answer.push(generatedAsLinks(imagesAsLinks(noteText(t.answer, { keep: [IMAGE_TAG] }), t.images), t.generated, pictures).trim() || '*(no text)*');
+		answer.push(geminiAnswer(t, pictures) || '*(no text)*');
 		if (t.sources?.length) answer.push(sourcesCallout(t.sources));
 		if (t.otherDrafts) answer.push(`*(${t.otherDrafts} other draft${t.otherDrafts === 1 ? '' : 's'} in the raw file)*`);
 		return [
@@ -90,12 +117,15 @@ function repeatedPicture(p: StudioPrompt, i: number): boolean {
 	return data(m.picture.chunk) !== '' && data(m.picture.chunk) === data(before.picture.chunk);
 }
 
-/** The pictures of an AI Studio prompt, each with the file name it is saved under (repeats left out). */
-export function studioPictures(p: StudioPrompt): { url: string; name: string; chunk: number; type: string }[] {
-	const out: { url: string; name: string; chunk: number; type: string }[] = [];
+/** The pictures of an AI Studio prompt and the drawings in its answers, each with the file name it is saved under (repeats left out). */
+export function studioPictures(p: StudioPrompt): { url: string; name: string; chunk: number; type: string; text?: string }[] {
+	const out: { url: string; name: string; chunk: number; type: string; text?: string }[] = [];
+	let pics = 0;
+	let drawings = 0;
 	p.messages.forEach((m, i) => {
+		if (m.role === 'model' && !m.thought) takeDrawings(m.text).svgs.forEach((text, n) => out.push({ url: drawingKey(`${p.id}#${i}`, n), name: `Drawing ${++drawings}.svg`, chunk: -1, type: 'image/svg+xml', text }));
 		if (!m.picture || repeatedPicture(p, i)) return;
-		out.push({ url: `studio:${p.id}#${m.picture.chunk}`, name: `AI Studio picture ${out.length + 1}`, chunk: m.picture.chunk, type: m.picture.type });
+		out.push({ url: `studio:${p.id}#${m.picture.chunk}`, name: `AI Studio picture ${++pics}`, chunk: m.picture.chunk, type: m.picture.type });
 	});
 	return out;
 }
@@ -119,6 +149,7 @@ export function renderStudioTranscript(p: StudioPrompt, jsonFileName: string, sh
 	};
 	p.messages.forEach((m, i) => {
 		if (m.thought) {
+			if (showReasoning) heading(m);
 			if (showReasoning) body.push(callout('Thinking', noteText(m.text) || '(empty)'), '');
 			return;
 		}
@@ -142,18 +173,32 @@ export function renderStudioTranscript(p: StudioPrompt, jsonFileName: string, sh
 		// Text: a new heading only when the speaker changes; an empty message shows only as a turn of its own.
 		const fresh = open !== m.role;
 		heading(m);
-		if (m.text.trim()) body.push(noteText(m.text.trim()), '');
+		if (m.text.trim()) {
+			const taken = m.role === 'model' ? takeDrawings(m.text.trim()) : { text: m.text.trim() };
+			body.push(placeDrawings(noteText(taken.text, { keep: [DRAWING_MARKER] }), (n) => pictures?.get(drawingKey(`${p.id}#${i}`, n))), '');
+		}
 		else if (fresh) body.push('*(no text)*', '');
 		if (m.sources?.length) body.push(sourcesCallout(m.sources), '');
 	});
 	return fm.join('\n') + body.join('\n');
 }
 
-/** The pictures Gemini made in a chat, each with the file name it is saved under. */
-export function chatPictures(chat: GeminiChat): { url: string; name: string }[] {
-	const out: { url: string; name: string }[] = [];
-	chat.turns.forEach((t, i) => (t.generated ?? []).forEach((g, k) => {
-		if (g.url) out.push({ url: g.url, name: `Gemini picture ${i + 1}-${k + 1}` });
-	}));
+/** What a chat holds to save beside it: pictures Gemini made (fetched), canvas files and drawings (held by the chat, `text`). */
+export function chatPictures(chat: GeminiChat): { url: string; name: string; text?: string }[] {
+	const out: { url: string; name: string; text?: string }[] = [];
+	const used = new Map<string, number>();
+	let drawings = 0;
+	chat.turns.forEach((t, i) => {
+		(t.generated ?? []).forEach((g, k) => {
+			if (g.url) out.push({ url: g.url, name: `Gemini picture ${i + 1}-${k + 1}` });
+		});
+		for (const f of t.files ?? []) {
+			// A later turn's version of a file gets a number of its own.
+			const n = (used.get(f.name.toLowerCase()) ?? 0) + 1;
+			used.set(f.name.toLowerCase(), n);
+			out.push({ url: canvasKey(t, f.id), name: n === 1 ? f.name : f.name.replace(/(\.[^.]*)?$/, (end) => ` (${n})${end}`), text: f.text });
+		}
+		takeDrawings(t.answer).svgs.forEach((text, n) => out.push({ url: drawingKey(t.id, n), name: `Drawing ${++drawings}.svg`, text }));
+	});
 	return out;
 }

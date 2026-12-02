@@ -117,11 +117,14 @@ export function parseCodexSession(text: string, titles: Map<string, string> = ne
 			const item = obj(p.item);
 			const kind = str(item?.type) ?? '';
 			if (kind === 'UserMessage') user(itemText(item?.content, files, nextImage), time);
-			else if (kind === 'AgentMessage') b.assistant(itemText(item?.content), time);
+			else if (kind === 'AgentMessage') b.assistant(files.shownInAnswer(itemText(item?.content)), time);
 			else if (!NOT_A_STEP.has(kind)) {
 				b.tool(time);
 				const changes = obj(item?.changes);
 				if (kind === 'FileChange' && changes) files.fileChanges(changes);
+				// A picture Codex made: { type: "Extension", kind: "image_gen.generation", result: base64, savedPath }.
+				const made = kind === 'Extension' && item?.kind === 'image_gen.generation' ? files.madePicture(item) : null;
+				if (made) b.assistant(made, time);
 				// A web search: { type: "Extension", kind: "web.search", results: [{ title, url, domain }] } (seen 2026-12-02).
 				if (kind === 'Extension' && str(item?.kind)?.startsWith('web.') && Array.isArray(item?.results)) {
 					b.sources(cleanSources((item.results as unknown[]).map((x) => ({ title: obj(x)?.title, url: obj(x)?.url, site: obj(x)?.domain }))), time);

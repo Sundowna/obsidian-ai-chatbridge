@@ -10,6 +10,22 @@ export interface Ctx {
 	names: Map<string, string>;
 	/** Loop items in reach ({#each … as a} makes a). */
 	scope: Scope;
+	/** Pictures by ref (AsyncImage) and the places of each map in the answer, in order. */
+	images: Map<string, LayoutImage>;
+	maps: MapPlace[][];
+}
+
+export interface LayoutImage {
+	url: string;
+	page?: string;
+	title: string;
+}
+
+export interface MapPlace {
+	name: string;
+	lat: number;
+	lon: number;
+	address?: string;
 }
 
 /** Text stand-ins for ChatGPT's (Lucide) icons, shown where Obsidian has no such icon. */

@@ -114,11 +114,13 @@ function element(el: LayoutElement, ctx: Ctx): { html: string; block: boolean } 
 	const inline = (html: string) => ({ html, block: false });
 	const div = (cls: string, style = '') => block(`<div class="${classes(cls, a)}"${style}>${inner()}</div>`);
 	switch (el.tag) {
+		case 'card':
 		case 'box': {
 			const c = ['ccs-gpt-box'];
-			if (a.border) c.push('ccs-gpt-border');
+			if (el.tag === 'card') c.push('ccs-gpt-border');
+			else if (a.border) c.push('ccs-gpt-border');
 			if (a.background) c.push('ccs-gpt-fill');
-			if (!a.border && !a.background) c.push('ccs-gpt-plain');
+			if (el.tag !== 'card' && !a.border && !a.background) c.push('ccs-gpt-plain');
 			if (str(a.direction) === 'row') c.push('ccs-gpt-dir-row');
 			// In a row: flex="1" takes the rest, a set width (flex="0 0 126px", width="40px") stays that wide.
 			const flex = str(a.flex) ?? '';
@@ -212,6 +214,13 @@ function element(el: LayoutElement, ctx: Ctx): { html: string; block: boolean } 
 			return inline(esc(str(a.value) ?? ctx.names.get(str(a.ref) ?? '') ?? '') || inner());
 		case 'AsyncImage':
 		case 'AsyncImageGroup': {
+			const pics = [...strings(a.ref), ...strings(a.refs)].flatMap((r) => ctx.images.get(r) ?? []);
+			if (pics.length) {
+				return block(pics.map((p) => {
+					const img = `<img src="${esc(p.url)}" alt="${esc(p.title || str(a.alt) || 'picture')}" width="240">`;
+					return p.page ? `<a href="${esc(p.page)}">${img}</a>` : img;
+				}).join(' '));
+			}
 			const what = str(a.alt) ?? strings(a.query).join('; ');
 			return block(`<div class="ccs-gpt-image">${icon('image', {})}<span>${esc(what || 'Image')}</span></div>`);
 		}
@@ -227,7 +236,8 @@ function element(el: LayoutElement, ctx: Ctx): { html: string; block: boolean } 
 		}
 		case 'MapWidgetV2':
 			return block(`<div class="ccs-gpt-box ccs-gpt-border"><div class="ccs-gpt-title">${icon('map-pin', {})} ${esc(str(a.title) ?? 'Map')}</div>` +
-				(str(a.narrative) ? `<div class="ccs-gpt-caption">${esc(str(a.narrative)!)}</div>` : '') + '</div>');
+				(str(a.narrative) ? `<div class="ccs-gpt-caption">${esc(str(a.narrative)!)}</div>` : '') +
+				(ctx.maps.shift() ?? []).map((p) => `<div class="ccs-gpt-text">📍 <a href="${esc(`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=16/${p.lat}/${p.lon}`)}">${esc(p.name)}</a>${p.address ? ` – ${esc(p.address)}` : ''}</div>`).join('') + '</div>');
 		case 'svg':
 			return block(renderSvg(el, ctx.scope) ?? '<div class="ccs-gpt-caption">Diagram – see raw JSON</div>');
 		default:

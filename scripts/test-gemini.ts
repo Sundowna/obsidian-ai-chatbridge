@@ -3,7 +3,7 @@
 // Run: npm run test:gemini
 
 import { batchPayload, buildChat, GeminiError, readChatPage, readListPage, readTurn } from '../src/gemini/wire';
-import { generatedAsLinks, imagesAsLinks, renderGeminiTranscript, renderStudioTranscript } from '../src/gemini/transcript';
+import { chatPictures, generatedAsLinks, imagesAsLinks, renderGeminiTranscript, renderStudioTranscript, studioPictures } from '../src/gemini/transcript';
 import { promptFileId, readPrompt, readPromptList, studioPictureBytes } from '../src/studio/wire';
 import { normalizeSettings } from '../src/migrate';
 import { ShapeError } from '../src/schema';
@@ -549,6 +549,29 @@ async function main() {
 		expect('sources read from the answer, each once', JSON.stringify(st.sources) === JSON.stringify([{ title: 'Page A', url: 'https://a.example/1' }]), JSON.stringify(st.sources));
 		const sn = renderGeminiTranscript({ ...buildChat({ ...page.items[1]!, pinned: true }, newestFirst), turns: [st] }, 'x.json');
 		expect('sources listed folded in the note', sn.includes('> [!info]- Sources (1)\n> - [Page A](<https://a.example/1>)'), sn);
+		// Canvas files, pictures named by their tag, code-made files and drawings (seen 2026-12-02).
+		const rich = structuredClone(newestFirst[0]!) as unknown[];
+		const rc = ((rich[3] as unknown[])[0] as unknown[][]).find((c) => c[0] === (rich[3] as unknown[])[3]) ?? ((rich[3] as unknown[])[0] as unknown[][])[0]!;
+		const svg = '<svg width="40" height="10" viewBox="0 0 40 10" xmlns="[http://www.w3.org/2000/svg](http://www.w3.org/2000/svg)"><rect width="4" height="4"/></svg>';
+		rc[1] = [`Canvas:\n\nhttp://googleusercontent.com/immersive_entry_chip/0\n\n${svg}\n\n<Image alt="a" caption="Circle" src="image_generation_content/77"/>\n\n\`\`\`xml\n<svg>code</svg>\n\`\`\`\n\n* [sample.csv](file-tag:code-generated-file-1)`];
+		rc[30] = [['c_1_index.html', null, 'Slider', null, '```html\n<b>hi</b>\n```', null, null, null, null, 'index.html']];
+		const extra: unknown[] = [];
+		extra[8] = [[[[null, null, null, [null, 1, 'x.jpg', 'https://lh3.googleusercontent.com/gg/abc']], ['http://googleusercontent.com/image_generation_content/77']]]];
+		extra[57] = [[['http://googleusercontent.com/immersive_entry_chip/0'], 'c_1_index.html', null, 'Slider']];
+		rc[12] = [null, null, null, extra];
+		const rt = readTurn(rich as never, 0);
+		const richChat = { ...buildChat({ ...page.items[1]!, pinned: true }, newestFirst), turns: [rt] };
+		const pics = chatPictures(richChat);
+		expect('canvas file, drawing and picture are to be saved', JSON.stringify(pics.map((p) => p.name)) === JSON.stringify(['Gemini picture 1-1', 'index.html', 'Drawing 1.svg']) && pics[1]!.text === '<b>hi</b>' && pics[2]!.text!.includes('xmlns="http://www.w3.org/2000/svg"') && !pics[2]!.text!.includes('[http'), JSON.stringify(pics));
+		const rn = renderGeminiTranscript(richChat, 'x.json', true, new Map(pics.map((p) => [p.url, `A/${p.name}${p.text === undefined ? '.jpg' : ''}`])));
+		expect('canvas file linked, drawing and picture shown, code left alone', rn.includes('📎 [[A/index.html|index.html]]') && rn.includes('![[A/Drawing 1.svg]]') && rn.includes('![[A/Gemini picture 1-1.jpg]]') && rn.includes('<svg>code</svg>') && rn.includes('📎 sample.csv *(not saved)*'), rn);
+		const bare = renderGeminiTranscript(richChat, 'x.json');
+		expect('not saved: canvas file and drawing named', bare.includes('📎 index.html *(not saved)*') && bare.includes('*(Drawing, not saved)*') && !bare.includes('immersive_entry_chip'), bare);
+		const drawn = { id: 'prompts/x', title: 'T', updatedAt: '2026-11-10T10:00:00Z', messages: [{ role: 'user' as const, text: 'Q' }, { role: 'model' as const, text: 'Hmm', thought: true }, { role: 'model' as const, text: `Here ${svg}` }], raw: [] };
+		const dp = studioPictures(drawn);
+		const ds = renderStudioTranscript(drawn, 'x.json', true, new Map(dp.map((p) => [p.url, `A/${p.name}`])));
+		expect('studio drawing saved and shown', dp.length === 1 && dp[0]!.name === 'Drawing 1.svg' && ds.includes('![[A/Drawing 1.svg]]'), ds);
+		expect('studio thinking sits under the model, not under your message', ds.indexOf('## Model') < ds.indexOf('[!note]- Thinking'), ds);
 		const studio = renderStudioTranscript({ id: 'prompts/x', title: 'T', updatedAt: '2026-11-10T10:00:00Z', messages: [{ role: 'model', text: 'Answer', sources: [{ title: 'S', url: 'https://s.example/' }] }], raw: [] }, 'x.json');
 		expect('studio sources listed folded in the note', studio.includes('Answer\n\n> [!info]- Sources (1)\n> - [S](<https://s.example/>)'), studio);
 	}

@@ -57,7 +57,7 @@ export async function runStudioSync(plugin: AIChatBridge, account: GeminiAccount
 			// Pictures the prompt holds (e.g. drawn by its code) are saved beside it; their bytes are in the prompt itself.
 			const pics = studioPictures(p);
 			for (const pic of pics) picturesOf.set(pic.url, { raw: p.raw, chunk: pic.chunk, type: pic.type });
-			return { createdAt: created, json: JSON.stringify(p, null, '\t'), md: (name, saved) => tagAccount(renderStudioTranscript(p, name, account.web.showReasoning !== false, saved), account.label), pictures: pics.map(({ url, name }) => ({ url, name })) };
+			return { createdAt: created, json: JSON.stringify(p, null, '\t'), md: (name, saved) => tagAccount(renderStudioTranscript(p, name, account.web.showReasoning !== false, saved), account.label), pictures: pics.map(({ url, name, text }) => ({ url, name, ...(text !== undefined ? { text } : {}) })) };
 		}, progress, result, {
 			label: 'AI Studio prompts', fromRaw: studioFromRaw(account.label, account.web.showReasoning !== false),
 			...(account.web.downloadFiles !== false ? { pictures: async (key: string) => {

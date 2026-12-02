@@ -39,11 +39,11 @@ export function sandboxKey(chatId: string, messageId: string, path: string): str
 }
 
 /** Rewrite actual Markdown link destinations, with one level of balanced filename parentheses. */
-export function sandboxLinks(text: string, replace: (label: string, path: string) => string): string {
+export function sandboxLinks(text: string, replace: (label: string, path: string, picture: boolean) => string): string {
 	return text.replace(/!?\[([^\]\r\n]*)\]\((?:<(sandbox:[^>\r\n]+)>|(sandbox:(?:[^()\r\n]|\([^()\r\n]*\))+))\)/g,
 		(link: string, label: string, angle: string | undefined, plain: string | undefined) => {
 			const path = sandboxPath((angle ?? plain ?? '').trim());
-			return path ? replace(label, path) : link;
+			return path ? replace(label, path, link.startsWith('!')) : link;
 		});
 }
 
