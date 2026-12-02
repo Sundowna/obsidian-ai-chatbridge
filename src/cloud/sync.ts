@@ -63,7 +63,7 @@ export interface CloudSyncContext {
 }
 
 /** Cloud files have no path on this computer, so nothing is ever read from disk. */
-const NO_DISK: DesktopFs = {
+export const NO_DISK: DesktopFs = {
 	home: '',
 	env: () => undefined,
 	readDir: () => Promise.resolve([]),

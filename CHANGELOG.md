@@ -7,7 +7,7 @@
 
 - **Gemini canvas files and drawings** - files from Gemini's canvas and drawings in Gemini and AI Studio answers are saved beside the note and shown; pictures Gemini made that were missing are shown too
 - **ChatGPT layout answers** - cards, pictures, maps and drawings that fell back to bare text are shown
-- **Codex answers** - drawings, pictures and documents in a local Codex answer are saved and shown where they stood; in Codex cloud they are named as not saved
+- **Codex answers** - drawings, pictures and documents in a local Codex answer are saved and shown where they stood; in Codex cloud the pictures Codex made, the documents it added, its web sources and web pictures are shown, and files that stay in the cloud machine are named as not saved
 - **Files in Hermes answers** - pictures and files Hermes shows (`MEDIA:` lines) are saved and shown where they stand
 - **Documents Claude made** - a document or page made in a claude.ai chat is linked in the note
 - **Web sources for every provider** - the pages an answer is based on now sit in a folded **Sources** list, as in claude.ai chats: ChatGPT, Gemini, AI Studio, Lumo, Claude Code (local and cloud) and Codex local. Saved notes get it when their chat is next written (ChatGPT: at the next sync)

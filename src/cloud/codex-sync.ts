@@ -14,12 +14,13 @@ import { cleanFolder, type ChatgptAccount, type CloudIndexEntry, type Settings }
 import { createNew, ensureFolder, findFile, freeStem } from '../vaultio';
 import { addVersion, keepVersion, noteHash, recordEdit, withVersionInfo, writeNote, writeRaw } from '../versions';
 import { renderDesktopTranscript } from '../desktop/render';
+import { saveSessionFiles } from '../desktop/session-save';
 import {
 	checkCodexItems, checkCodexList, checkCodexTurns, codexChangesSection, codexFolderName, codexRaw, codexTaskUrl, interactionsOnly, isRunning, joinTurns, parseCodexRaw, parseCodexTask, turnsRunning, versionOf,
 	type CodexCloudTranscript, type CodexTask, type CodexTaskDetails,
 } from './codex-cloud';
 import type { CodexCloudClient } from './codex-app-server';
-import type { CloudSyncResult } from './sync';
+import { NO_DISK, type CloudSyncResult } from './sync';
 import { followTitle, followTitles, noteRename } from '../title-follow';
 
 const MAX_LIST_PAGES = 50;
@@ -107,13 +108,14 @@ export function codexCloudFolders(settings: Settings, account: ChatgptAccount, t
 	return { md, raw: rb ? join(rb) : md };
 }
 
-function transcript(account: ChatgptAccount, task: CodexTask, t: CodexCloudTranscript, mdFolder: string, jsonPath: string): string {
+function transcript(account: ChatgptAccount, task: CodexTask, t: CodexCloudTranscript, mdFolder: string, jsonPath: string, files: Record<string, string> = {}): string {
 	const extra: [string, string][] = [];
 	if (task.originator) extra.push(['started_from', task.originator]);
 	const md = renderDesktopTranscript(t.session, {
 		source: codexTaskUrl(task.id),
 		rawFileName: rawLink(mdFolder, jsonPath),
 		appLabel: CODEX_CLOUD_APP_LABEL,
+		files: new Map(Object.entries(files)),
 		extra,
 	});
 	const changes = codexChangesSection(t);
@@ -195,10 +197,13 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 		const raw = codexRaw(task, details);
 		const versions = addVersion(before, before ? await keepVersion(app, [jsonPath], before.updated, raw) : null);
 		await writeRaw(app, jsonPath, raw);
-		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, task, parsed, folder, jsonPath), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
+		// Pictures Codex made and documents it added, held by the task itself.
+		const files = c.settings.desktop.saveFiles ? await saveSessionFiles({ app, fs: NO_DISK }, parsed.session, folder, stem, before?.files) : { files: {}, saved: 0 };
+		r.filesSaved += files.saved;
+		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, task, parsed, folder, jsonPath, files.files), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(r.edits, note, mdPath);
 
-		index[task.id] = { updated: versionOf(task), md: mdPath, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: parsed.session.title.trim() || undefined };
+		index[task.id] = { updated: versionOf(task), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.session.title.trim() || undefined };
 		await c.save();
 		r.written.push(stem);
 		if (before) r.changedCount++;
@@ -231,7 +236,7 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 		if (!jsonOk) await createNew(app, jsonPath, codexRaw(kept.task, kept.details));
 		let hash = entry.noteHash;
 		if (!mdOk) {
-			const md = asNote(withVersionInfo(transcript(account, kept.task, parsed, dirOf(entry.md), jsonPath), entry.versions, dirOf(entry.md)));
+			const md = asNote(withVersionInfo(transcript(account, kept.task, parsed, dirOf(entry.md), jsonPath, entry.files ?? {}), entry.versions, dirOf(entry.md)));
 			await createNew(app, entry.md, md);
 			hash = noteHash(md);
 		}

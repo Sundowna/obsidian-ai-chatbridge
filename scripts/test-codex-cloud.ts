@@ -182,6 +182,32 @@ expect('parse: found', !!parsed);
 	// Files and pictures inside the cloud machine are named, not shown as broken links (issue #119).
 	const shownCloud = cloudShown('A \uE200visualize\uE202{"path":"/workspace/x/boxes.html"}\uE201 ![Chart](/workspace/x/c.png) [CSV](/workspace/x/a.csv) [Web](https://w.example/) \uE200i\uE202turn2image0\uE202turn2image1\uE201 `[c](/workspace/c.csv)`');
 	expect('cloud files named, web links and code kept', shownCloud === 'A 📎 boxes.html *(not saved)* *(Picture: Chart, not saved)* 📎 a.csv *(not saved)* [Web](https://w.example/) *(Pictures from the web, not saved)* `[c](/workspace/c.csv)`', shownCloud);
+	{
+		// What a task's steps show: web sources, web pictures, made pictures and added files (seen 2026-12-02).
+		const found = JSON.stringify({ content: [{ type: 'text', text: '# Namibia\n\n**Country profile (https://a.example/p)\n【turn0search1】 [wordlim: 200]\ntext\nBad line (https://b.example/x)\nno mark' }] });
+		const pics = 'Big cat (https://page.example/cat)\n【turn2image0】<<ImageDisplayed>>\nImage URL: https://img.example/cat.jpg?w=1# Cat\n---\nOther cat (https://getty.example/)\n【turn2image1】<<ImageDisplayed>># Cat';
+		const PIC = 'iVBORw0KGgo='.padEnd(60_000, 'A');
+		const web = (id: string, text: string) => ({ type: 'mcpToolCall', id, server: 'codex_apps', tool: 'search_service.web_run', result: { content: [{ type: 'text', text }] } });
+		const raw = [
+			{ type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'Make it' }] },
+			web('w1', found), web('w2', pics),
+			{ type: 'imageGeneration', id: 'g', result: PIC, savedPath: '/workspace/gen/circle.png' },
+			{ type: 'fileChange', id: 'f', changes: [{ path: '/workspace/x/a.csv', kind: { type: 'add' }, diff: 'a,b\n' }, { path: '/workspace/x/main.ts', kind: { type: 'add' }, diff: 'code' }] },
+			{ type: 'agentMessage', id: 'a', text: 'Pics \uE200i\uE202turn2image0\uE202turn2image1\uE201\n\n![Circle](/workspace/gen/circle.png)\n\n[CSV](/workspace/x/a.csv) [PDF](/workspace/x/b.pdf)' },
+		];
+		const got = checkCodexItems({ data: raw.map((item) => ({ turnId: 't', item })) }).items.map((x) => x.item);
+		const turnOf = (items: Record<string, unknown>[]) => ({ id: 't', items, status: 'completed' });
+		for (const [label, items] of [['kept', got], ['not kept', interactionsOnly([turnOf(got)])[0]!.items as Record<string, unknown>[]]] as const) {
+			const p = parseCodexTask(task, { turns: [turnOf([...items])] })!.session;
+			const md = renderDesktopTranscript(p, { source: 'x', files: new Map((p.files ?? []).map((f) => [f.key, `A/${f.name}`])) });
+			expect(`steps ${label}: sources listed after the steps`, md.includes('*(4 tool steps)*\n\n> [!info]- Sources (1)\n> - [Country profile](<https://a.example/p>)'), md);
+			expect(`steps ${label}: web pictures shown, those without an address named`, md.includes('[![Big cat|240](<https://img.example/cat.jpg?w=1>)](<https://page.example/cat>)') && md.includes('*(Picture: Other cat, [page](<https://getty.example/>), not saved)*'), md);
+			expect(`steps ${label}: made picture whole, file kept, both shown; source code left out`, p.files!.map((f) => f.name).join() === 'circle.png,a.csv' && p.files![0]!.base64 === PIC && md.includes('![[A/circle.png]]') && md.includes('📎 [[A/a.csv|a.csv]]') && md.includes('📎 b.pdf *(not saved)*'), JSON.stringify(p.files!.map((f) => f.name)) + md);
+		}
+		expect('steps not kept: filtering twice still changes nothing', JSON.stringify(interactionsOnly(interactionsOnly([turnOf(got)]))) === JSON.stringify(interactionsOnly([turnOf(got)])));
+		const oldCut = parseCodexTask(task, { turns: [turnOf([raw[0]!, { type: 'imageGeneration', id: 'g', result: 'iVBO…[cut 9 characters]', savedPath: '/workspace/gen/circle.png' }, raw[5]!])] })!.session;
+		expect('a picture cut in an older raw file is not saved broken', (oldCut.files ?? []).length === 0);
+	}
 	const draftMd = renderDesktopTranscript(drafted.session, { source: 'https://chatgpt.com/x', appLabel: 'Codex cloud' });
 	expect('codex cloud :::writing: drawn as a quote callout, no raw ::: lines', draftMd.includes('Here it is:\n\n> [!quote] Email: Weekly report\n> Hi all, costs \\$5.\n\nDone.') && !/^:::/m.test(draftMd), draftMd);
 }
