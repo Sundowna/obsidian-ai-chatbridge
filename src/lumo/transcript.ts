@@ -44,7 +44,15 @@ function messageBody(m: LumoMessage, links?: LumoFileLinks, showReasoning = true
 	const parts: string[] = [];
 	const p = m.private;
 	if (showReasoning && typeof p.reasoning === 'string' && p.reasoning.trim()) parts.push(reasoningCallout(noteText(p.reasoning)));
-	if (typeof p.content === 'string' && p.content.trim()) parts.push(noteText(p.content.trim()));
+	// Pictures Lumo made stand in its answer as ![…](attachment:<tag>) (seen 2026-12-02).
+	const shownTags = new Set<string>();
+	if (typeof p.content === 'string' && p.content.trim()) {
+		parts.push(noteText(p.content.trim()).replace(/!\[([^\]\n]*)\]\(attachment:([\w-]+)\)/g, (_m, alt: string, tag: string) => {
+			shownTags.add(tag);
+			const path = links?.attachment(tag);
+			return path ? fileLink(path) : `*(Picture: ${alt.trim() || 'picture'}, not saved)*`;
+		}));
+	}
 	const blocks = Array.isArray(p.blocks) ? p.blocks as { type?: unknown }[] : [];
 	const tools = blocks.filter((b) => b?.type === 'tool_call').length || (p.toolCall ? 1 : 0);
 	if (tools) parts.push(`*(${tools} tool step${tools === 1 ? '' : 's'})*`);
@@ -64,7 +72,10 @@ function messageBody(m: LumoMessage, links?: LumoFileLinks, showReasoning = true
 	}
 	const tags = messageAttachments(m);
 	const saved = tags.flatMap((t) => links?.attachment(t) ?? []);
-	for (const path of saved) parts.push(fileLink(path));
+	for (const t of tags) {
+		const path = shownTags.has(t) ? undefined : links?.attachment(t);
+		if (path) parts.push(fileLink(path));
+	}
 	// Entries without an id are counted too, as before.
 	const missing = Math.max(tags.length, Array.isArray(p.attachments) ? p.attachments.length : 0) - saved.length;
 	if (missing > 0) parts.push(`*(${missing} attachment${missing === 1 ? '' : 's'}, not saved)*`);

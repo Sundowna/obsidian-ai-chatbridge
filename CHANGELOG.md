@@ -15,6 +15,7 @@
 - **Charts, maps and link previews in claude.ai chats** - a chart shows as a table of its numbers, a map as its places with map links, link previews and suggested tasks as lists
 
 ### Fixed
+- **No more "my edits" copies from the prompt box** - a note whose messages the plugin put in boxes no longer counts as edited by you when its fingerprint was lost, so a redraw writes no copy of it
 - **AI Studio thinking** - the model's thinking sits under its own heading, no longer inside your message
 - **Diagrams in plain claude.ai chats** - drawings and widgets in ordinary claude.ai chats were still missing, because claude.ai names the tool `visualize:show_widget` there. They are saved and shown now, and notes already saved are redrawn once from their raw file ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **Drawings and widgets in Claude Code sessions** - a diagram or interactive widget Claude draws in a Claude Code session (local or cloud) now reaches the note, as in claude.ai chats: saved in the session's `Artifacts` folder, SVG shown where it was drawn, interactive ones linked as `.html`. Notes change when their session is next written ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
