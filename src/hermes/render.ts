@@ -4,6 +4,7 @@
 
 import { localDate, localDateTime } from '../naming';
 import type { HermesSession, HermesToolStep } from './types';
+import { IMAGE_MARKER, imageMarker, type SessionFile } from '../desktop/session-files';
 import { jsonBlock, noteText } from '../note-text';
 
 /** Longest arguments and result kept per tool step (characters). Tool results can be tens of KB. */
@@ -82,7 +83,51 @@ export function renderToolSteps(steps: HermesToolStep[]): string {
 
 const y = (s: string) => JSON.stringify(s);
 
-export function renderHermesTranscript(s: HermesSession, dbPath: string, rawFileName?: string): string {
+/** A file Hermes shows in an answer: a line "MEDIA:<path>" (seen 2026-12-02), outside code. */
+const MEDIA = /^[ \t]*MEDIA:[ \t]*(\S.*?)[ \t]*$/gm;
+const CODE = /(```[^]*?(?:```|$)|~~~[^]*?(?:~~~|$))/;
+const mediaKey = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
+const mediaName = (path: string): string => path.replace(/\\/g, '/').split('/').pop() || 'file';
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+
+/** The files a session's answers show, to be saved beside the note; none from a Private folder. */
+export function hermesFiles(s: HermesSession): SessionFile[] {
+	const out = new Map<string, SessionFile>();
+	for (const t of s.turns) {
+		if (t.role !== 'assistant') continue;
+		for (const p of t.parts) {
+			if (!('text' in p)) continue;
+			p.text.split(CODE).forEach((piece, i) => {
+				if (i % 2) return;
+				for (const m of piece.matchAll(MEDIA)) {
+					const path = m[1]!;
+					if (PRIVATE.test(path) || !/^([a-zA-Z]:[\\/]|\/)/.test(path)) continue;
+					out.set(mediaKey(path), { kind: 'artifact', key: mediaKey(path), name: mediaName(path), source: path.replace(/\\/g, '/'), explicit: true });
+				}
+			});
+		}
+	}
+	return [...out.values()];
+}
+
+/** The answer with each shown file embedded or linked, or named as not saved. */
+function withMedia(text: string, files: ReadonlyMap<string, string>): string {
+	const names = new Map<string, string>();
+	const marked = text.split(CODE).map((piece, i) => (i % 2 ? piece : piece.replace(MEDIA, (_m, path: string) => {
+		const key = PRIVATE.test(path) ? 'private' : mediaKey(path);
+		names.set(key, mediaName(path));
+		return imageMarker(key);
+	}))).join('');
+	return noteText(marked, { keep: [IMAGE_MARKER] }).replace(IMAGE_MARKER, (_m, key: string) => {
+		if (key === 'private') return '*(file in a Private folder, not saved)*';
+		const name = names.get(key) ?? 'file';
+		const path = files.get(key);
+		if (!path) return `📎 ${name} *(not saved)*`;
+		return IMAGE_FILE.test(path) ? `![[${path}]]` : `📎 [[${path}|${name}]]`;
+	});
+}
+
+export function renderHermesTranscript(s: HermesSession, dbPath: string, rawFileName?: string, files: ReadonlyMap<string, string> = new Map()): string {
 	const fm = [
 		'---',
 		'source: hermes',
@@ -107,7 +152,7 @@ export function renderHermesTranscript(s: HermesSession, dbPath: string, rawFile
 	const body: string[] = [];
 	for (const t of s.turns) {
 		// A message that is one JSON object or array goes in a json block; other text is shown as written.
-		const parts = t.parts.map((p) => ('text' in p ? jsonBlock(p.text) ?? noteText(p.text) : renderToolSteps(p.steps)));
+		const parts = t.parts.map((p) => ('text' in p ? jsonBlock(p.text) ?? (t.role === 'assistant' ? withMedia(p.text, files) : noteText(p.text)) : renderToolSteps(p.steps)));
 		if (!parts.length) continue;
 		const when = t.time ? ` · ${localDateTime(t.time)}` : '';
 		body.push(`## ${t.role === 'user' ? 'You' : 'Hermes'}${when}`, '', parts.join('\n\n'), '');

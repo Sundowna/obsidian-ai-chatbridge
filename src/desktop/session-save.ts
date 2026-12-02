@@ -73,7 +73,7 @@ async function bytesOf(ctx: FileSaveContext, f: SessionFile): Promise<ArrayBuffe
 
 export async function saveSessionFiles(
 	ctx: FileSaveContext,
-	session: DesktopSession,
+	session: Pick<DesktopSession, 'files'>,
 	folder: string,
 	stem: string,
 	previous: Record<string, string> = {},
