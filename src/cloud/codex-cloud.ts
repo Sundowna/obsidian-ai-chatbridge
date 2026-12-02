@@ -270,7 +270,16 @@ function webShown(item: Record<string, unknown>): CloudShown | null {
 		try {
 			text = list(obj(JSON.parse(text))?.content).map((x) => str(obj(x)?.text) ?? '').join('\n');
 		} catch {
-			// plain text already
+			// Plain text already, or JSON that is not whole: then its texts are read one by one.
+			if (/^\s*\{/.test(text)) {
+				text = [...text.matchAll(/"text":\s*("(?:[^"\\]|\\.)*")/g)].map((m) => {
+					try {
+						return str(JSON.parse(m[1]!)) ?? '';
+					} catch {
+						return '';
+					}
+				}).join('\n');
+			}
 		}
 		for (const m of text.matchAll(/^(.{1,300}?) \((https?:\/\/[^\s)]+)\)\n\u3010(turn\d+([a-z]+)\d+)\u3011(?:<<ImageDisplayed>>\s*Image URL: (https?:\/\/[^\s#]+))?/gm)) {
 			const title = m[1]!.replace(/^[*#\s]+|[*\s]+$/g, '');

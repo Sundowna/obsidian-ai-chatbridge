@@ -186,6 +186,10 @@ expect('parse: found', !!parsed);
 		// What a task's steps show: web sources, web pictures, made pictures and added files (seen 2026-12-02).
 		const found = JSON.stringify({ content: [{ type: 'text', text: '# Namibia\n\n**Country profile (https://a.example/p)\n【turn0search1】 [wordlim: 200]\ntext\nBad line (https://b.example/x)\nno mark' }] });
 		const pics = 'Big cat (https://page.example/cat)\n【turn2image0】<<ImageDisplayed>>\nImage URL: https://img.example/cat.jpg?w=1# Cat\n---\nOther cat (https://getty.example/)\n【turn2image1】<<ImageDisplayed>># Cat';
+		// The answer is often not valid JSON as a whole (seen 2026-12-02): its first text is read on its own.
+		const broken = `${found.slice(0, -1)},"_meta":{"raw_messages":[{"x":"cut`;
+		const half = checkCodexItems({ data: [{ turnId: 't', item: { type: 'mcpToolCall', id: 'w9', tool: 'search_service.web_run', result: { content: [{ type: 'text', text: broken }] } } }] }).items[0]!.item;
+		expect('web search: sources read from an answer that is not whole JSON', JSON.stringify(half.chatbridgeShown) === JSON.stringify({ sources: [{ title: 'Country profile', url: 'https://a.example/p' }] }), JSON.stringify(half.chatbridgeShown));
 		const PIC = 'iVBORw0KGgo='.padEnd(60_000, 'A');
 		const web = (id: string, text: string) => ({ type: 'mcpToolCall', id, server: 'codex_apps', tool: 'search_service.web_run', result: { content: [{ type: 'text', text }] } });
 		const raw = [
