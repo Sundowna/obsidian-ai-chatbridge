@@ -65,6 +65,7 @@ async function bytesOf(ctx: FileSaveContext, f: SessionFile): Promise<ArrayBuffe
 		const b = st ? await ctx.fs.readBytes(f.source) : null;
 		if (b) return toBuffer(b);
 	}
+	if (f.bytes) return f.bytes;
 	if (f.base64) return fromBase64(f.base64);
 	if (f.text !== undefined) return toBuffer(new TextEncoder().encode(f.text));
 	return null;

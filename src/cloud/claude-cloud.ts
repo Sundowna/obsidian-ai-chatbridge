@@ -132,7 +132,7 @@ export function parseCloudSession(session: CloudSession, events: CloudEvent[], t
 	return {
 		...parsed,
 		model: parsed.model ?? str(init?.model) ?? session.model,
-		files: parsed.files?.map((f) => ({ ...f, source: undefined })).filter((f) => f.base64 !== undefined || f.text !== undefined),
+		files: parsed.files?.map((f) => ({ ...f, source: undefined })).filter((f) => f.base64 !== undefined || f.text !== undefined || f.fileUuid !== undefined),
 	};
 }
 

@@ -21,6 +21,7 @@
 // The file content is read from disk at sync time (its latest version). A file that is gone
 // from disk falls back to what the session itself wrote, if it holds the whole file.
 
+import { isUuid } from '../schema';
 import { obj, str } from './turns';
 import { isWidgetStep, standaloneHtml, standaloneSvg, widgetFormat, widgetKey } from '../tool-content';
 import type { ContentBlock } from '../types';
@@ -38,6 +39,9 @@ export interface SessionFile {
 	/** Content the session holds itself: an image's bytes, or a file Claude wrote in full. */
 	base64?: string;
 	text?: string;
+	/** claude.ai's ID of a file Claude sent you (cloud sessions fetch it by this). */
+	fileUuid?: string;
+	bytes?: ArrayBuffer;
 	/** Sent to you or published on purpose (any file type), not just written along the way. */
 	explicit: boolean;
 }
@@ -72,6 +76,8 @@ export class SessionFileCollector {
 	/** tool_use id -> what to do with its result. */
 	private readonly pending = new Map<string, { kind: 'artifact' | 'doc'; title: string; skip: Set<string> }>();
 	private imageCount = 0;
+	/** SendUserFile steps waiting for their result, which names each file's claude.ai ID. */
+	private readonly sends = new Set<string>();
 	/** Tool pictures by content, so one seen twice is saved once. */
 	private readonly pictureKeys = new Map<string, string>();
 
@@ -259,6 +265,7 @@ export class SessionFileCollector {
 		} else if (name === 'NotebookEdit') {
 			this.artifact(at(input.notebook_path), false);
 		} else if (name === 'SendUserFile') {
+			if (id) this.sends.add(id);
 			return (Array.isArray(input.files) ? input.files : []).flatMap((p) => {
 				const f = this.artifact(at(p), true);
 				return f ? [imageMarker(f.key)] : [];
@@ -290,6 +297,14 @@ export class SessionFileCollector {
 
 	toolResult(block: Record<string, unknown>): void {
 		const id = str(block.tool_use_id);
+		if (id && this.sends.has(id)) {
+			const sent = typeof block.content === 'string' ? block.content : JSON.stringify(block.content ?? '').replace(/\\n/g, '\n');
+			for (const m of sent.matchAll(/^\s*(\S.*?) → file_uuid: ([0-9a-f-]{36})/gm)) {
+				const path = slashes(m[1]!);
+				const f = this.files.get(path.toLowerCase()) ?? [...this.files.values()].find((x) => x.explicit && x.name === baseNameOf(path) && !x.fileUuid);
+				if (f && isUuid(m[2])) f.fileUuid = m[2];
+			}
+		}
 		const p = id ? this.pending.get(id) : undefined;
 		if (!p || block.is_error === true) return;
 		const text = typeof block.content === 'string' ? block.content : JSON.stringify(block.content ?? '');

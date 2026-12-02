@@ -128,6 +128,16 @@ function transcript(account: ClaudeAccount, session: CloudSession, parsed: Deskt
 	}), account.label);
 }
 
+/** Files Claude sent you, which the session itself does not hold: fetched by their ID. A refused one is left out and named in the note. */
+async function fetchSentFiles(c: CloudSyncContext, parsed: DesktopSession): Promise<void> {
+	for (const f of parsed.files ?? []) {
+		if (!f.fileUuid || f.base64 !== undefined || f.text !== undefined) continue;
+		await c.sleep(c.delayMs);
+		const r = await c.api.getSentFile(f.fileUuid);
+		if (r.status === 200 && r.bytes) f.bytes = r.bytes;
+	}
+}
+
 /**
  * Saves new and changed cloud sessions, and writes again what was deleted from the vault.
  * `r` is filled as it goes, so a stop keeps what was done.
@@ -196,6 +206,7 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 		const raw = cloudRaw(session, events);
 		const versions = addVersion(before, before ? await keepVersion(app, [jsonPath], before.updated, raw) : null);
 		await writeRaw(app, jsonPath, raw);
+		if (saveFiles) await fetchSentFiles(c, parsed);
 		const files = saveFiles ? await saveSessionFiles({ app, fs: NO_DISK }, parsed, folder, stem, before?.files) : { files: {}, saved: 0 };
 		r.filesSaved += files.saved;
 		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, session, parsed, folder, jsonPath, files.files), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });

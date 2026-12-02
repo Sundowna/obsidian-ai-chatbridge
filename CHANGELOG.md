@@ -11,7 +11,7 @@
 - **Documents Claude made** - a document or page made in a claude.ai chat is linked in the note
 - **Web sources for every provider** - the pages an answer is based on now sit in a folded **Sources** list, as in claude.ai chats: ChatGPT, Gemini, AI Studio, Lumo, Claude Code (local and cloud) and Codex local. Saved notes get it when their chat is next written (ChatGPT: at the next sync)
 - **ChatGPT image galleries** - pictures ChatGPT showed from an image search appear small in the note, linked to their pages, as in claude.ai chats
-- **Files Claude sent** - in Claude Code sessions a file Claude sends you is linked where it was sent; in claude.ai chats it is downloaded and linked, or named as not saved
+- **Files Claude sent** - in Claude Code sessions (local and cloud) a file Claude sends you is saved and linked where it was sent; in claude.ai chats it is downloaded and linked, or named as not saved
 - **Charts, maps and link previews in claude.ai chats** - a chart shows as a table of its numbers, a map as its places with map links, link previews and suggested tasks as lists
 
 ### Fixed
