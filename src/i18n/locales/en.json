@@ -487,6 +487,8 @@
 	"settings.general.desktop.saveFiles.name": "Save session files",
 	"settings.general.desktop.subfolders.desc": "Claude: one folder per sidebar group, otherwise by working folder. Codex: one folder per project, the rest in \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Mirror the apps’ sidebar as subfolders",
+	"settings.general.desktop.toolPictures.desc": "Claude Code and Codex: screenshots and pictures a tool returned or the assistant looked at go to Artifacts/ and show in the note. They can take a lot of space. Needs “Save session files”.",
+	"settings.general.desktop.toolPictures.name": "Save pictures from tool steps",
 	"settings.general.index.heading": "Index",
 	"settings.general.index.merge.button": "Preview…",
 	"settings.general.index.merge.desc": "Earlier versions saved a second note, named \"(updated …)\", whenever a chat continued. This merges the copies of each chat into its first note, keeps the earlier versions as raw files and rewrites links. You see a preview first; nothing changes until you confirm.",

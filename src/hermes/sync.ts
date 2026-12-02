@@ -4,7 +4,7 @@
 // the version before stays in the raw folder (see versions.ts). An unchanged one is never touched.
 
 import { asNote } from '../prompt-box';
-import { TFile } from 'obsidian';
+import { FileSystemAdapter, TFile } from 'obsidian';
 import type AIChatBridge from '../main';
 import { appendLog } from '../log';
 import { localEntries, relinkMissing } from '../reindex';
@@ -17,7 +17,9 @@ import { addVersion, editsLog, keepNoteAsVersion, keepVersion, noEdits, noteHash
 import { buildSession, columns, messagesSql, revisionOf, sessionsSql, toMessageRow, toSessionRow } from './parse';
 import { profileGone } from './profiles';
 import { isPrivatePath, nodeRequire, pickBackend, type Snapshot, type SqliteBackend } from './reader';
-import { renderHermesTranscript } from './render';
+import { hermesFiles, renderHermesTranscript } from './render';
+import { nodeDesktopFs, type DesktopFs } from '../desktop/scan';
+import { saveSessionFiles } from '../desktop/session-save';
 import type { HermesMessageRow, HermesProfile, HermesSession, HermesSessionRow } from './types';
 import { followTitle, noteRename, renamedLog } from '../title-follow';
 
@@ -33,6 +35,8 @@ export interface HermesSyncResult {
 	/** Sessions with a message in the last few minutes (still being written). */
 	active: number;
 	empty: number;
+	/** Files Hermes showed in its answers, saved beside the notes. */
+	filesSaved: number;
 	written: string[];
 	restored: string[];
 	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
@@ -80,11 +84,12 @@ export async function runHermesSync(
 	only?: string,
 	backend?: SqliteBackend | null,
 	now = Date.now(),
+	fs: DesktopFs | null = typeof window === 'undefined' ? null : nodeDesktopFs(),
 ): Promise<HermesSyncResult> {
 	const app = plugin.app;
 	const s = plugin.settings;
 	const h = s.hermes;
-	const result: HermesSyncResult = { listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, active: 0, empty: 0, written: [], restored: [], relinked: 0, missing: [], edits: noEdits() };
+	const result: HermesSyncResult = { listed: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, active: 0, empty: 0, filesSaved: 0, written: [], restored: [], relinked: 0, missing: [], edits: noEdits() };
 	const exists = (p: string | undefined): boolean => !!p && findFile(app, p) instanceof TFile;
 	const quietMs = Math.max(0, s.desktop.quietMinutes) * 60_000;
 	let budget = s.maxChatsPerRun > 0 ? s.maxChatsPerRun : Infinity;
@@ -116,7 +121,7 @@ export async function runHermesSync(
 			progress(`Hermes ${profile.label}: reading sessions…`);
 			const db = await reader.snapshot(`${profile.path}/state.db`);
 			try {
-				budget = await syncProfile(plugin, profile, db, `${base}/${safeTitle(profile.label)}`, result, progress, quietMs, now, budget, exists);
+				budget = await syncProfile(plugin, profile, db, `${base}/${safeTitle(profile.label)}`, result, progress, quietMs, now, budget, exists, fs);
 			} finally {
 				await db.close();
 			}
@@ -140,6 +145,7 @@ async function syncProfile(
 	now: number,
 	budget: number,
 	exists: (p: string | undefined) => boolean,
+	fs: DesktopFs | null,
 ): Promise<number> {
 	const app = plugin.app;
 	const sessionCols = await columns(db, 'sessions');
@@ -208,7 +214,7 @@ async function syncProfile(
 		const before = isUpdate || restoreTo ? profile.index[row.id] : undefined;
 		if (restoreTo && before) {
 			const noteFolder = dirOf(restoreTo);
-			const md = asNote(withVersionInfo(renderHermesTranscript(session, dbPath, before.json && exists(before.json) ? rawLink(noteFolder, before.json) : undefined), before.versions, noteFolder));
+			const md = asNote(withVersionInfo(renderHermesTranscript(session, dbPath, before.json && exists(before.json) ? rawLink(noteFolder, before.json) : undefined, new Map(Object.entries(before.files ?? {}).filter(([, p]) => exists(p)))), before.versions, noteFolder));
 			await ensureFolder(app, noteFolder);
 			await createNew(app, restoreTo, md);
 			before.noteHash = noteHash(md);
@@ -229,9 +235,14 @@ async function syncProfile(
 		const kept = !before ? null : before.json ? await keepVersion(app, [before.json], before.updated, raw) : await keepNoteAsVersion(app, before.md, jsonPath, before.updated);
 		const versions = addVersion(before, kept);
 		await writeRaw(app, jsonPath, raw);
-		const note = await writeNote(app, path, withVersionInfo(renderHermesTranscript(session, dbPath, rawLink(noteFolder, jsonPath)), versions, noteFolder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
+		// Files its answers show, from this computer (never from a Private folder).
+		const adapter = app.vault.adapter;
+		const shown = fs && plugin.settings.desktop.saveFiles ? hermesFiles(session) : [];
+		const saved = fs && shown.length ? await saveSessionFiles({ app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined }, { files: shown }, noteFolder, stem, before?.files) : { files: {}, saved: 0 };
+		result.filesSaved += saved.saved;
+		const note = await writeNote(app, path, withVersionInfo(renderHermesTranscript(session, dbPath, rawLink(noteFolder, jsonPath), new Map(Object.entries(saved.files))), versions, noteFolder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(result.edits, note, path);
-		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: session.title.trim() || undefined };
+		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: session.title.trim() || undefined, ...(Object.keys(saved.files).length ? { files: saved.files } : {}) };
 		await plugin.saveSettings();
 		result.written.push(stem);
 		if (isUpdate) result.changedCount++;
@@ -248,6 +259,7 @@ async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void
 	const parts = [`**Hermes:** ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
 	if (r.active) parts.push(`${r.active} still active (next run)`);
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
+	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);

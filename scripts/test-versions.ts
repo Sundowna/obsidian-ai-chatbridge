@@ -74,6 +74,13 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 	expect('path: a stamp that is no date is made file-safe', versionPath('R/T.json', 'T', '12:7') === 'R/T (version 12-7).json');
 
 	expect('edited: by fingerprint', wasEdited(note('mine'), undefined, { lastHash: noteHash(note('theirs')) }) && !wasEdited(note('same', 'tags: [a]\n'), undefined, { lastHash: noteHash(note('same')) }));
+	{
+		// The plugin's own prompt box must not count as your edit when its fingerprint was lost (seen 2026-12-02: 82 notes).
+		const plain = '---\nuuid: x\n---\n## You · 2026-11-06 10:00\n\nHello there\n\n## ChatGPT\n\nHi\n';
+		const boxed = boxPrompts(plain);
+		expect('edited: a note only boxed or unboxed by the plugin is not', boxed !== plain && !wasEdited(boxed, undefined, { lastHash: noteHash(plain) }) && !wasEdited(plain, undefined, { lastHash: noteHash(boxed) }));
+		expect('edited: a boxed note with your words in it is', wasEdited(`${boxed}mine`, undefined, { lastHash: noteHash(plain) }));
+	}
 	expect('edited: no fingerprint -> by time, two minutes of slack', wasEdited('x', Date.parse('2026-11-07T10:03:00Z'), { lastSynced: '2026-11-07T10:00:00Z' }) && !wasEdited('x', Date.parse('2026-11-07T10:01:00Z'), { lastSynced: '2026-11-07T10:00:00Z' }));
 	const t1 = '## You · 10:00\n\nHi\n\n## Claude · 10:01\n\nHello\n';
 	const t2 = `${t1}\n## You · 11:00\n\nMore\n`;

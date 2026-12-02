@@ -6,6 +6,7 @@
 //           (the app also adds a text "[Image: source: <temp path>]" for each pasted image).
 //   Claude: tool_use "Write" { file_path, content }, "Edit" { file_path, old_string, new_string, replace_all },
 //           "MultiEdit" { file_path, edits[] }, "NotebookEdit" { notebook_path },
+//           "…show_widget" { title, widget_code } (a drawing or interactive widget; seen 2026-12-02),
 //           "SendUserFile" { files[] }, "Artifact" { file_path?, files?, root?, url?, title? }
 //           whose tool_result says "... Artifact at https://claude.ai/artifact/<id> ...",
 //           and Claude Docs (an MCP "batch" call with a "container") whose result links the doc.
@@ -20,13 +21,16 @@
 // The file content is read from disk at sync time (its latest version). A file that is gone
 // from disk falls back to what the session itself wrote, if it holds the whole file.
 
+import { isUuid } from '../schema';
 import { obj, str } from './turns';
+import { isWidgetStep, standaloneHtml, standaloneSvg, widgetFormat, widgetKey } from '../tool-content';
+import type { ContentBlock } from '../types';
 
 export type SessionFileKind = 'artifact' | 'attachment';
 
 export interface SessionFile {
 	kind: SessionFileKind;
-	/** Stable ID across syncs: "image:…" (pasted image), "attach:…" (attached file) or the lower-case source path. */
+	/** Stable ID across syncs: "image:…" (pasted image), "attach:…" (attached file), "widget:…" (drawn in the chat), "picture:…" (a tool returned it) or the lower-case source path. */
 	key: string;
 	/** File name to save it under. */
 	name: string;
@@ -35,6 +39,9 @@ export interface SessionFile {
 	/** Content the session holds itself: an image's bytes, or a file Claude wrote in full. */
 	base64?: string;
 	text?: string;
+	/** claude.ai's ID of a file Claude sent you (cloud sessions fetch it by this). */
+	fileUuid?: string;
+	bytes?: ArrayBuffer;
 	/** Sent to you or published on purpose (any file type), not just written along the way. */
 	explicit: boolean;
 }
@@ -69,6 +76,10 @@ export class SessionFileCollector {
 	/** tool_use id -> what to do with its result. */
 	private readonly pending = new Map<string, { kind: 'artifact' | 'doc'; title: string; skip: Set<string> }>();
 	private imageCount = 0;
+	/** SendUserFile steps waiting for their result, which names each file's claude.ai ID. */
+	private readonly sends = new Set<string>();
+	/** Tool pictures by content, so one seen twice is saved once. */
+	private readonly pictureKeys = new Map<string, string>();
 
 	/** A pasted image; returns the marker to put in the prompt. */
 	image(recordId: string, block: Record<string, unknown>): string | null {
@@ -147,7 +158,90 @@ export class SessionFileCollector {
 		return f;
 	}
 
-	toolUse(block: Record<string, unknown>, cwd: string | undefined): void {
+	/** Codex: a picture it made, kept by the session itself ({ result: base64, savedPath }); returns its marker. */
+	madePicture(item: Record<string, unknown>): string | null {
+		const path = str(item.savedPath);
+		const data = str(item.result);
+		if (!path || !isAbs(path)) return null;
+		const f = this.artifact(path, true)!;
+		if (data && /^[A-Za-z0-9+/=\s]+$/.test(data)) f.base64 ??= data;
+		return imageMarker(f.key);
+	}
+
+	/**
+	 * Codex: files an answer shows, as markers (seen 2026-12-02): its drawings (visualize{"path":…}), pictures
+	 * and documents linked by their path on this computer, cited files and pages. Links to
+	 * source code and everything inside code stay as written.
+	 */
+	shownInAnswer(text: string): string {
+		return text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((piece, i) => {
+			if (i % 2) return piece;
+			const mark = (path: string, explicit: boolean, else_: string): string => {
+				const p = path.trim().replace(/^<|>$/g, '').replace(/^file:\/\/\//, '');
+				const f = isAbs(p) && !/:\d+$/.test(p) ? this.artifact(p, explicit) : undefined;
+				return f ? imageMarker(f.key) : else_;
+			};
+			return piece
+				.replace(/\uE200visualize\uE202(\{[^\uE201]*\})\uE201/g, (m, json: string) => {
+					const path = /"path":\s*"((?:[^"\\]|\\.)*)"/.exec(json)?.[1];
+					return path ? mark(path.replace(/\\\\/g, '\\'), true, m) : m;
+				})
+				.replace(/!\[[^\]\n]*\]\(((?:file:\/\/\/)?[A-Za-z]:[\\/][^)\n]+|\/[^)\n]+)\)/g, (m, path: string) => mark(path, true, m))
+				.replace(/(?<!!)\[[^\]\n]*\]\(((?:file:\/\/\/)?[A-Za-z]:[\\/][^)\n]+)\)/g, (m, path: string) => mark(path, false, m))
+				.replace(/:codex-file-citation\{[^}\n]*?path="([^"\n]+)"[^}\n]*\}/g, (m, path: string) => mark(path, true, m))
+				.replace(/::page-preview\{page_id="([\w-]+)"\}/g, '[Page](https://chatgpt.com/space/$1)');
+		}).join('');
+	}
+
+	/** Pictures a tool returned (a screenshot, a picture Claude read), each saved once; returns the markers to show them. */
+	toolPictures(block: Record<string, unknown>): string[] {
+		if (!Array.isArray(block.content)) return [];
+		return this.pictures(block.content.map((x) => {
+			const item = obj(x);
+			const src = obj(item?.source);
+			return item?.type === 'image' && src?.type === 'base64' ? { data: str(src.data), media: str(src.media_type) } : {};
+		}), str(block.tool_use_id));
+	}
+
+	/** Codex: pictures in a tool's output ({ type: "input_image", image_url: "data:…" }). */
+	outputPictures(payload: Record<string, unknown>): string[] {
+		if (!Array.isArray(payload.output)) return [];
+		return this.pictures(payload.output.map((x) => {
+			const m = obj(x)?.type === 'input_image' ? /^data:([^;,]+);base64,(.*)$/s.exec(str(obj(x)?.image_url) ?? '') : null;
+			return m ? { data: m[2], media: m[1] } : {};
+		}), str(payload.call_id));
+	}
+
+	private pictures(list: { data?: string; media?: string }[], id: string | undefined): string[] {
+		const out: string[] = [];
+		for (const [i, { data, media }] of list.entries()) {
+			if (!data) continue;
+			let key = this.pictureKeys.get(data);
+			if (!key) {
+				key = `picture:${id ?? this.files.size}:${i}`;
+				this.pictureKeys.set(data, key);
+				this.files.set(key, { kind: 'artifact', key, name: `Picture ${this.pictureKeys.size}.${MEDIA_EXT[media ?? ''] ?? 'png'}`, base64: data, explicit: true });
+			}
+			out.push(imageMarker(key));
+		}
+		return out;
+	}
+
+	/** A widget drawn in the chat, saved from the session itself; returns the marker to put in the answer. */
+	widget(block: Record<string, unknown>): string | null {
+		const step = block as ContentBlock;
+		if (!isWidgetStep(step)) return null;
+		const input = obj(step.input)!;
+		const code = str(input.widget_code) ?? '';
+		const title = str(input.title)?.trim() || 'Widget';
+		const key = widgetKey(step);
+		const svg = widgetFormat(code) === 'svg';
+		this.files.set(key, { kind: 'artifact', key, name: `${title}.${svg ? 'svg' : 'html'}`, text: svg ? standaloneSvg(code) : standaloneHtml(code, title), explicit: true });
+		return imageMarker(key);
+	}
+
+	/** Notes a file or page a step made; returns the markers of files it sent you, to show them there. */
+	toolUse(block: Record<string, unknown>, cwd: string | undefined): string[] {
 		const name = str(block.name) ?? '';
 		const input = obj(block.input) ?? {};
 		const id = str(block.id);
@@ -157,24 +251,28 @@ export class SessionFileCollector {
 			if (f) f.text = str(input.content);
 		} else if (name === 'Edit' || name === 'MultiEdit') {
 			const f = this.artifact(at(input.file_path), false);
-			if (!f || f.text === undefined) return;
+			if (!f || f.text === undefined) return [];
 			const edits = name === 'Edit' ? [input] : (Array.isArray(input.edits) ? input.edits.map(obj).filter((e) => !!e) : []);
 			for (const e of edits) {
 				const from = str(e.old_string);
 				const to = str(e.new_string) ?? '';
 				if (!from || !f.text.includes(from)) {
 					f.text = undefined; // can't follow the edit: only the file on disk is trusted
-					return;
+					return [];
 				}
 				f.text = e.replace_all === true ? f.text.split(from).join(to) : f.text.replace(from, () => to);
 			}
 		} else if (name === 'NotebookEdit') {
 			this.artifact(at(input.notebook_path), false);
 		} else if (name === 'SendUserFile') {
-			for (const p of Array.isArray(input.files) ? input.files : []) this.artifact(at(p), true);
+			if (id) this.sends.add(id);
+			return (Array.isArray(input.files) ? input.files : []).flatMap((p) => {
+				const f = this.artifact(at(p), true);
+				return f ? [imageMarker(f.key)] : [];
+			});
 		} else if (name === 'Artifact') {
 			const action = str(input.action) ?? 'publish';
-			if (action !== 'publish' || input.asset === true) return;
+			if (action !== 'publish' || input.asset === true) return [];
 			const root = typeof input.root === 'string' ? resolvePath(input.root, cwd) : cwd;
 			const page = at(input.file_path);
 			if (page) this.artifact(page, true);
@@ -194,10 +292,19 @@ export class SessionFileCollector {
 			const title = str(create?.name) ?? 'Claude Doc';
 			if (id) this.pending.set(id, { kind: 'doc', title, skip: new Set() });
 		}
+		return [];
 	}
 
 	toolResult(block: Record<string, unknown>): void {
 		const id = str(block.tool_use_id);
+		if (id && this.sends.has(id)) {
+			const sent = typeof block.content === 'string' ? block.content : JSON.stringify(block.content ?? '').replace(/\\n/g, '\n');
+			for (const m of sent.matchAll(/^\s*(\S.*?) → file_uuid: ([0-9a-f-]{36})/gm)) {
+				const path = slashes(m[1]!);
+				const f = this.files.get(path.toLowerCase()) ?? [...this.files.values()].find((x) => x.explicit && x.name === baseNameOf(path) && !x.fileUuid);
+				if (f && isUuid(m[2])) f.fileUuid = m[2];
+			}
+		}
 		const p = id ? this.pending.get(id) : undefined;
 		if (!p || block.is_error === true) return;
 		const text = typeof block.content === 'string' ? block.content : JSON.stringify(block.content ?? '');

@@ -13,6 +13,7 @@
 import type { Chat, ContentBlock } from './types';
 import type { FileTask } from './files';
 import { isUuid } from './schema';
+import { noteText } from './note-text';
 
 /** Result kinds the note knows how to show (or knowingly leaves to the tool-step count). */
 export const KNOWN_RESULT_KINDS = new Set(['text', 'image', 'image_gallery', 'knowledge']);
@@ -20,13 +21,16 @@ export const KNOWN_RESULT_KINDS = new Set(['text', 'image', 'image_gallery', 'kn
 /** Longest string kept inside a tool step in the raw file; longer ones are cut (Codex keeps 50,000 too). */
 export const RAW_TOOL_TEXT_LIMIT = 50_000;
 
+/** Width of an image-search picture in the note. */
+export const GALLERY_WIDTH = 240;
+
 const obj = (x: unknown): Record<string, unknown> | null => (typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
 const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 const str = (x: unknown): string => (typeof x === 'string' ? x : '');
 
-/** A widget's tool step: its name ends in "show_widget" (connector prefixes vary). */
+/** A widget's tool step: its name ends in "show_widget" (prefixes vary: "visualize:" in plain chats, "mcp__visualize__" in Claude Code). */
 export function isWidgetStep(b: ContentBlock): boolean {
-	return b.type === 'tool_use' && typeof b.name === 'string' && /(^|_)show_widget$/.test(b.name) && typeof obj(b.input)?.widget_code === 'string';
+	return b.type === 'tool_use' && typeof b.name === 'string' && /(^|[_:])show_widget$/.test(b.name) && typeof obj(b.input)?.widget_code === 'string';
 }
 
 /** Index key of a widget saved as a file. */
@@ -123,6 +127,11 @@ export function toolFiles(chat: Chat): FileTask[] {
 				seen.add(id);
 				out.push({ fileUuid: id, name: `Picture ${++pictures}.png`, kind: 'artifact', isImage: true });
 			}
+			for (const f of sentFileIds(b)) {
+				if (seen.has(f.id)) continue;
+				seen.add(f.id);
+				out.push({ fileUuid: f.id, name: f.name, kind: 'artifact', isImage: /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(f.name), sent: true });
+			}
 			if (isWidgetStep(b)) {
 				const key = widgetKey(b);
 				if (seen.has(key)) continue;
@@ -203,4 +212,158 @@ export function webUrl(x: unknown): string | null {
 export function label(x: unknown, fallback: string): string {
 	const t = str(x).replace(/[\r\n]+/g, ' ').replace(/[[\]|]/g, ' ').replace(/\s+/g, ' ').trim();
 	return t || fallback;
+}
+
+/** A web page an answer or a tool step is based on. */
+export interface WebSource {
+	title: string;
+	url: string;
+	site?: string;
+}
+
+/** The sources with a web address, each address once. */
+export function cleanSources(list: { title?: unknown; url?: unknown; site?: unknown }[]): WebSource[] {
+	const out = new Map<string, WebSource>();
+	for (const x of list) {
+		const url = webUrl(x.url);
+		if (!url || out.has(url)) continue;
+		const site = label(x.site, '');
+		out.set(url, { title: label(x.title, ''), url, ...(site ? { site } : {}) });
+	}
+	return [...out.values()];
+}
+
+/** The folded list of sources a note shows. */
+export function sourcesCallout(list: WebSource[]): string {
+	const lines = list.map((x) => `> - [${x.title || x.site || 'source'}](<${x.url}>)${x.site && x.title ? ` · ${x.site}` : ''}`);
+	return [`> [!info]- Sources (${list.length})`, ...lines].join('\n');
+}
+
+/** Pictures of an image search: each small, linked to its page. Empty when none has a web address. */
+export function galleryLine(pics: { url?: unknown; page?: unknown; title?: unknown }[]): string {
+	return pics.flatMap((p) => {
+		const url = webUrl(p.url);
+		if (!url) return [];
+		const img = `![${label(p.title, 'picture')}|${GALLERY_WIDTH}](<${url}>)`;
+		const page = webUrl(p.page);
+		return [page ? `[${img}](<${page}>)` : img];
+	}).join(' ');
+}
+
+/**
+ * The pages a Claude Code search or fetch step read, from its call and its result's text. Seen
+ * 2026-12-02: WebSearch answers 'Links: [{"title","url"}]' on one line (desktop), or a title line
+ * followed by its address line (claude.ai); WebFetch names its page only in the call.
+ */
+export function webStepSources(name: unknown, input: unknown, result: unknown, failed: boolean): WebSource[] {
+	if (failed) return [];
+	if (name === 'WebFetch') {
+		const url = webUrl(obj(input)?.url);
+		return url ? cleanSources([{ url, title: url.replace(/^https?:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '') }]) : [];
+	}
+	if (name !== 'WebSearch') return [];
+	const text = typeof result === 'string' ? result : arr(result).map((x) => str(obj(x)?.text)).join('\n');
+	const json = /^Links: (\[.*\])\s*$/m.exec(text)?.[1];
+	if (json) {
+		try {
+			return cleanSources(arr(JSON.parse(json)).map((x) => obj(x) ?? {}));
+		} catch {
+			return [];
+		}
+	}
+	return cleanSources([...text.matchAll(/^(\S.*)\r?\n(https?:\/\/\S+)[ \t]*$/gm)].map((m) => ({ title: m[1], url: m[2] })));
+}
+
+/** Files a SendUserFile step sent: "  <path> → file_uuid: <id>" lines in its result (seen 2026-12-02). */
+export function sentFileIds(result: ContentBlock): { name: string; id: string }[] {
+	if (result.type !== 'tool_result' || result.name !== 'SendUserFile') return [];
+	const text = resultItems(result).map((x) => str(x.text)).join('\n');
+	return [...text.matchAll(/^\s*(\S.*?) → file_uuid: ([0-9a-f-]{36})\s*$/gm)]
+		.filter((m) => isUuid(m[2]))
+		.map((m) => ({ name: m[1]!.replace(/\\/g, '/').split('/').pop()!, id: m[2]! }));
+}
+
+/** One line of chat text inside Markdown the plugin builds. */
+const line = (x: unknown): string => noteText(str(x).replace(/\s+/g, ' ').trim()).replace(/\|/g, '/').replace(/^#+\s*/, '');
+
+/**
+ * claude.ai's own display steps as Markdown (seen 2026-12-02; tool prefixes vary): a chart as a
+ * table of its numbers, a map as its places, link previews and starter tasks as lists. Null when
+ * the step is none of these or holds nothing readable.
+ */
+export function displayStep(b: ContentBlock): string | null {
+	if (b.type !== 'tool_use' || typeof b.name !== 'string') return null;
+	const kind = /(?:^|[_:])(chart|places_map|link_preview|starter_tasks)_display_v\d+$/.exec(b.name)?.[1];
+	const input = obj(b.input);
+	if (!kind || !input) return null;
+	if (kind === 'chart') {
+		const series = arr(input.series).map((x) => ({ name: line(obj(x)?.name), values: arr(obj(x)?.values) })).filter((x) => x.values.length);
+		if (!series.length) return null;
+		const x = arr(obj(input.x_axis)?.data);
+		const cell = (v: unknown) => (typeof v === 'number' ? String(v) : line(v));
+		const rows = Array.from({ length: Math.max(x.length, ...series.map((q) => q.values.length)) }, (_v, i) => `| ${[cell(x[i]), ...series.map((q) => cell(q.values[i]))].join(' | ')} |`);
+		const about = [str(input.style) ? `${line(input.style)} chart` : 'chart', line(obj(input.y_axis)?.title)].filter(Boolean).join(', ');
+		return [`**${line(input.title) || 'Chart'}** (${about})`, '', `|  | ${series.map((q) => q.name).join(' | ')} |`, `| --- |${series.map(() => ' --- |').join('')}`, ...rows].join('\n');
+	}
+	const items = kind === 'places_map' ? arr(input.locations) : kind === 'link_preview' ? arr(input.links) : arr(input.tasks);
+	const lines = items.flatMap((x) => {
+		const it = obj(x);
+		if (!it) return [];
+		if (kind === 'places_map') {
+			const { latitude: lat, longitude: lon } = it;
+			if (typeof lat !== 'number' || typeof lon !== 'number') return [];
+			return [`- 📍 [${label(it.name, 'place')}](<https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}>)${line(it.notes) ? ` – ${line(it.notes)}` : ''}`];
+		}
+		if (kind === 'link_preview') {
+			const url = webUrl(it.url);
+			return url ? [`- [${label(it.title, 'link')}](<${url}>)${line(it.snippet) ? ` – ${line(it.snippet)}` : ''}`] : [];
+		}
+		return line(it.title) ? [`- **${line(it.title)}**${line(it.description) ? ` – ${line(it.description)}` : ''}`] : [];
+	});
+	return lines.length ? lines.join('\n') : null;
+}
+
+/** Marks where a drawing stood in an answer; the renderer replaces it (kept as written by noteText). */
+const DRAWING = /\uE000SVG(\d+)\uE000/g;
+export const DRAWING_MARKER = /\uE000SVG\d+\uE000/g;
+
+/**
+ * Drawings written into an answer as <svg>…</svg> (Gemini, AI Studio), taken out of the text.
+ * Code blocks and inline code stay as written. Google turns the namespace address into a Markdown
+ * link ("[http…](http…)", seen 2026-12-02): undone.
+ */
+export function takeDrawings(text: string): { text: string; svgs: string[] } {
+	const svgs: string[] = [];
+	const out = text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((piece, i) => (i % 2 ? piece : piece.replace(/<svg\b[^]*?<\/svg>/gi, (svg) => {
+		let code = svg.replace(/\[(https?:\/\/[^\]\s]+)\]\(\1\)/g, '$1');
+		if (!/<svg\b[^>]*\sxmlns=/i.test(code)) code = code.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+		svgs.push(code);
+		return `\uE000SVG${svgs.length - 1}\uE000`;
+	})));
+	return { text: out.join(''), svgs };
+}
+
+/** Puts the saved drawings back where they stood. */
+export function placeDrawings(md: string, pathOf: (n: number) => string | undefined): string {
+	return md.replace(DRAWING, (_m, n: string) => {
+		const path = pathOf(Number(n));
+		return path ? `![[${path}]]` : '*(Drawing, not saved)*';
+	});
+}
+
+/** A document or page Claude made on claude.ai in this step: its address and title. */
+export function madeDocument(use: ContentBlock, result: ContentBlock | undefined): { url: string; title: string } | null {
+	if (use.type !== 'tool_use' || typeof use.name !== 'string') return null;
+	const input = obj(use.input);
+	const create = obj(obj(input?.container)?.create);
+	const artifact = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]+/;
+	if (/Claude[ _]Docs/.test(use.name) && create) {
+		const url = artifact.exec(str(create.artifact))?.[0] ?? (result && result.is_error !== true ? artifact.exec(JSON.stringify(result.content))?.[0] : undefined);
+		return url ? { url, title: label(create.name, 'Claude Doc') } : null;
+	}
+	if (/(^|[_:])create_from_type$/.test(use.name) && result && result.is_error !== true) {
+		const url = artifact.exec(JSON.stringify(result.content))?.[0];
+		return url ? { url, title: label(input?.title, 'Artifact') } : null;
+	}
+	return null;
 }

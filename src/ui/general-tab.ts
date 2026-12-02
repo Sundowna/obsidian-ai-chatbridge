@@ -167,6 +167,15 @@ export function generalTab(ctx: PanelContext, el: HTMLElement): void {
 				await save();
 			}),
 		);
+	new Setting(el)
+		.setName(t('settings.general.desktop.toolPictures.name'))
+		.setDesc(t('settings.general.desktop.toolPictures.desc'))
+		.addToggle((tg) =>
+			tg.setValue(d.toolPictures).onChange(async (v) => {
+				d.toolPictures = v;
+				await save();
+			}),
+		);
 
 	new Setting(el).setName(t('settings.general.index.heading')).setHeading();
 	const last = plugin.lastReindex;

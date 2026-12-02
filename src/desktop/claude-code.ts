@@ -8,6 +8,7 @@
 // history) are bookkeeping and are left out of the transcript.
 
 import { IMAGE_MARKER, SessionFileCollector } from './session-files';
+import { webStepSources } from '../tool-content';
 import { jsonLines, obj, str, titleFrom, TurnBuilder } from './turns';
 import type { DesktopSession } from './types';
 
@@ -33,7 +34,7 @@ export function cleanClaudePrompt(text: string): string {
 	return t.trim();
 }
 
-export function parseClaudeSession(text: string, fileId: string, appTitles: Map<string, string> = new Map()): DesktopSession | null {
+export function parseClaudeSession(text: string, fileId: string, appTitles: Map<string, string> = new Map(), toolPictures = true): DesktopSession | null {
 	const records = jsonLines(text);
 	const b = new TurnBuilder();
 	const files = new SessionFileCollector();
@@ -47,6 +48,8 @@ export function parseClaudeSession(text: string, fileId: string, appTitles: Map<
 	let created: string | undefined;
 	let updated: string | undefined;
 	let sidechain: boolean | undefined;
+	/** Web steps waiting for their result. */
+	const webSteps = new Map<string, { name: string; input: unknown }>();
 
 	for (const [n, r] of records.entries()) {
 		const type = str(r.type);
@@ -68,7 +71,16 @@ export function parseClaudeSession(text: string, fileId: string, appTitles: Map<
 		const content = msg?.content;
 
 		if (type === 'user') {
-			if (Array.isArray(content)) for (const c of content) if (obj(c)?.type === 'tool_result') files.toolResult(obj(c)!);
+			if (Array.isArray(content)) {
+				for (const c of content) {
+					const block = obj(c);
+					if (block?.type !== 'tool_result') continue;
+					files.toolResult(block);
+					const step = webSteps.get(str(block.tool_use_id) ?? '');
+					if (step) b.sources(webStepSources(step.name, step.input, block.content, block.is_error === true), time);
+					if (toolPictures) for (const marker of files.toolPictures(block)) b.assistant(marker, time);
+				}
+			}
 			if (r.isMeta === true || r.isCompactSummary === true) continue;
 			const recordId = str(r.uuid) ?? String(n);
 			const pieces: string[] = [];
@@ -79,7 +91,7 @@ export function parseClaudeSession(text: string, fileId: string, appTitles: Map<
 					if (block?.type === 'text') pieces.push(cleanClaudePrompt(str(block.text) ?? ''));
 					else if (block?.type === 'image') pieces.push(files.image(recordId, block) ?? '*[image]*');
 					else if (block?.type === 'document') files.document(recordId, block);
-					// tool_result: the tool's answer, part of the assistant's work
+					// tool_result: the tool's answer, part of the assistant's work (its pictures are shown above)
 				}
 			}
 			const prompt = pieces.filter(Boolean).join('\n\n');
@@ -97,7 +109,12 @@ export function parseClaudeSession(text: string, fileId: string, appTitles: Map<
 			if (block?.type === 'text') b.assistant(str(block.text) ?? '', time);
 			else if (block?.type === 'tool_use' || block?.type === 'server_tool_use') {
 				b.tool(time);
-				files.toolUse(block, str(r.cwd) ?? cwd);
+				const sent = files.toolUse(block, str(r.cwd) ?? cwd);
+				if (sent.length) b.assistant(sent.join('\n'), time);
+				const name = str(block.name) ?? '';
+				if (name === 'WebSearch' || name === 'WebFetch') webSteps.set(str(block.id) ?? '', { name, input: block.input });
+				const widget = files.widget(block);
+				if (widget) b.assistant(widget, time);
 			}
 			// thinking / redacted_thinking: private reasoning, kept out of the transcript
 		}

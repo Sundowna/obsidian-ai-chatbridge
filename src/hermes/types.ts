@@ -28,6 +28,8 @@ export interface HermesIndexEntry extends NoteState {
 	/** The session as read from state.db, saved as raw JSON (sessions saved before 0.31 have none). */
 	json?: string;
 	synced: string;
+	/** Files Hermes showed in its answers: key (see session-files.ts) -> vault path. */
+	files?: Record<string, string>;
 }
 
 export interface HermesSettings {

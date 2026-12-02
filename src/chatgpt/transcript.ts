@@ -2,6 +2,7 @@
 // One section per turn: your message, then everything ChatGPT did until your next
 // message (tool steps collapsed to one line, generated images embedded).
 
+import { cleanSources, galleryLine, sourcesCallout, type WebSource } from '../tool-content';
 import { localDateTime, modelProperty } from '../naming';
 import { fallbackMarkdown, imageParts, pointerId, sandboxKey, sandboxLinks } from './files';
 import type { GptChat, GptMessage, GptPart } from './types';
@@ -24,18 +25,30 @@ type Piece = { kind: 'text'; md: string } | { kind: 'tool' };
 /**
  * ChatGPT marks names, links, sources and image galleries in its text as
  * U+E200 type U+E202 arg U+E202 arg … U+E201 (seen 2026-11-06). Names and links are
- * kept as plain text, sources (internal numbers only) and image searches are dropped.
+ * kept as plain text, sources (internal numbers only) are dropped; image searches become
+ * pictures linked to their pages when the chat names them (issue #119).
  */
 function asRecord(value: unknown): Record<string, unknown> {
 	return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 }
 
-export function cleanMarkers(text: string, references?: unknown, sources?: CiteSources): string {
+/** `layout`: a drawn layout (HTML), where Markdown pictures would not show. */
+export function cleanMarkers(text: string, references?: unknown, sources?: CiteSources, layout = false): string {
 	const citations = new Map<string, string>();
+	const galleries = new Map<string, string>();
 	if (Array.isArray(references)) {
 		for (const value of references as unknown[]) {
 			const ref = asRecord(value);
-			if (typeof ref.matched_text !== 'string' || !ref.matched_text.includes('\uE200')) continue;
+			if (typeof ref.matched_text !== 'string') continue;
+			if ((ref.type === 'image_group' || ref.type === 'image_v2') && Array.isArray(ref.images)) {
+				const line = galleryLine((ref.images as unknown[]).map((x) => {
+					const p = asRecord(asRecord(x).image_result ?? x);
+					return { url: p.content_url, page: p.url, title: p.title };
+				}));
+				if (line && ref.matched_text.trim()) galleries.set(ref.matched_text, line);
+				continue;
+			}
+			if (!ref.matched_text.includes('\uE200')) continue;
 			const candidates = [ref.url];
 			for (const field of [ref.items, ref.sources, ref.fallback_items]) {
 				if (Array.isArray(field)) for (const item of field as unknown[]) candidates.push(asRecord(item).url);
@@ -48,6 +61,7 @@ export function cleanMarkers(text: string, references?: unknown, sources?: CiteS
 			if (urls.length) citations.set(ref.matched_text, urls.map((url, i) => '[Source' + (urls.length > 1 ? ' ' + (i + 1) : '') + '](<' + url + '>)').join(', '));
 		}
 	}
+	if (!layout) for (const [mark, line] of galleries) text = text.split(mark).join(line);
 	return text.replace(/([^]*)((?:[^]*)*)/g, (marker, kind: string, rest: string) => {
 		const citation = citations.get(marker);
 		if (citation) return citation;
@@ -70,6 +84,15 @@ export function cleanMarkers(text: string, references?: unknown, sources?: CiteS
 		return '';
 	});
 }
+
+/** The answer's Sources list (content_references of type sources_footnote). */
+function footnoteSources(references: unknown): WebSource[] {
+	return cleanSources((Array.isArray(references) ? references as unknown[] : []).map(asRecord).filter((x) => x.type === 'sources_footnote')
+		.flatMap((x) => (Array.isArray(x.sources) ? x.sources as unknown[] : []).map(asRecord)).map((x) => ({ title: x.title, url: x.url, site: x.attribution })));
+}
+
+/** ChatGPT's round-bracket math, which Obsidian does not draw, as $ math (outside code). Other answers get this in noteText. */
+const inlineMath = (md: string): string => md.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((x, i) => (i % 2 ? x : x.replace(/\\\((.+?)\\\)/g, (_m, t: string) => `$${t.trim()}$`))).join('');
 
 /** What one message adds to the transcript. */
 /** ChatGPT's reasoning as a folded callout: each thought's heading and text, as chatgpt.com keeps them. */
@@ -94,12 +117,13 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 	const sources = citeSources(m.metadata);
 	// The chat's own text is shown as written (note-text.ts); a converted layout already is, so only its headings move.
 	const renderText = (value: string, layout = false): string => {
-		const marked = cleanMarkers(value, m.metadata?.content_references ?? [], sources).trim();
-		const clean = layout ? shiftHeadings(marked) : gptNoteText(marked);
+		const marked = cleanMarkers(value, m.metadata?.content_references ?? [], sources, layout).trim();
+		const clean = layout ? inlineMath(shiftHeadings(marked)) : gptNoteText(marked);
 		if (role !== 'assistant') return clean;
-		return sandboxLinks(clean, (label, path) => {
+		return sandboxLinks(clean, (label, path, picture) => {
 			const local = filePaths.get(sandboxKey(chatId, m.id, path));
 			const name = label.replace(/[[|\]]/g, '') || 'Generated file';
+			if (local && picture && IMAGE_EXT.test(local)) return `![[${local}]]`;
 			return local ? '[[' + local + '|' + name + ']]' : name + ' *(generated file not downloaded)*';
 		});
 	};
@@ -161,6 +185,8 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 			// Text a tool sent back (search results etc.) is machine output: one tool line.
 			// (Images a tool made – e.g. generated pictures – are always shown.)
 			if (role === 'tool' && imageParts(m).length === 0) return [{ kind: 'tool' }];
+			const pages = footnoteSources(m.metadata?.content_references);
+			if (role === 'assistant' && pages.length) out.push({ kind: 'text', md: sourcesCallout(pages) });
 			return out;
 		}
 		// ChatGPT's reasoning: always in the raw JSON; in the note only when the account's switch is on.

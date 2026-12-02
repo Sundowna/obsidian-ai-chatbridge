@@ -64,6 +64,25 @@ expect('parse: session found', !!parsed);
 	for (const part of trapMd.split(/\n## (?:You|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude code cloud text as written: ${label}`, ok, ok ? '' : part);
 	expect('claude code cloud text as written: both turns there', (trapMd.match(/\n## (?:You|Claude)/g) ?? []).length === 2, trapMd);
 }
+{
+	// A widget drawn in the chat (issue #119) is kept from the session itself.
+	const wEvents = checkCloudEvents({ data: newestFirst([
+		ev('user', { type: 'user', uuid: 'wu', message: { role: 'user', content: 'Draw it' } }, '2026-11-10T13:00:05Z'),
+		ev('assistant', { type: 'assistant', uuid: 'wa', timestamp: '2026-11-10T13:00:09Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'w1', name: 'mcp__visualize__show_widget', input: { title: 'flow', widget_code: '<svg viewBox="0 0 10 10"></svg>' } }] } }),
+	]) }).events;
+	const drawn = parseCloudSession(list.sessions[0]!, wEvents)!;
+	expect('widget: kept from the cloud session', drawn.files?.length === 1 && drawn.files[0]!.name === 'flow.svg' && drawn.files[0]!.text!.includes('xmlns='), JSON.stringify(drawn.files));
+	const wMd = renderDesktopTranscript(drawn, { source: 'https://claude.ai/code/x', appLabel: 'Claude Code cloud', files: new Map([[drawn.files![0]!.key, 'A/flow.svg']]) });
+	const pEvents = checkCloudEvents({ data: newestFirst([
+		ev('user', { type: 'user', uuid: 'pu', message: { role: 'user', content: 'Look' } }, '2026-11-10T13:00:05Z'),
+		ev('assistant', { type: 'assistant', uuid: 'pa', timestamp: '2026-11-10T13:00:08Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'p1', name: 'Read', input: {} }] } }),
+		ev('user', { type: 'user', uuid: 'pr', timestamp: '2026-11-10T13:00:09Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'p1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }] }] } }),
+	]) }).events;
+	const looked = parseCloudSession(list.sessions[0]!, pEvents)!;
+	expect('tool picture: kept from the cloud session', looked.files?.map((f) => f.name).join() === 'Picture 1.png', JSON.stringify(looked.files));
+	expect('tool picture: switched off leaves it out', parseCloudSession(list.sessions[0]!, pEvents, false)!.files!.length === 0);
+	expect('widget: embedded in the cloud note', wMd.includes('![[A/flow.svg]]') && wMd.includes('*(1 tool step)*'), wMd);
+}
 expect('parse: title from claude.ai', parsed.title === 'Fix the README');
 expect('parse: oldest first, prompt cleaned', parsed.turns[0]!.role === 'user' && 'text' in parsed.turns[0]!.parts[0]! && parsed.turns[0]!.parts[0].text === 'Please fix the README');
 expect('parse: prompt time from the event', parsed.turns[0]!.time === '2026-11-10T13:00:05Z');
@@ -104,6 +123,9 @@ const api = {
 		return { bytes: new ArrayBuffer(0), json: { data: page, next_cursor: m[2] || all.length <= 4 ? undefined : '4' } };
 	},
 };
+const SENT_OK = '77777777-7777-4777-8777-777777777777';
+const SENT_NO = '88888888-8888-4888-8888-888888888888';
+Object.assign(api, { getSentFile: async (id: string) => (id === SENT_OK ? { status: 200, bytes: new TextEncoder().encode('zip').buffer } : { status: 415, bytes: null }) });
 const s = normalizeSettings({ orgId: 'aaaaaaaa-0000-4000-8000-000000000001', maxChatsPerRun: 0}).settings;
 const account = s.claude[0]!;
 expect('settings: cloud sessions on by default', account.web.cloudSessions === true);
@@ -128,6 +150,25 @@ const text = files.get(md1) ?? '';
 expect('sync: front matter says cloud, repo and link', text.includes('app: "Claude Code (cloud)"') && text.includes('repo: "me/notes-app"') && text.includes(`source: "https://claude.ai/code/${CLOUD}"`) && text.includes('account: "Main"'));
 expect('sync: written file saved as an artifact', files.has(`${code}/notes-app/Artifacts/2026-11-10 Fix the README/NOTES.md`));
 expect('sync: never asks for the bridge session', !requested.some((p) => p.includes(BRIDGE)));
+
+{
+	// Files Claude sent are fetched by the ID in the step's result; a refusal never stops the sync (issue #119).
+	const SENDER = 'cse_sender';
+	eventsOf[SENDER] = [
+		ev('user', { type: 'user', uuid: 'sf0', message: { role: 'user', content: 'Send it' } }, '2026-11-10T13:00:05Z'),
+		ev('assistant', { type: 'assistant', uuid: 'sf1', timestamp: '2026-11-10T13:00:08Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'sf', name: 'SendUserFile', input: { files: ['/tmp/Sent.zip', '/tmp/Refused.bin'] } }] } }, '2026-11-10T13:00:08Z'),
+		ev('user', { type: 'user', uuid: 'sf2', timestamp: '2026-11-10T13:00:09Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'sf', content: `2 files delivered to user.\n  /tmp/Sent.zip → file_uuid: ${SENT_OK}\n  /tmp/Refused.bin → file_uuid: ${SENT_NO}\n` }] } }, '2026-11-10T13:00:09Z'),
+	];
+	const kept = sessionList;
+	sessionList = [...kept, listEntry(SENDER, 'anthropic_cloud', 'idle', '2026-11-10T13:00:09Z', 'Sender')];
+	const rs = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rs);
+	const note = [...files.entries()].find(([p]) => p.endsWith('Sender.md'))?.[1] ?? '';
+	expect('sent files: fetched by their ID and linked, a refused one named', rs.newCount === 1 && [...files.keys()].some((p) => p.endsWith('/Sent.zip')) && /\[\[[^\]]*Sent\.zip\|Sent\.zip\]\]/.test(note) && note.includes('Refused.bin *(not saved)*'), `${JSON.stringify(rs)} ${note}`);
+	sessionList = kept;
+	delete account.web.cloudIndex![SENDER];
+	for (const p of [...files.keys()]) if (p.includes("Sender")) files.delete(p);
+}
 
 requested.length = 0;
 const r2 = emptyCloudResult();

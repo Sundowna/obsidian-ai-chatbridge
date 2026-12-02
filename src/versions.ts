@@ -7,7 +7,7 @@
 
 import { normalizePath, TFile, type App } from 'obsidian';
 import { localStamp } from './naming';
-import { asNote, unboxPrompts } from './prompt-box';
+import { asNote, boxPrompts, unboxPrompts } from './prompt-box';
 import { dirOf, rawLink } from './raw-folders';
 import type { NoteState, RawVersion } from './types';
 import { createNew, ensureFolder, findFile, writeOver } from './vaultio';
@@ -230,7 +230,10 @@ export function continues(oldMd: string, newMd: string): boolean {
  */
 export function wasEdited(current: string, mtime: number | undefined, o: Pick<NoteWriteOptions, 'lastHash' | 'lastSynced' | 'unedited'>, next?: string): boolean {
 	if (o.unedited) return false;
-	if (o.lastHash) return noteHash(current) !== o.lastHash;
+	if (o.lastHash) {
+		// The prompt box is the plugin's own: a note it boxed or unboxed whose fingerprint was lost is as it was.
+		return ![current, unboxPrompts(current), boxPrompts(current)].some((x) => noteHash(x) === o.lastHash);
+	}
 	const synced = o.lastSynced ? Date.parse(o.lastSynced) : NaN;
 	const touched = mtime !== undefined && !Number.isNaN(synced) && mtime > synced + LEGACY_MARGIN_MS;
 	return touched && !(next !== undefined && continues(current, next));

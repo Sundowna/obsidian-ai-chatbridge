@@ -25,6 +25,8 @@
 // When a task goes on (a follow-up turn), its note is rewritten and the version before stays as
 // raw .json (see versions.ts), so nothing is lost.
 
+import { imageMarker, type SessionFile } from '../desktop/session-files';
+import { cleanSources, galleryLine, label, type WebSource } from '../tool-content';
 import { obj, str, TurnBuilder } from '../desktop/turns';
 import type { DesktopSession } from '../desktop/types';
 
@@ -112,7 +114,7 @@ export const MAX_STEP_TEXT = 50_000;
  * Codex's answers are kept whole.
  */
 export function trimStep(item: Record<string, unknown>, max = MAX_STEP_TEXT): Record<string, unknown> {
-	if (item.type === 'userMessage' || item.type === 'agentMessage') return item;
+	if (item.type === 'userMessage' || item.type === 'agentMessage' || item.type === 'imageGeneration') return item;
 	const cut = (v: unknown): unknown => {
 		if (typeof v === 'string') return v.length > max ? `${v.slice(0, max)}…[cut ${v.length - max} characters]` : v;
 		if (Array.isArray(v)) return v.map(cut);
@@ -131,7 +133,7 @@ export function trimStep(item: Record<string, unknown>, max = MAX_STEP_TEXT): Re
 export function interactionsOnly(turns: Record<string, unknown>[]): Record<string, unknown>[] {
 	return turns.map((turn) => {
 		const out: Record<string, unknown>[] = [];
-		let run: { type: 'stepsSkipped'; count: number; kinds: Record<string, number>; startedAtMs?: unknown } | null = null;
+		let run: { type: 'stepsSkipped'; count: number; kinds: Record<string, number>; startedAtMs?: unknown; shown?: CloudShown[] } | null = null;
 		for (const x of list(turn.items)) {
 			const item = obj(x);
 			const type = str(item?.type);
@@ -149,6 +151,8 @@ export function interactionsOnly(turns: Record<string, unknown>[]): Record<strin
 				}
 				run.count++;
 				run.kinds[type] = (run.kinds[type] ?? 0) + 1;
+				const shown = shownBy(item);
+				if (shown.length) run.shown = [...(run.shown ?? []), ...shown];
 			}
 		}
 		return { ...turn, items: out };
@@ -163,7 +167,9 @@ export function checkCodexItems(json: unknown): { items: { turnId: string; item:
 		const turnId = str(e?.turnId);
 		const item = obj(e?.item);
 		if (!turnId || !item || !str(item.type)) throw new CodexCloudShapeError(`Codex task steps: entry ${i} has no turn or no item`);
-		return { turnId, item: trimStep(item) };
+		// What the step shows is read before its long text is cut.
+		const shown = webShown(item);
+		return { turnId, item: shown ? { ...trimStep(item), chatbridgeShown: shown } : trimStep(item) };
 	});
 	return { items, cursor: p.cursor };
 }
@@ -232,8 +238,105 @@ export interface CodexCloudTranscript {
 	error?: string;
 }
 
+/** A picture from a web search, by the mark the answer names it with. */
+interface WebPicture {
+	ref: string;
+	title: string;
+	page: string;
+	url?: string;
+}
+
+/** What a step shows in the chat; kept in the raw file also when the steps themselves are not. */
+export interface CloudShown {
+	sources?: WebSource[];
+	images?: WebPicture[];
+	/** A picture Codex made (base64), or a file it added (text). */
+	path?: string;
+	base64?: string;
+	text?: string;
+}
+
+/** Documents an answer may link; source code stays out, as for local sessions. */
+const KEPT_FILE = /\.(md|markdown|txt|html?|csv|tsv|json|svg)$/i;
+const MAX_KEPT_FILE = 100_000;
+
+/** Pages and pictures a web search step found (seen 2026-12-02): a line "title (address)", then its mark in black brackets. */
+function webShown(item: Record<string, unknown>): CloudShown | null {
+	if (item.type !== 'mcpToolCall' || !/(^|\.)web_run$/.test(str(item.tool) ?? '')) return null;
+	const sources: { title: string; url: string }[] = [];
+	const images: WebPicture[] = [];
+	for (const c of list(obj(item.result)?.content)) {
+		let text = str(obj(c)?.text) ?? '';
+		try {
+			text = list(obj(JSON.parse(text))?.content).map((x) => str(obj(x)?.text) ?? '').join('\n');
+		} catch {
+			// Plain text already, or JSON that is not whole: then its texts are read one by one.
+			if (/^\s*\{/.test(text)) {
+				text = [...text.matchAll(/"text":\s*("(?:[^"\\]|\\.)*")/g)].map((m) => {
+					try {
+						return str(JSON.parse(m[1]!)) ?? '';
+					} catch {
+						return '';
+					}
+				}).join('\n');
+			}
+		}
+		for (const m of text.matchAll(/^(.{1,300}?) \((https?:\/\/[^\s)]+)\)\n\u3010(turn\d+([a-z]+)\d+)\u3011(?:<<ImageDisplayed>>\s*Image URL: (https?:\/\/[^\s#]+))?/gm)) {
+			const title = m[1]!.replace(/^[*#\s]+|[*\s]+$/g, '');
+			if (m[4] === 'image') images.push({ ref: m[3]!, title, page: m[2]!, ...(m[5] ? { url: m[5] } : {}) });
+			else sources.push({ title, url: m[2]! });
+		}
+	}
+	const pages = cleanSources(sources);
+	return pages.length || images.length ? { ...(pages.length ? { sources: pages } : {}), ...(images.length ? { images } : {}) } : null;
+}
+
+/** Everything a step shows. */
+function shownBy(item: Record<string, unknown>): CloudShown[] {
+	if (item.type === 'stepsSkipped') return list(item.shown).flatMap((x) => (obj(x) as CloudShown | undefined) ?? []);
+	if (item.type === 'imageGeneration') {
+		const path = str(item.savedPath);
+		const base64 = str(item.result);
+		// A picture cut in an older raw file is not whole.
+		return path && base64 && /^[A-Za-z0-9+/=\s]+$/.test(base64) ? [{ path, base64 }] : [];
+	}
+	if (item.type === 'fileChange') {
+		return list(item.changes).flatMap((c): CloudShown[] => {
+			const ch = obj(c);
+			const path = str(ch?.path);
+			const text = str(ch?.diff);
+			return path && text !== undefined && str(obj(ch?.kind)?.type) === 'add' && KEPT_FILE.test(path) && text.length <= MAX_KEPT_FILE && !/…\[cut \d+ characters\]$/.test(text) ? [{ path, text }] : [];
+		});
+	}
+	const web = obj(item.chatbridgeShown) as CloudShown | undefined;
+	return web ? [web] : [];
+}
+
+/**
+ * An answer's files and pictures lie inside the cloud machine, so they are named instead of linked
+ * to nothing (seen 2026-12-02). Web links and code stay as written.
+ */
+export function cloudShown(text: string, files: ReadonlySet<string> = new Set(), images: ReadonlyMap<string, WebPicture> = new Map()): string {
+	const name = (path: string): string => path.split('/').pop() || 'file';
+	/** A file the task itself holds becomes its marker. */
+	const held = (path: string): string | null => (files.has(path.toLowerCase()) ? imageMarker(path.toLowerCase()) : null);
+	return text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((piece, i) => (i % 2 ? piece : piece
+		.replace(/\uE200visualize\uE202(\{[^\uE201]*\})\uE201/g, (m, json: string) => {
+			const path = /"path":\s*"([^"]+)"/.exec(json)?.[1];
+			return path ? held(path) ?? `📎 ${name(path)} *(not saved)*` : m;
+		})
+		.replace(/\uE200i\uE202([^\uE201]*)\uE201/g, (_m, refs: string) => {
+			const found = refs.split('\uE202').flatMap((r) => images.get(r) ?? []);
+			if (!found.length) return '*(Pictures from the web, not saved)*';
+			return found.map((p) => (p.url ? galleryLine([p]) : `*(Picture: ${label(p.title, 'picture')}, [page](<${p.page}>), not saved)*`)).join(' ');
+		})
+		.replace(/!\[([^\]\n]*)\]\((\/[^)\n]+)\)/g, (_m, alt: string, path: string) => held(path) ?? `*(Picture: ${alt.replace(/[*_[\]]/g, ' ').trim() || 'picture'}, not saved)*`)
+		.replace(/(?<!!)\[[^\]\n]*\]\((\/[^)\n]+)\)/g, (_m, path: string) => held(path) ?? `📎 ${name(path)} *(not saved)*`)
+		.replace(/:codex-file-citation\{[^}\n]*?path="([^"\n]+)"[^}\n]*\}/g, (_m, path: string) => held(path) ?? `📎 ${name(path)} *(not saved)*`))).join('');
+}
+
 /** Steps that are not words: commands, tool calls, file edits, searches … */
-const TOOL_ITEMS = /^(commandExecution|mcpToolCall|fileChange|webSearch|imageView|dynamicToolCall|collabAgentToolCall|toolCall|functionCall)$/;
+const TOOL_ITEMS = /^(commandExecution|imageGeneration|mcpToolCall|fileChange|webSearch|imageView|dynamicToolCall|collabAgentToolCall|toolCall|functionCall)$/;
 
 /**
  * The task as a session (like a local Codex thread), or null if it has no message from you.
@@ -243,6 +346,16 @@ const TOOL_ITEMS = /^(commandExecution|mcpToolCall|fileChange|webSearch|imageVie
 export function parseCodexTask(task: CodexTask, details: CodexTaskDetails): CodexCloudTranscript | null {
 	const t = new TurnBuilder();
 	const changes: CodexFileChange[] = [];
+	const files = new Map<string, SessionFile>();
+	const images = new Map<string, WebPicture>();
+	/** Keeps what a step shows: its sources in the note, its pictures and files for the answers that name them. */
+	const keep = (item: Record<string, unknown>, time?: string): void => {
+		for (const s of shownBy(item)) {
+			if (s.sources) t.sources(s.sources, time);
+			for (const p of s.images ?? []) images.set(p.ref, p);
+			if (s.path) files.set(s.path.toLowerCase(), { kind: 'artifact', key: s.path.toLowerCase(), name: s.path.split('/').pop() || 'file', explicit: true, ...(s.base64 !== undefined ? { base64: s.base64 } : { text: s.text ?? '' }) });
+		}
+	};
 	let first: string | undefined;
 	let created: string | undefined;
 	for (const turn of details.turns) {
@@ -258,12 +371,14 @@ export function parseCodexTask(task: CodexTask, details: CodexTaskDetails): Code
 				created ??= time;
 				t.user(text, time);
 			} else if (type === 'agentMessage') {
-				t.assistant(str(item.text) ?? '', time);
+				t.assistant(cloudShown(str(item.text) ?? '', new Set(files.keys()), images), time);
 			} else if (type === 'stepsSkipped') {
 				const n = typeof item.count === 'number' && item.count > 0 ? item.count : 0;
 				if (n) t.tool(time, n);
+				keep(item, time);
 			} else if (TOOL_ITEMS.test(type)) {
 				t.tool(time);
+				keep(item, time);
 				if (type === 'fileChange') {
 					for (const c of list(item.changes)) {
 						const ch = obj(c);
@@ -290,6 +405,7 @@ export function parseCodexTask(task: CodexTask, details: CodexTaskDetails): Code
 		model: task.model,
 		isSubagent: false,
 		turns: t.result(),
+		files: [...files.values()],
 	};
 	return { session, changes, error };
 }

@@ -535,6 +535,8 @@
 	"settings.general.desktop.saveFiles.name": "Zapisuj pliki sesji",
 	"settings.general.desktop.subfolders.desc": "Claude: jeden folder na grupę paska bocznego, w pozostałych przypadkach według folderu roboczego. Codex: jeden folder na projekt, reszta w „Recent”.",
 	"settings.general.desktop.subfolders.name": "Odwzoruj pasek boczny aplikacji jako podfoldery",
+	"settings.general.desktop.toolPictures.desc": "Claude Code i Codex: zrzuty ekranu i obrazy zwrócone przez narzędzie lub obejrzane przez asystenta trafiają do Artifacts/ i są widoczne w notatce. Mogą zająć dużo miejsca. Wymaga „Zapisuj pliki sesji”.",
+	"settings.general.desktop.toolPictures.name": "Zapisuj obrazy z kroków narzędzi",
 	"settings.general.index.heading": "Indeks",
 	"settings.general.index.merge.button": "Podgląd…",
 	"settings.general.index.merge.desc": "Wcześniejsze wersje zapisywały drugą notatkę o nazwie „(updated …)”, gdy czat był kontynuowany. Ta funkcja scala kopie każdego czatu w jego pierwszą notatkę, zachowuje wcześniejsze wersje jako surowe pliki i przepisuje linki. Najpierw zobaczysz podgląd; nic się nie zmieni, dopóki nie potwierdzisz.",

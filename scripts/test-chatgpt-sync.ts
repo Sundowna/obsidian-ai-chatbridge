@@ -12,6 +12,7 @@ import { normalizeSettings } from '../src/migrate';
 import { forgetLogin } from '../src/login-check';
 import { RateLimitError, StopError } from '../src/api';
 import { LumoApi } from '../src/lumo/api';
+import { renderGptTranscript } from '../src/chatgpt/transcript';
 import { DESKTOP_ALL } from '../src/last-run';
 import { planArchiveLinks, rebaseArchiveLinks } from '../src/archive-links';
 import { hasArchiveToRestore, restoreSavedChats, separateSavedChats } from '../src/archive-local';
@@ -34,6 +35,38 @@ const older = { messages: [message('message-old', 'Older text')], page_info: { h
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).buffer;
 const raw = (json: unknown) => ({ json, bytes: bytes(JSON.stringify(json)) });
+
+/** Issue #119: image galleries and the Sources list reach the note. */
+function testShownContent() {
+	const group = '\uE200image_group\uE202{"query":["cats"]}\uE201';
+	const fetched = '【{"image_fetch": "a dog"}】';
+	const chat = { ...top, messages: [{ ...message('m1', `Look:\n\n${group}\n\n:::contextList\nDog\n${fetched}\n:::\n\nEnd`), metadata: { content_references: [
+		{ type: 'image_group', matched_text: group, alt: '![x](https://img.example/wrong.jpg)', images: [{ image_result: { url: 'https://page.example/cat', content_url: 'https://img.example/cat.jpg', title: 'Cat [1]' } }, { image_result: { url: 'https://p.example', content_url: 'javascript:1', title: 'bad' } }] },
+		{ type: 'image_v2', matched_text: fetched, images: [{ url: 'https://page.example/dog', content_url: 'https://img.example/dog.jpg', title: 'Dog' }] },
+		{ type: 'sources_footnote', matched_text: ' ', sources: [{ title: 'Paper', url: 'https://src.example/1', attribution: 'Src' }, { title: 'Paper again', url: 'https://src.example/1' }] },
+	] } }] };
+	const md = renderGptTranscript(chat as never, { jsonFileName: 'x.json' });
+	assert.ok(md.includes('[![Cat 1|240](<https://img.example/cat.jpg>)](<https://page.example/cat>)'), md);
+	assert.ok(md.includes('[![Dog|240](<https://img.example/dog.jpg>)](<https://page.example/dog>)'), md);
+	assert.ok(md.includes('> [!info]- Sources (1)\n> - [Paper](<https://src.example/1>) · Src'), md);
+	assert.ok(!md.includes('javascript') && !md.includes('wrong.jpg') && !md.includes('[Source'), md);
+	// A layout answer with a card, state, pictures, a place and a map (seen 2026-12-02).
+	const layoutText = 'Intro words Euler \\(e^{i}\\) and `\\(code\\)`\n\n<svg viewBox="0 0 9 9">\n{#each [10] as x,i}<text x={x+10}>{["B","C"][i]}</text>{/each}\n</svg>\n\n{@body const [v,setV] = DIL.useState(5)}\n<card gap={3}>\n  <text>Selected {v}, squared {v*v}</text>\n</card>\n\n<AsyncImage ref="turn1image0" aspectRatio="1:1"/>\n\n<MapWidgetV2 points={[{"ref":"turn1business0"}]}/>\n\n<row><box>**<Entity ref="turn1business0" value={turn1business0.name}/>**<caption>{turn1business0.address}</caption></box></row>\n\n![Code picture](sandbox:/mnt/data/pic.png)';
+	const layoutChat = { ...top, messages: [{ ...message('m2', layoutText), metadata: {
+		model_dil_v2: { fallbackMarkdown: 'Intro words Selected squared', appData: { opGenui: { componentResults: { c1: { state: { images: [{ url: 'https://page.example/x', content_url: 'https://img.example/x.jpg', title: 'Big cat' }] } } } } } },
+		genui_components: [{ type: 'async_image', component_resolution_id: 'c1', entities: [{ ref: 'turn1image0' }] }, { type: 'map_widget_v2', entities: [{ ref: 'turn1business0' }] }],
+		content_references: [{ type: 'client_defined_widget', category: 'map', data: { points: [{ name: 'Old church', latitude: -22.5, longitude: 17.1, address: 'Main road 1' }] } }],
+	} }] };
+	const pic = sandboxKey(id, 'm2', '/mnt/data/pic.png');
+	const lmd = renderGptTranscript(layoutChat as never, { jsonFileName: 'x.json', filePaths: new Map([[pic, 'A/pic.png']]) });
+	assert.ok(lmd.includes('Selected 5, squared 25'), lmd);
+	assert.ok(lmd.includes('<text x="20">B</text>'), lmd);
+	assert.ok(lmd.includes('Euler $e^{i}$ and `\\(code\\)`'), lmd);
+	assert.ok(lmd.includes('<a href="https://page.example/x"><img src="https://img.example/x.jpg" alt="Big cat"'), lmd);
+	assert.ok(lmd.includes('<a href="https://www.openstreetmap.org/?mlat=-22.5&amp;mlon=17.1#map=16/-22.5/17.1">Old church</a>') && lmd.includes('Main road 1'), lmd);
+	assert.ok(lmd.includes('![[A/pic.png]]'), lmd);
+	console.log('ChatGPT shown content passed: galleries and sources.');
+}
 
 async function testAutomaticResume() {
 	const originalWindow = globalThis.window;
@@ -1827,6 +1860,7 @@ async function testProviderRename() {
 }
 
 async function main() {
+	testShownContent();
 	testPluginBrowserWiring();
 	await testFileForbiddenSkipsFile();
 	await testNetworkErrorRetried();

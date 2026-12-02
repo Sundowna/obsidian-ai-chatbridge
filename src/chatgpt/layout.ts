@@ -4,8 +4,9 @@
 // Falls back to ChatGPT's own flat Markdown (fallbackMarkdown) when unsure.
 
 import { citeSources, formatCites } from './cites';
-import { dedent, ICONS, isElement, literal, resolve, str, type Ctx } from './layout-common';
+import { dedent, ICONS, isElement, literal, resolve, str, type Ctx, type LayoutImage, type MapPlace } from './layout-common';
 import { layoutBlock } from './layout-html';
+import { parseLiteral } from './layout-eval';
 import { hasLayout, LayoutError, parseLayout, type LayoutElement, type LayoutNode } from './layout-parse';
 
 const BLOCK = '\u0001';
@@ -86,6 +87,40 @@ function markerNames(flat: string): Map<string, string> {
 	return names;
 }
 
+const rec = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** Pictures, map places and place data an answer refers to (seen 2026-12-02: genui_components, opGenui, content_references). */
+function shownData(metadata: unknown, text: string): Pick<Ctx, 'images' | 'maps' | 'scope'> {
+	const md = rec(metadata);
+	const results = rec(rec(rec(rec(md.model_dil_v2).appData).opGenui).componentResults);
+	const images = new Map<string, LayoutImage>();
+	const scope: Record<string, unknown> = {};
+	const maps = list(md.content_references).map(rec).filter((r) => r.type === 'client_defined_widget' && r.category === 'map')
+		.map((r) => list(rec(r.data).points).map(rec).filter((p) => typeof p.latitude === 'number' && typeof p.longitude === 'number')
+			.map((p): MapPlace => ({ name: typeof p.name === 'string' ? p.name : 'place', lat: p.latitude as number, lon: p.longitude as number, ...(typeof p.address === 'string' ? { address: p.address } : {}) })));
+	let map = 0;
+	for (const c of list(md.genui_components).map(rec)) {
+		const refs = list(c.entities).map((e) => rec(e).ref).filter((r): r is string => typeof r === 'string');
+		if (c.type === 'async_image' && refs[0]) {
+			const pic = rec(list(rec(rec(results[String(c.component_resolution_id)]).state).images)[0]);
+			if (typeof pic.content_url === 'string' && /^https:\/\//i.test(pic.content_url)) {
+				images.set(refs[0], { url: pic.content_url, title: typeof pic.title === 'string' ? pic.title : '', ...(typeof pic.url === 'string' && /^https?:\/\//i.test(pic.url) ? { page: pic.url } : {}) });
+			}
+		} else if (c.type === 'map_widget_v2') {
+			const places = maps[map++] ?? [];
+			// Same places, same order: {turn1business0.name} in the answer is filled from them.
+			if (places.length === refs.length) refs.forEach((r, k) => { scope[r] = { name: places[k]!.name, address: places[k]!.address ?? '' }; });
+		}
+	}
+	// {@body const [v,setV] = DIL.useState(5)}: what the answer shows before anyone touches it.
+	for (const m of text.matchAll(/\{@body const \[(\w+),\s*\w+\]\s*=\s*DIL\.useState\(([^()]*)\)\s*\}/g)) {
+		const v = parseLiteral(m[2]!);
+		if (v !== undefined) scope[m[1]!] = v;
+	}
+	return { images, maps, scope };
+}
+
 /** Text the parser left as text that still looks like markup (an unknown tag). */
 function strayMarkup(nodes: LayoutNode[]): boolean {
 	return nodes.some((n) => {
@@ -109,7 +144,7 @@ export function layoutMarkdown(text: string, metadata: unknown, fallback: string
 	try {
 		const tree = parseLayout(text);
 		if (strayMarkup(tree)) return null;
-		md = children(tree, { cites: citeSources(metadata), names: markerNames(fallback ?? ''), scope: {} });
+		md = children(tree, { cites: citeSources(metadata), names: markerNames(fallback ?? ''), ...shownData(metadata, text) });
 	} catch (e) {
 		if (e instanceof LayoutError) return null;
 		throw e;

@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.60:** pictures, diagrams, widgets, sent files and web sources shown in the notes of every provider, as on screen (switch for tool pictures: **General → Save pictures from tool steps**; [#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.59:** your messages in a rounded box on the right, like the chat screens, also in notes saved before (switch: **General → Show your messages in a box**) · Claude's visual elements (pictures, diagrams, sources) shown inline ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.58:** 19 interface languages · ChatGPT login checked when you open the settings ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43)) · chat text shows as written
 - **0.57:** chats renamed at the source are renamed in your vault · renames from another computer found
@@ -290,7 +291,7 @@ You don't have to catch the notice to know what a sync did. Each account remembe
 Some chats only live on your computer: Claude Code sessions from the Claude desktop app and CLI (`~/.claude/projects`) and Codex threads from the ChatGPT/Codex desktop app and CLI (`~/.codex/sessions`). AI ChatBridge saves those too, one note per session.
 
 - Titles and folders match the apps' sidebars. Claude Code sessions go in one folder per sidebar group (otherwise per working folder), with forks and side sessions nested under the session they came from. Codex threads go in one folder per project, or `Recent`
-- Their files come along: images and files you attached go to `Attachments/`, and documents Claude or Codex wrote or sent you (Markdown, HTML, PDF, Office files, images) go to `Artifacts/`, next to the note. Each file is copied in its latest version. Source code and the assistants' own scratch files are left out, and notes already in your vault are linked, not copied. Artifacts and Claude Docs published on claude.ai are listed as links. Turn this off with General → **Save session files**
+- Their files come along: images and files you attached go to `Attachments/`, and documents Claude or Codex wrote or sent you (Markdown, HTML, PDF, Office files, images) go to `Artifacts/`, next to the note. Each file is copied in its latest version. Source code and the assistants' own scratch files are left out, and notes already in your vault are linked, not copied. Artifacts and Claude Docs published on claude.ai are listed as links. Turn this off with General → **Save session files**. In Claude Code sessions, drawings and widgets, and (also in Codex) the pictures tools returned, are saved in `Artifacts/` and shown where they came; General → **Save pictures from tool steps** (on by default) turns the pictures off, as they can take a lot of space
 - Sessions still running wait until they have been quiet for a while (15 minutes by default)
 - Archived sessions are synced too, in their usual folder: the Claude desktop app only hides them in its sidebar and keeps the session file, and Codex moves them to `~/.codex/archived_sessions`, which is read as well. A session archived after it was synced keeps its note
 - Session files somewhere else? Add the folder under **Extra session folders** (on macOS and Linux a leading `~` is your home folder)

@@ -3,7 +3,8 @@
 // Positions below were read from live replies on 2026-11-10. Pure code, testable offline.
 
 import { ShapeError } from '../schema';
-import type { GeminiChat, GeminiGenerated, GeminiImage, GeminiListItem, GeminiTurn } from './types';
+import { cleanSources, type WebSource } from '../tool-content';
+import type { GeminiChat, GeminiFile, GeminiGenerated, GeminiImage, GeminiListItem, GeminiTurn } from './types';
 
 type List = unknown[];
 
@@ -118,6 +119,51 @@ export function readImages(candidate: List): GeminiImage[] {
 	});
 }
 
+/**
+ * The pages an answer is based on, in a candidate's [2][1] (seen 2026-12-02): each row's [2] holds
+ * [url, title, thumbnail, snippet, …] entries. Anything unreadable is left out.
+ */
+export function readSources(candidate: List): WebSource[] {
+	const rows = at(candidate, 2, 1);
+	if (!isList(rows)) return [];
+	return cleanSources(rows.flatMap((r) => {
+		const pages = at(r, 2);
+		return isList(pages) ? pages.map((p) => ({ url: at(p, 0), title: at(p, 1) })) : [];
+	}));
+}
+
+/** The card Gemini shows for a canvas file. */
+export const CANVAS_PLACEHOLDER = /http:\/\/googleusercontent\.com\/immersive_entry_chip\/\d+/g;
+
+/** A list's or numbered object's entry (Google sends some long lists as objects). */
+const field = (v: unknown, i: number): unknown => (v !== null && typeof v === 'object' ? (v as Record<number, unknown>)[i] : undefined);
+const parts = (candidate: List): unknown[] => {
+	const p = candidate[12];
+	return p !== null && typeof p === 'object' ? Object.values(p) : [];
+};
+
+/**
+ * Canvas files (seen 2026-12-02): [30] = [[id, …, [2]=title, [4]=text, [9]=file name], …]; their
+ * cards in the answer are in [12][k][57] = [[[placeholder], id], …]. A code file's text comes in one fence.
+ */
+export function readFiles(candidate: List): GeminiFile[] {
+	const rows = candidate[30];
+	if (!isList(rows)) return [];
+	const cards = new Map<string, string>();
+	for (const p of parts(candidate)) {
+		const list = field(p, 57);
+		if (isList(list)) for (const c of list) if (str(at(c, 0, 0)) && str(at(c, 1))) cards.set(at(c, 1) as string, at(c, 0, 0) as string);
+	}
+	return rows.flatMap((r): GeminiFile[] => {
+		const id = at(r, 0);
+		const text = at(r, 4);
+		if (!str(id) || !str(text)) return [];
+		const name = [at(r, 9), at(r, 2)].find((x): x is string => str(x) && !!x.trim()) ?? 'canvas.md';
+		const placeholder = cards.get(id);
+		return [{ id, name, text: /^```[\w-]*\n([^]*?)\n?```\s*$/.exec(text)?.[1] ?? text, ...(placeholder ? { placeholder } : {}) }];
+	});
+}
+
 /** The placeholder Gemini writes into an answer where a picture it made goes. */
 export const GENERATED_PLACEHOLDER = /http:\/\/googleusercontent\.com\/image_generation_content\/\d+(?:_\d+)?/g;
 
@@ -127,11 +173,14 @@ export const GENERATED_PLACEHOLDER = /http:\/\/googleusercontent\.com\/image_gen
  * Anything unreadable is left out; the raw rows still have it.
  */
 export function readGenerated(candidate: List): GeminiGenerated[] {
-	const rows = at(candidate, 12, 7, 0);
-	if (!isList(rows)) return [];
+	// Also in [12][k][8][0] (seen 2026-12-02), each picture once.
+	const first = at(candidate, 12, 7, 0);
+	const rows = [...(isList(first) ? first : []), ...parts(candidate).flatMap((p) => { const r = field(field(p, 8), 0); return isList(r) ? r : []; })];
+	const seen = new Set<string>();
 	return rows.flatMap((r): GeminiGenerated[] => {
 		const placeholder = at(r, 1, 0);
-		if (!str(placeholder) || placeholder.match(GENERATED_PLACEHOLDER)?.[0] !== placeholder) return [];
+		if (!str(placeholder) || placeholder.match(GENERATED_PLACEHOLDER)?.[0] !== placeholder || seen.has(placeholder)) return [];
+		seen.add(placeholder);
 		const url = webUrl(at(r, 0, 3, 3));
 		return [url?.startsWith('https://') ? { placeholder, url } : { placeholder }];
 	});
@@ -166,6 +215,10 @@ export function readTurn(t: List, i: number): GeminiTurn {
 	if (images.length) turn.images = images;
 	const generated = chosen ? readGenerated(chosen) : [];
 	if (generated.length) turn.generated = generated;
+	const files = chosen ? readFiles(chosen) : [];
+	if (files.length) turn.files = files;
+	const sources = chosen ? readSources(chosen) : [];
+	if (sources.length) turn.sources = sources;
 	if (candidates.length > 1) turn.otherDrafts = candidates.length - 1;
 	return turn;
 }

@@ -22,6 +22,8 @@ export interface FileTask {
 	output?: { chatUuid: string; path: string };
 	/** Set for text kept in the chat JSON itself (a "Pasted" card): saved without a download (issue #64). */
 	text?: string;
+	/** A file Claude sent you (SendUserFile): a refusal is remembered and never stops the sync (issue #119). */
+	sent?: true;
 }
 
 /** Folder in a chat's file store where Claude's own files (download cards) live. */

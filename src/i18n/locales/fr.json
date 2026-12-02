@@ -511,6 +511,8 @@
 	"settings.general.desktop.saveFiles.name": "Enregistrer les fichiers des sessions",
 	"settings.general.desktop.subfolders.desc": "Claude : un dossier par groupe de la barre latérale, sinon par dossier de travail. Codex : un dossier par projet, le reste dans \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Reproduire la barre latérale des applications en sous-dossiers",
+	"settings.general.desktop.toolPictures.desc": "Claude Code et Codex : les captures d'écran et les images renvoyées par un outil ou consultées par l'assistant vont dans Artifacts/ et s'affichent dans la note. Elles peuvent prendre beaucoup de place. Nécessite « Enregistrer les fichiers des sessions ».",
+	"settings.general.desktop.toolPictures.name": "Enregistrer les images des étapes d'outils",
 	"settings.general.index.heading": "Index",
 	"settings.general.index.merge.button": "Aperçu…",
 	"settings.general.index.merge.desc": "Les versions précédentes enregistraient une deuxième note, nommée \"(updated …)\", chaque fois qu'un chat se poursuivait. Ceci fusionne les copies de chaque chat dans sa première note, conserve les versions antérieures comme fichiers bruts et réécrit les liens. Vous voyez d'abord un aperçu ; rien ne change tant que vous n'avez pas confirmé.",

@@ -18,7 +18,7 @@ export interface LayoutElement {
 export type LayoutNode = string | LayoutElement | { expr: string };
 
 export const LAYOUT_TAGS = new Set([
-	'box', 'row', 'grid', 'grid-item', 'text', 'title', 'caption', 'icon', 'badge', 'divider', 'spacer',
+	'box', 'card', 'row', 'grid', 'grid-item', 'text', 'title', 'caption', 'icon', 'badge', 'divider', 'spacer',
 	'list', 'list-item', 'table', 'table-row', 'table-cell', 'label', 'button', 'form', 'radio-group', 'radio',
 	'input', 'slider', 'checkbox', 'segmented-control', 'Cite', 'CodeCite', 'MemoryCite', 'Link', 'Entity',
 	'AsyncImage', 'AsyncImageGroup', 'Chart', 'CodeBlock', 'WritingBlock', 'MapWidgetV2', 'svg',

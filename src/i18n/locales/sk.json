@@ -535,6 +535,8 @@
 	"settings.general.desktop.saveFiles.name": "Ukladať súbory relácií",
 	"settings.general.desktop.subfolders.desc": "Claude: jeden priečinok pre každú skupinu bočného panela, inak podľa pracovného priečinka. Codex: jeden priečinok pre každý projekt, zvyšok v „Recent“.",
 	"settings.general.desktop.subfolders.name": "Zrkadliť bočný panel aplikácií ako podpriečinky",
+	"settings.general.desktop.toolPictures.desc": "Claude Code a Codex: snímky obrazovky a obrázky, ktoré vrátil nástroj alebo si ich pozrel asistent, idú do Artifacts/ a zobrazia sa v poznámke. Môžu zabrať veľa miesta. Vyžaduje „Ukladať súbory relácií“.",
+	"settings.general.desktop.toolPictures.name": "Ukladať obrázky z krokov nástrojov",
 	"settings.general.index.heading": "Index",
 	"settings.general.index.merge.button": "Náhľad…",
 	"settings.general.index.merge.desc": "Staršie verzie ukladali pri každom pokračovaní chatu druhú poznámku s názvom „(updated …)“. Táto funkcia zlúči kópie každého chatu do jeho prvej poznámky, ponechá staršie verzie ako surové súbory a prepíše odkazy. Najprv uvidíte náhľad; nič sa nezmení, kým nepotvrdíte.",

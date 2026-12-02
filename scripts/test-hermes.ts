@@ -245,11 +245,16 @@ async function main() {
 	// A new message lands (still only in the -wal file): the session's one note is rewritten.
 	const rawBefore = files.get(garden.json!)!;
 	msg('s1-garden', 'user', 'And in full sun?', t(60));
-	msg('s1-garden', 'assistant', 'Tomatoes.', t(59));
-	const r3 = await runHermesSync(plugin, undefined, undefined, node, NOW);
+	msg('s1-garden', 'assistant', 'Tomatoes.\n\nMEDIA:D:\\work\\my pic.png\n\nMEDIA:D:/work/Private/no.png\n\nMEDIA:D:/work/gone.zip\n\n```\nMEDIA:D:/work/code.png\n```', t(59));
+	const diskReads: string[] = [];
+	const disk = { home: 'C:/Users/me', env: () => undefined, stat: async (p: string) => (p.endsWith('my pic.png') ? { size: 3, mtime: 1 } : null), readBytes: async (p: string) => { diskReads.push(p); return new Uint8Array([1, 2, 3]); } };
+	const r3 = await runHermesSync(plugin, undefined, undefined, node, NOW, disk as never);
 	const after = profile.index['s1-garden']!;
 	const nowNotes = [...files.keys()].filter((p) => p.endsWith('.md') && !p.includes('log'));
 	expect('sync 3: changed session -> same note, no second one', r3.changedCount === 1 && after.md === garden.md && nowNotes.length === notes.length && ![...files.keys()].some((p) => p.includes('(updated ')), nowNotes.join(', '));
+	const media = files.get(after.md)!;
+	expect('media: a file Hermes shows is saved and embedded where it stands', [...files.keys()].some((p) => p.endsWith('/my pic.png')) && /!\[\[[^\]]*my pic\.png\]\]/.test(media) && r3.filesSaved === 1, media.slice(-600));
+	expect('media: a missing one is named, a Private one never read nor named, code as written', media.includes('📎 gone.zip *(not saved)*') && media.includes('*(file in a Private folder, not saved)*') && !media.includes('no.png') && !diskReads.some((p) => p.includes('Private')) && media.includes('MEDIA:D:/work/code.png'), media.slice(-600));
 	expect('sync 3: new turn is in it (read from -wal)', files.get(after.md)!.includes('Tomatoes.'));
 	const kept = after.versions?.[0]?.files[0] ?? '';
 	expect('sync 3: earlier version kept as raw .json, named in the note', after.versions?.length === 1 && / \(version \d{4}-\d\d-\d\d \d{4}\)\.json$/.test(kept) && files.get(kept) === rawBefore && files.get(after.md)!.includes('earlier_versions: 1') && files.get(after.md)!.includes(`  - "[[${kept}]]"`), kept);

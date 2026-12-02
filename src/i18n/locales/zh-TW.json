@@ -463,6 +463,8 @@
 	"settings.general.desktop.saveFiles.name": "儲存工作階段檔案",
 	"settings.general.desktop.subfolders.desc": "Claude：每個側邊欄群組一個資料夾，否則依工作資料夾。Codex：每個專案一個資料夾，其餘放在「Recent」中。",
 	"settings.general.desktop.subfolders.name": "將應用程式的側邊欄對應為子資料夾",
+	"settings.general.desktop.toolPictures.desc": "Claude Code 和 Codex：工具傳回或 助理查看過的螢幕截圖和圖片放入 Artifacts/，並顯示在筆記中。可能占用大量空間。需要開啟「儲存工作階段檔案」。",
+	"settings.general.desktop.toolPictures.name": "儲存工具步驟的圖片",
 	"settings.general.index.heading": "索引",
 	"settings.general.index.merge.button": "預覽…",
 	"settings.general.index.merge.desc": "較早的版本在對話繼續時會另存第二則筆記，名為「(updated …)」。此功能會將每個對話的副本合併到其第一則筆記中，將較早版本保留為原始檔案，並改寫連結。你會先看到預覽；在你確認之前不會有任何變更。",

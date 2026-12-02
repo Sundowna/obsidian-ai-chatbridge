@@ -3,6 +3,7 @@
 
 import type { SessionFile, SessionLink } from './session-files';
 import type { NoteState } from '../types';
+import type { WebSource } from '../tool-content';
 
 export type DesktopApp = 'claude' | 'codex';
 
@@ -22,7 +23,7 @@ export interface DesktopTurn {
 	/** ISO time of the first record in this turn. */
 	time?: string;
 	/** Text pieces and tool-step counts, in order. */
-	parts: ({ text: string } | { tools: number })[];
+	parts: ({ text: string } | { tools: number; sources?: WebSource[] })[];
 }
 
 export interface DesktopSession {
@@ -95,4 +96,6 @@ export interface DesktopSettings {
 	includeSubagents: boolean;
 	/** Claude Code and Codex: also save attached images and files, and the files the assistant made (Attachments/ and Artifacts/ next to the transcript). */
 	saveFiles: boolean;
+	/** Claude Code: also save and show the pictures tools returned (screenshots, pictures Claude read). */
+	toolPictures: boolean;
 }

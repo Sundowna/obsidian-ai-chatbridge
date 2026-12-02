@@ -2,6 +2,7 @@
 // so each saved chat holds these readable fields plus the rows exactly as Google sent them.
 
 import type { ListItem } from '../types';
+import type { WebSource } from '../tool-content';
 
 /** A chat on Gemini's chat list. */
 export interface GeminiListItem extends ListItem {
@@ -29,6 +30,14 @@ export interface GeminiGenerated {
 	url?: string;
 }
 
+/** A file from Gemini's canvas, held by the chat itself; the answer shows its card at `placeholder`. */
+export interface GeminiFile {
+	id: string;
+	name: string;
+	text: string;
+	placeholder?: string;
+}
+
 export interface GeminiTurn {
 	id: string;
 	createdAt: string;
@@ -38,6 +47,10 @@ export interface GeminiTurn {
 	model?: string;
 	images?: GeminiImage[];
 	generated?: GeminiGenerated[];
+	/** Files Gemini wrote in its canvas. */
+	files?: GeminiFile[];
+	/** The web pages the answer is based on. */
+	sources?: WebSource[];
 	/** Other drafts Gemini wrote for this prompt; only the one shown is in `answer`. */
 	otherDrafts?: number;
 }
@@ -59,6 +72,8 @@ export interface StudioMessage {
 	text: string;
 	/** Gemini's thinking, which AI Studio saves as a separate model message. */
 	thought?: boolean;
+	/** The web pages the answer is based on (Search grounding). */
+	sources?: WebSource[];
 	createdAt?: string;
 	tokens?: number;
 	/** Code the model ran (AI Studio's code execution): [10] = [language, code]. */

@@ -1,6 +1,7 @@
 // Collects a session's messages into alternating "You" / assistant turns.
 // Tool steps are counted; consecutive steps are merged into one count.
 
+import { cleanSources, type WebSource } from '../tool-content';
 import type { DesktopTurn } from './types';
 
 export class TurnBuilder {
@@ -27,6 +28,18 @@ export class TurnBuilder {
 		const last = turn.parts[turn.parts.length - 1];
 		if (last && 'tools' in last) last.tools += n;
 		else turn.parts.push({ tools: n });
+	}
+
+	/** Web pages the tool steps read: listed after the steps, each address once. */
+	sources(list: WebSource[], time?: string): void {
+		if (!list.length) return;
+		const turn = this.assistantTurn(time);
+		let last = turn.parts[turn.parts.length - 1];
+		if (!last || !('tools' in last)) {
+			last = { tools: 0 };
+			turn.parts.push(last);
+		}
+		last.sources = cleanSources([...(last.sources ?? []), ...list]);
 	}
 
 	private assistantTurn(time?: string): DesktopTurn {

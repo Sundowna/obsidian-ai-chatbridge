@@ -487,6 +487,8 @@
 	"settings.general.desktop.saveFiles.name": "Guardar ficheiros das sessões",
 	"settings.general.desktop.subfolders.desc": "Claude: uma pasta por grupo da barra lateral, caso contrário por pasta de trabalho. Codex: uma pasta por projeto, o resto em \"Recent\".",
 	"settings.general.desktop.subfolders.name": "Espelhar a barra lateral das aplicações como subpastas",
+	"settings.general.desktop.toolPictures.desc": "Claude Code e Codex: as capturas de ecrã e as imagens que uma ferramenta devolveu ou que o assistente viu vão para Artifacts/ e aparecem na nota. Podem ocupar muito espaço. Requer «Guardar ficheiros das sessões».",
+	"settings.general.desktop.toolPictures.name": "Guardar imagens dos passos de ferramentas",
 	"settings.general.index.heading": "Índice",
 	"settings.general.index.merge.button": "Pré-visualizar…",
 	"settings.general.index.merge.desc": "As versões anteriores guardavam uma segunda nota, chamada \"(updated …)\", sempre que uma conversa continuava. Isto mescla as cópias de cada conversa na sua primeira nota, mantém as versões anteriores como ficheiros brutos e reescreve as ligações. Vê primeiro uma pré-visualização; nada muda até confirmar.",

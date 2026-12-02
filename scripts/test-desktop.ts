@@ -786,6 +786,105 @@ async function filesTest() {
 	expect('files: backfilled for an older sync', r2.filesSaved === 4 && r2.filesBackfilled === 1 && text(md) === before, JSON.stringify(r2));
 	const r3 = await runDesktopSync(p, undefined, fs, NOW);
 	expect('files: only once', r3.filesSaved === 0 && r3.unchanged === 1, JSON.stringify(r3));
+
+	// Widgets drawn in the chat (issue #119): saved from the session, shown where they were drawn.
+	const SID3 = 'aaaaaaaa-2222-3333-4444-555555555555';
+	const svgCode = '<svg width="100%" viewBox="0 0 680 140"><g class="c-teal"><rect x="1" y="1" width="9" height="9"/></g></svg>';
+	const say = (x: string) => ({ type: 'assistant', cwd, timestamp: T(5), message: { role: 'assistant', content: [{ type: 'text', text: x }] } });
+	const widgets = jl(
+		{ type: 'user', uuid: 'w1', cwd, timestamp: T(1), message: { role: 'user', content: 'Draw it' } },
+		say('The drawing follows.'),
+		tu('w-svg', 'mcp__visualize__show_widget', { title: 'sync_flow', widget_code: svgCode }),
+		tr('w-svg', [{ type: 'text', text: 'Added to the conversation' }]),
+		say('The slider follows.'),
+		tu('w-html', 'mcp__visualize__show_widget', { title: 'slider', widget_code: '<input type="range">' }),
+		tr('w-html', [{ type: 'text', text: 'Added to the conversation' }]),
+		say('Both drawn.'),
+	);
+	const plain = renderDesktopTranscript(parseClaudeSession(widgets, SID3)!, { source: 'x.jsonl' });
+	expect('widgets: named when not saved', plain.includes('*[widget "sync_flow" – not saved]*') && plain.includes('*[widget "slider" – not saved]*') && !plain.includes('\uE000'), plain);
+	fs.put(`C:/Users/W/.claude/projects/C--Work-Proj/${SID3}.jsonl`, widgets, NOW - 3600_000);
+	const r4 = await runDesktopSync(p, undefined, fs, NOW);
+	const made = [...files.keys()].filter((x) => x.includes('/Artifacts/2026-11-12 Draw it/')).sort();
+	expect('widgets: both saved', !r4.stopped && r4.filesSaved === 2 && made.map((x) => x.split('/').pop()).join() === 'slider.html,sync_flow.svg', `${made.join(' | ')} ${JSON.stringify(r4)}`);
+	const svgFile = text(made.find((x) => x.endsWith('.svg'))!);
+	expect('widgets: svg shows on its own', svgFile.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') && svgFile.includes('width="680" height="140"') && svgFile.includes('.c-teal>rect'), svgFile.slice(0, 200));
+	const page = text(made.find((x) => x.endsWith('.html'))!);
+	expect('widgets: html is a page of its own, code unchanged', page.startsWith('<!doctype html>') && page.includes('<input type="range">'), page.slice(0, 200));
+	const wt = text([...files.keys()].find((x) => x.endsWith('Draw it.md'))!);
+	const order = ['The drawing follows.', 'sync_flow.svg]]', 'The slider follows.', 'slider.html|slider]] *(interactive widget: open it in a browser)*', 'Both drawn.'].map((x) => wt.indexOf(x));
+	expect('widgets: shown in place, in order', order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1]!)), `${order.join()} ${wt}`);
+	// Pictures tools returned (issue #119): saved once each and shown where they came, unless switched off.
+	const SID4 = 'bbbbbbbb-2222-3333-4444-555555555555';
+	const pic = (data: string, media_type = 'image/png') => ({ type: 'image', source: { type: 'base64', media_type, data } });
+	const shots = jl(
+		{ type: 'user', uuid: 'p1', cwd, timestamp: T(1), message: { role: 'user', content: 'Look at it' } },
+		say('Looking.'),
+		tu('p-a', 'Read', { file_path: 'C:/x.png' }),
+		tr('p-a', [pic(PNG)]),
+		say('Once more.'),
+		tu('p-b', 'mcp__computer-use__screenshot', {}),
+		tr('p-b', [{ type: 'text', text: 'shot' }, pic(PNG), pic('/9j/4AAQ', 'image/jpeg')]),
+		say('Seen.'),
+	);
+	const shotNote = renderDesktopTranscript(parseClaudeSession(shots, SID4)!, { source: 'x.jsonl' });
+	expect('tool pictures: named when not saved', (shotNote.match(/\*\[picture – not saved\]\*/g) ?? []).length === 3 && !shotNote.includes('\uE000'), shotNote);
+	const without = parseClaudeSession(shots, SID4, new Map(), false)!;
+	expect('tool pictures: switched off leaves them out', without.files!.length === 0 && !renderDesktopTranscript(without, { source: 'x.jsonl' }).includes('picture'), JSON.stringify(without.files));
+	expect('tool pictures: on by default, also in settings saved before', s.desktop.toolPictures === true && normalizeSettings({}).settings.desktop.toolPictures === true);
+	expect('tool pictures: the switch stays off when turned off', normalizeSettings({ desktop: { toolPictures: false } }).settings.desktop.toolPictures === false);
+	fs.put(`C:/Users/W/.claude/projects/C--Work-Proj/${SID4}.jsonl`, shots, NOW - 3600_000);
+	const r5 = await runDesktopSync(p, undefined, fs, NOW);
+	const shotFiles = [...files.keys()].filter((x) => x.includes('/Artifacts/2026-11-12 Look at it/')).map((x) => x.split('/').pop()).sort().join();
+	expect('tool pictures: each saved once', !r5.stopped && r5.filesSaved === 2 && shotFiles === 'Picture 1.png,Picture 2.jpg', `${shotFiles} ${JSON.stringify(r5)}`);
+	const st = text([...files.keys()].find((x) => x.endsWith('Look at it.md'))!);
+	expect('tool pictures: shown in place, not listed again', /Looking\.[\s\S]*Picture 1\.png\]\][\s\S]*Once more\.[\s\S]*Picture 1\.png\]\][\s\S]*Picture 2\.jpg\]\][\s\S]*Seen\./.test(st) && !st.includes('## Files'), st);
+	fs.put(`C:/Users/W/.claude/projects/C--Work-Proj/${SID4.replace('b', 'c')}.jsonl`, shots.replaceAll('Look at it', 'Without'), NOW - 3600_000);
+	s.desktop.toolPictures = false;
+	const r6 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('tool pictures: off, the sync saves none', !r6.stopped && r6.newCount === 1 && r6.filesSaved === 0 && !text([...files.keys()].find((x) => x.endsWith('Without.md'))!).includes('icture'), JSON.stringify(r6));
+
+	// Web sources and files sent (issue #119).
+	const SID5 = 'dddddddd-2222-3333-4444-555555555555';
+	const web = parseClaudeSession(jl(
+		{ type: 'user', uuid: 's1', cwd, timestamp: T(1), message: { role: 'user', content: 'Look it up' } },
+		tu('s-a', 'WebSearch', { query: 'x' }),
+		tr('s-a', 'Web search results for query: "x"\n\nLinks: [{"title":"One [page]","url":"https://one.example/a"},{"title":"Bad","url":"javascript:1"}]\n\nSummary'),
+		tu('s-b', 'WebFetch', { url: 'https://two.example/b', prompt: 'x' }),
+		tr('s-b', 'Text'),
+		tu('s-c', 'WebFetch', { url: 'https://three.example/c', prompt: 'x' }),
+		{ type: 'user', timestamp: T(6), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 's-c', is_error: true, content: '404' }] } },
+		say('Found.'),
+		tu('s-d', 'SendUserFile', { files: ['out/Result.zip'] }),
+		say('Sent.'),
+	), SID5)!;
+	const webNote = renderDesktopTranscript(web, { source: 'x.jsonl', files: new Map([['c:/work/proj/out/result.zip', 'A/Result.zip']]) });
+	expect('sources: search and fetch listed after their steps, failed and odd ones left out', webNote.includes('*(3 tool steps)*\n\n> [!info]- Sources (2)\n> - [One page](<https://one.example/a>)\n> - [two.example/b](<https://two.example/b>)\n\nFound.') && !webNote.includes('three.example') && !webNote.includes('javascript'), webNote);
+	expect('file cards: a sent file is linked where it was sent', /Found\.[\s\S]*\[\[A\/Result\.zip\|Result\.zip\]\][\s\S]*Sent\./.test(webNote), webNote);
+	const codexLook = jl(
+		{ timestamp: T(0), type: 'session_meta', payload: { id: 'cx-look', timestamp: T(0), cwd: 'C:/W' } },
+		{ timestamp: T(1), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'text', text: 'Check' }] } } },
+		{ timestamp: T(2), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'Extension', kind: 'web.search', query: 'q', results: [{ type: 'text_result', domain: 'd.example', title: 'Doc', url: 'https://d.example/1' }] } } },
+		{ timestamp: T(3), type: 'response_item', payload: { type: 'function_call_output', call_id: 'c1', output: [{ type: 'input_text', text: 'x' }, { type: 'input_image', image_url: `data:image/png;base64,${PNG}` }] } },
+		{ timestamp: T(4), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'AgentMessage', content: [{ type: 'text', text: 'Done' }] } } },
+	);
+	const cxl = parseCodexSession(codexLook)!;
+	const cxNote = renderDesktopTranscript(cxl, { source: 'x', files: new Map(cxl.files!.map((f) => [f.key, `A/${f.name}`])) });
+	expect('codex sources and tool pictures: shown in place', /\(1 tool step\)[\s\S]*> - \[Doc\]\(<https:\/\/d\.example\/1>\) · d\.example[\s\S]*!\[\[A\/Picture 1\.png\]\][\s\S]*Done/.test(cxNote), cxNote);
+	const codexShow = jl(
+		{ timestamp: T(0), type: 'session_meta', payload: { id: 'cx-show', timestamp: T(0), cwd: 'C:/W' } },
+		{ timestamp: T(1), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'text', text: 'Make' }] } } },
+		{ timestamp: T(2), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'Extension', kind: 'image_gen.generation', result: PNG, savedPath: 'C:\\gen\\circle.png' } } },
+		{ timestamp: T(3), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'AgentMessage', content: [{ type: 'text', text: '\uE200visualize\uE202{"path":"C:/W/boxes.html"}\uE201\n\n![Circle](C:/gen/circle.png)\n\n[CSV](C:/W/a.csv) · [code](C:/W/main.ts:12)\n\n:codex-file-citation{path="C:/W/b.json" purpose="output"}\n\n::page-preview{page_id="page_1a"}\n\n`![x](C:/gen/no.png)`' }] } } },
+	);
+	const cs2 = parseCodexSession(codexShow)!;
+	const csNote = renderDesktopTranscript(cs2, { source: 'x', files: new Map(cs2.files!.map((f) => [f.key, `A/${f.name}`])) });
+	expect('codex files shown in the answer: drawing, picture, linked file, citation, page', csNote.includes('📎 [[A/boxes.html|boxes.html]]') && csNote.includes('![[A/circle.png]]') && csNote.includes('📎 [[A/a.csv|a.csv]]') && csNote.includes('📎 [[A/b.json|b.json]]') && csNote.includes('[Page](https://chatgpt.com/space/page_1a)') && !csNote.includes('visualize') && !csNote.includes('codex-file-citation'), csNote);
+	expect('codex files: source code links and code stay as written', cs2.files!.every((f) => f.name !== 'main.ts' && f.name !== 'no.png') && csNote.includes('[code](C:/W/main.ts:12)') && csNote.includes('`![x](C:/gen/no.png)`'), JSON.stringify(cs2.files!.map((f) => f.name)));
+	expect('codex made picture kept from the session itself', cs2.files!.find((f) => f.name === 'circle.png')!.base64 === PNG);
+	expect('codex tool pictures: switched off leaves them out', parseCodexSession(codexLook, new Map(), false)!.files!.length === 0);
+
+	expect('widgets: svg embedded, tool steps still counted, not listed again', /!\[\[[^\]]*sync_flow\.svg\]\]/.test(wt) && (wt.match(/\(1 tool step\)/g) ?? []).length === 2 && !wt.includes('## Files'), wt);
 }
 
 /** Codex files: attached images and files, files Codex added or changed. */
