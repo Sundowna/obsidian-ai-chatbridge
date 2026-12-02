@@ -191,6 +191,14 @@ async function fetchFiles(
 					continue;
 				}
 				bytes = r.bytes;
+			} else if (task.sent) {
+				const r = await api.getSentFile(task.fileUuid);
+				if (r.status !== 200) {
+					result.filesSkipped.push(`${task.name} (claude.ai answered ${r.status}${r.status >= 500 ? ', will retry' : ''})`);
+					if (r.status < 500) fileIndex[task.fileUuid] = `${SKIPPED}answered ${r.status}`; // don't ask again every run
+					continue;
+				}
+				bytes = r.bytes;
 			} else {
 				bytes = await api.getFile(task.fileUuid);
 			}
@@ -784,7 +792,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			try {
 				const text = await app.vault.adapter.read(entry.json);
 				chat = checkChat(JSON.parse(text), item.uuid);
-				if (!/"(visualize:show_widget|WebSearch|WebFetch|SendUserFile)"/.test(text)) {
+				if (!/"(visualize:show_widget|WebSearch|WebFetch|SendUserFile|[\w:]*_display_v\d+)"/.test(text)) {
 					entry.shown = 1;
 					if (++unmarked >= QUICK_SAVE_EVERY) {
 						unmarked = 0;
@@ -798,8 +806,8 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			progress(`adding widgets and sources: ${chat.name || item.name}`);
 			const folder = dirOf(entry.md);
 			const stem = stemOf(entry.json);
-			// Only what the chat itself holds (widgets): nothing is downloaded here.
-			if (s.downloadFiles) await saveFiles(await fetchFiles(api, ownFiles(chat, s.pastedText).filter((f) => f.text !== undefined && isMissing(f)), delayMs, result, s.fileIndex), folder, stem);
+			// Widgets (held by the chat itself) and the files Claude sent.
+			if (s.downloadFiles) await saveFiles(await fetchFiles(api, ownFiles(chat, s.pastedText).filter((f) => (f.text !== undefined || f.sent) && isMissing(f)), delayMs, result, s.fileIndex), folder, stem);
 			const md = withVersionInfo(transcriptFor(chat, item, entry.json, folder, savedFilesOf(folder, stem)), entry.versions, folder);
 			const note = await writeNote(app, entry.md, md, { policy: plugin.settings.editedNotes, lastHash: entry.noteHash, lastSynced: entry.synced, keep: ['unread'] });
 			recordEdit(result.edits, note, entry.md);

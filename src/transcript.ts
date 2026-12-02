@@ -3,7 +3,7 @@
 import type { Chat, ChatMessage, ContentBlock, FileRef } from './types';
 import { localDateTime, modelProperty } from './naming';
 import { fitsInline, PASTE_PREVIEW_LINES, pastedLines, pastedText, type PastedText, type PasteMode } from './files';
-import { cleanSources, galleryLine, isWidgetStep, label, resultItems, sourcesCallout, webStepSources, widgetFormat, widgetKey, type WebSource } from './tool-content';
+import { cleanSources, displayStep, galleryLine, isWidgetStep, label, resultItems, sentFileIds, sourcesCallout, webStepSources, widgetFormat, widgetKey, type WebSource } from './tool-content';
 import { noteText } from './note-text';
 
 const ROOT_PARENT = '00000000-0000-4000-8000-000000000000';
@@ -159,14 +159,17 @@ function sourcesOf(b: ContentBlock, calls: Map<string, ContentBlock>): WebSource
 	return cleanSources([...known, ...webStepSources(call?.name ?? b.name, call?.input, b.content, b.is_error === true)]);
 }
 
-/** Files Claude sent in this step: linked when a saved file has that name, else named as not saved. */
-function sentFiles(b: ContentBlock, saved: Iterable<string>): string[] {
+/** Files Claude sent in this step: linked when saved (by its ID, else by name), else named as not saved. */
+function sentFiles(b: ContentBlock, results: Map<string, ContentBlock>, filePaths: Map<string, string>, extraPaths: string[]): string[] {
 	if (b.type !== 'tool_use' || b.name !== 'SendUserFile') return [];
 	const list = (b.input as { files?: unknown } | undefined)?.files;
-	const paths = [...saved];
+	const result = results.get(String(b.id));
+	const ids = result ? sentFileIds(result) : [];
+	const saved = [...filePaths.values(), ...extraPaths];
 	return (Array.isArray(list) ? list : []).filter((x): x is string => typeof x === 'string').map((x) => {
 		const name = label(x.replace(/\\/g, '/').split('/').pop(), 'file');
-		const path = paths.find((p) => p.endsWith(`/${name}`));
+		const id = ids.find((f) => label(f.name, 'file') === name)?.id;
+		const path = (id ? filePaths.get(id) : undefined) ?? saved.find((p) => p.endsWith(`/${name}`));
 		if (!path) return `📎 ${name} *(not saved)*`;
 		return IMAGE_EXT.test(path) ? `![[${path}]]` : `📎 [[${path}|${name}]]`;
 	});
@@ -183,11 +186,14 @@ function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: Paste
 		sources = [];
 	};
 	const listed = new Set([...(m.files ?? []), ...(m.attachments ?? [])].map((f) => f.file_uuid ?? ''));
+	const results = new Map((m.content ?? []).filter((b) => b.type === 'tool_result').map((b) => [String(b.tool_use_id), b]));
 	const calls = new Map((m.content ?? []).filter((b) => b.type === 'tool_use').map((b) => [String(b.id), b]));
 	if (Array.isArray(m.content) && m.content.length > 0) {
 		for (const b of m.content) {
 			for (const s of sourcesOf(b, calls)) if (!sources.some((x) => x.url === s.url)) sources.push(s);
-			const shown = [...shownByTool(b, filePaths, listed), ...sentFiles(b, [...filePaths.values(), ...extraPaths])];
+			const shown = [...shownByTool(b, filePaths, listed), ...sentFiles(b, results, filePaths, extraPaths)];
+			const display = displayStep(b);
+			if (display) shown.push(display);
 			if (b.type === 'image') {
 				if (shown.length) {
 					flushTools();

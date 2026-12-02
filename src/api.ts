@@ -210,6 +210,12 @@ export class ClaudeApi {
 		return res ? res.arrayBuffer : null;
 	}
 
+	/** A file Claude sent you: any status but 200 is for the caller to look at. 401 and 429 still stop the sync. */
+	async getSentFile(fileUuid: string): Promise<{ status: number; bytes: ArrayBuffer | null }> {
+		const res = await this.request(this.filePath(fileUuid), '*/*', 'soft');
+		return { status: res.status, bytes: res.status === 200 ? res.arrayBuffer : null };
+	}
+
 	/** JSON answer, checked to really be JSON. */
 	async get(path: string): Promise<RawJson> {
 		const res = await this.request(path, 'application/json', false);

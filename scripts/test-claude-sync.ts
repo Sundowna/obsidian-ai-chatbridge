@@ -536,6 +536,14 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	// result kinds are named in the log, and long tool text is cut in the raw file.
 	const PIC = '66666666-6666-4666-8666-666666666666';
 	const OWN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+	const SENT = '77777777-7777-4777-8777-777777777777';
+	const REFUSED = '88888888-8888-4888-8888-888888888888';
+	const realSoft = ClaudeApi.prototype.getSentFile;
+	let refusedAsked = 0;
+	ClaudeApi.prototype.getSentFile = async (id: string) => {
+		if (id === REFUSED) refusedAsked++;
+		return id === SENT ? { status: 200, bytes: new TextEncoder().encode('zip').buffer } : { status: 403, bytes: null };
+	};
 	const LONG119 = 'x'.repeat(60_000);
 	const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0, 0, 0]).buffer;
 	const realGetFile = ClaudeApi.prototype.getFile;
@@ -560,6 +568,12 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 				{ type: 'tool_use', id: 't7', name: 'WebFetch', input: { url: 'https://pears.example/failed', prompt: 'x' } },
 				{ type: 'tool_result', tool_use_id: 't7', name: 'WebFetch', is_error: true, content: [{ type: 'text', text: '404' }] },
 				{ type: 'tool_use', id: 't8', name: 'SendUserFile', input: { files: ['/mnt/out/Gone report.pdf'] } },
+				{ type: 'tool_use', id: 't9', name: 'SendUserFile', input: { files: ['/home/claude/Sent.zip', '/home/claude/Refused.zip'] } },
+				{ type: 'tool_result', tool_use_id: 't9', name: 'SendUserFile', content: [{ type: 'text', text: `2 files delivered to user.\n  /home/claude/Sent.zip → file_uuid: ${SENT}\n  /home/claude/Refused.zip → file_uuid: ${REFUSED}\nEach file shows as a card` }] },
+				{ type: 'tool_use', id: 'd1', name: 'mcp__widgets__chart_display_v0', input: { title: 'Fruit | sales', style: 'bar', x_axis: { data: ['May', 'June'] }, y_axis: { title: 'kg' }, series: [{ name: 'Apples', values: [1, 2] }, { name: 'Pears', values: [3] }] } },
+				{ type: 'tool_use', id: 'd2', name: 'places_map_display_v0', input: { locations: [{ name: 'Old [mill]', latitude: -22.5, longitude: 17.1, place_id: 'x', notes: 'Closed Mondays' }, { name: 'Nowhere', latitude: 'x', longitude: 1 }] } },
+				{ type: 'tool_use', id: 'd3', name: 'mcp__widgets__link_preview_display_v0', input: { links: [{ url: 'https://link.example/a', title: 'A link', domain: 'link.example', snippet: 'About <b>it</b>' }, { url: 'javascript:1', title: 'Bad' }], summary: 's' } },
+				{ type: 'tool_use', id: 'd4', name: 'mcp__widgets__starter_tasks_display_v0', input: { tasks: [{ title: 'Try this', description: 'A first step', prompt: 'p' }], summary: 's' } },
 				{ type: 'tool_use', id: 't3', name: 'computer', input: { action: 'screenshot' } },
 				{ type: 'tool_result', tool_use_id: 't3', name: 'computer', content: [{ type: 'image', file_uuid: PIC, preview_url: '/p', thumbnail_url: '/t' }] },
 				{ type: 'tool_use', id: 't4', name: 'Bash', input: { command: 'cat big.log' } },
@@ -589,13 +603,18 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('#119: a plain chat\'s widget (visualize:show_widget) is saved and shown', savedAs('widget:w3').endsWith('/Plain chat drawing.svg') && note119.includes(`![[${savedAs('widget:w3')}]]`), savedAs('widget:w3'));
 	expect('#119: WebSearch and WebFetch sources are listed, a failed fetch is not', note119.includes('> [!info]- Sources (3)\n> - [Pear guide](<https://pears.example/guide>)\n> - [Pear news](<https://pears.example/news>)\n> - [pears.example/fetched](<https://pears.example/fetched>)') && !note119.includes('pears.example/failed'), note119);
 	expect('#119: a file Claude sent is named where it was sent', note119.includes('📎 Gone report.pdf *(not saved)*'), note119);
+	expect('#119: a file Claude sent is fetched by its ID and linked where it was sent', savedAs(SENT).endsWith('/Sent.zip') && note119.includes(`📎 [[${savedAs(SENT)}|Sent.zip]]`), savedAs(SENT));
+	expect('#119: a refused sent file never stops the sync, is named, and is not asked again', !shown.stopped && note119.includes('📎 Refused.zip *(not saved)*') && refusedAsked === 1, String(refusedAsked));
+	expect('#119: a chart is shown as a table with its numbers', note119.includes('**Fruit / sales** (bar chart, kg)\n\n|  | Apples | Pears |\n| --- | --- | --- |\n| May | 1 | 3 |\n| June | 2 |  |'), note119);
+	expect('#119: a map is shown as its places, linked; odd ones left out', note119.includes('📍 [Old mill](<https://www.openstreetmap.org/?mlat=-22.5&mlon=17.1#map=16/-22.5/17.1>) – Closed Mondays') && !note119.includes('Nowhere'), note119);
+	expect('#119: link previews and starter tasks are listed', note119.includes('- [A link](<https://link.example/a>) – About \\<b>it\\</b>') && note119.includes('- **Try this** – A first step') && !note119.includes('javascript'), note119);
 	// A note drawn before plain chats' widgets were known is redrawn once from its saved file.
 	files.set(e119.md, note119.replace(/!\[\[[^\]]*Plain chat drawing\.svg\]\]/, ''));
 	e119.noteHash = undefined as never;
 	delete e119.shown;
 	const asked119 = chatPaths.length;
 	await runSync(plugin, account);
-	expect('#119: an older note gets its widget from the saved file, no request', (files.get(e119.md) ?? '').includes('Plain chat drawing.svg]]') && chatPaths.length === asked119 && e119.shown === 1, String(chatPaths.length - asked119));
+	expect('#119: an older note gets its widget from the saved file, no chat request', (files.get(e119.md) ?? '').includes('Plain chat drawing.svg]]') && chatPaths.length === asked119 && e119.shown === 1, String(chatPaths.length - asked119));
 	expect('#119: a chat read with its tool steps is marked as such', e119.tools === 1);
 
 	// A chat saved before #119 holds claude.ai's placeholder: it is read once more, its raw file and
@@ -619,6 +638,7 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	await runSync(plugin, account);
 	expect('#119 redraw: a saved chat without tool steps is only marked, no request', e119.tools === 1 && chatPaths.length === before119 + 1, String(chatPaths.length - before119));
 	ClaudeApi.prototype.getFile = realGetFile;
+	ClaudeApi.prototype.getSentFile = realSoft;
 	chatBody = null;
 
 	// Issue #64: claude.ai keeps a long paste as a "Pasted" card: an attachment with no name and

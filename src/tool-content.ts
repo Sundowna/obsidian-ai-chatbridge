@@ -13,6 +13,7 @@
 import type { Chat, ContentBlock } from './types';
 import type { FileTask } from './files';
 import { isUuid } from './schema';
+import { noteText } from './note-text';
 
 /** Result kinds the note knows how to show (or knowingly leaves to the tool-step count). */
 export const KNOWN_RESULT_KINDS = new Set(['text', 'image', 'image_gallery', 'knowledge']);
@@ -125,6 +126,11 @@ export function toolFiles(chat: Chat): FileTask[] {
 				if (!isUuid(id) || seen.has(id)) continue;
 				seen.add(id);
 				out.push({ fileUuid: id, name: `Picture ${++pictures}.png`, kind: 'artifact', isImage: true });
+			}
+			for (const f of sentFileIds(b)) {
+				if (seen.has(f.id)) continue;
+				seen.add(f.id);
+				out.push({ fileUuid: f.id, name: f.name, kind: 'artifact', isImage: /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(f.name), sent: true });
 			}
 			if (isWidgetStep(b)) {
 				const key = widgetKey(b);
@@ -266,4 +272,53 @@ export function webStepSources(name: unknown, input: unknown, result: unknown, f
 		}
 	}
 	return cleanSources([...text.matchAll(/^(\S.*)\r?\n(https?:\/\/\S+)[ \t]*$/gm)].map((m) => ({ title: m[1], url: m[2] })));
+}
+
+/** Files a SendUserFile step sent: "  <path> → file_uuid: <id>" lines in its result (seen 2026-12-02). */
+export function sentFileIds(result: ContentBlock): { name: string; id: string }[] {
+	if (result.type !== 'tool_result' || result.name !== 'SendUserFile') return [];
+	const text = resultItems(result).map((x) => str(x.text)).join('\n');
+	return [...text.matchAll(/^\s*(\S.*?) → file_uuid: ([0-9a-f-]{36})\s*$/gm)]
+		.filter((m) => isUuid(m[2]))
+		.map((m) => ({ name: m[1]!.replace(/\\/g, '/').split('/').pop()!, id: m[2]! }));
+}
+
+/** One line of chat text inside Markdown the plugin builds. */
+const line = (x: unknown): string => noteText(str(x).replace(/\s+/g, ' ').trim()).replace(/\|/g, '/').replace(/^#+\s*/, '');
+
+/**
+ * claude.ai's own display steps as Markdown (seen 2026-12-02; tool prefixes vary): a chart as a
+ * table of its numbers, a map as its places, link previews and starter tasks as lists. Null when
+ * the step is none of these or holds nothing readable.
+ */
+export function displayStep(b: ContentBlock): string | null {
+	if (b.type !== 'tool_use' || typeof b.name !== 'string') return null;
+	const kind = /(?:^|[_:])(chart|places_map|link_preview|starter_tasks)_display_v\d+$/.exec(b.name)?.[1];
+	const input = obj(b.input);
+	if (!kind || !input) return null;
+	if (kind === 'chart') {
+		const series = arr(input.series).map((x) => ({ name: line(obj(x)?.name), values: arr(obj(x)?.values) })).filter((x) => x.values.length);
+		if (!series.length) return null;
+		const x = arr(obj(input.x_axis)?.data);
+		const cell = (v: unknown) => (typeof v === 'number' ? String(v) : line(v));
+		const rows = Array.from({ length: Math.max(x.length, ...series.map((q) => q.values.length)) }, (_v, i) => `| ${[cell(x[i]), ...series.map((q) => cell(q.values[i]))].join(' | ')} |`);
+		const about = [str(input.style) ? `${line(input.style)} chart` : 'chart', line(obj(input.y_axis)?.title)].filter(Boolean).join(', ');
+		return [`**${line(input.title) || 'Chart'}** (${about})`, '', `|  | ${series.map((q) => q.name).join(' | ')} |`, `| --- |${series.map(() => ' --- |').join('')}`, ...rows].join('\n');
+	}
+	const items = kind === 'places_map' ? arr(input.locations) : kind === 'link_preview' ? arr(input.links) : arr(input.tasks);
+	const lines = items.flatMap((x) => {
+		const it = obj(x);
+		if (!it) return [];
+		if (kind === 'places_map') {
+			const { latitude: lat, longitude: lon } = it;
+			if (typeof lat !== 'number' || typeof lon !== 'number') return [];
+			return [`- 📍 [${label(it.name, 'place')}](<https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}>)${line(it.notes) ? ` – ${line(it.notes)}` : ''}`];
+		}
+		if (kind === 'link_preview') {
+			const url = webUrl(it.url);
+			return url ? [`- [${label(it.title, 'link')}](<${url}>)${line(it.snippet) ? ` – ${line(it.snippet)}` : ''}`] : [];
+		}
+		return line(it.title) ? [`- **${line(it.title)}**${line(it.description) ? ` – ${line(it.description)}` : ''}`] : [];
+	});
+	return lines.length ? lines.join('\n') : null;
 }

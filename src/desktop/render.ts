@@ -89,7 +89,9 @@ export function renderDesktopTranscript(s: DesktopSession, meta: DesktopRenderMe
 			}
 			if (path) return fileLink(path, f?.name ?? 'file');
 			if (key.startsWith('picture:')) return '*[picture – not saved]*';
-			return key.startsWith('image:') ? '*[image]*' : `📎 ${f?.name ?? key.split('/').pop()}`;
+			if (key.startsWith('image:')) return '*[image]*';
+			// A file you attached keeps its plain name; one the assistant sent is marked.
+			return key.startsWith('attach:') ? `📎 ${f?.name ?? 'file'}` : `📎 ${f?.name ?? key.split('/').pop()} *(not saved)*`;
 		}) : [p.tools ? toolLine(p.tools) : '', p.sources?.length ? sourcesCallout(p.sources) : ''].filter(Boolean).join('\n\n')));
 		if (!parts.length) continue;
 		const when = t.time ? ` · ${localDateTime(t.time)}` : '';
