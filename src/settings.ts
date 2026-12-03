@@ -141,6 +141,8 @@ export interface GptSettings {
 	resumeAfter429?: { consecutive: number; forceFull: boolean } | null;
 	assetRetries?: Record<string, AssetRetry>;
 	pendingCaptures?: Record<string, Capture>;
+	/** Chat ID -> the list revision chatgpt.com called deleted (issue #133): not asked for again until it changes. */
+	deletedChats?: Record<string, string>;
 	inventories?: Inventories;
 	overlapMinutes?: number;
 	chatProgress?: ChatCounts & { inventoryKey: string; scope: string };

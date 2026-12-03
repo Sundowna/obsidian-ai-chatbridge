@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Notice, Platform, TFile, TFolder, testHooks } from 'obsidian';
 import { listFiles, metadataOver } from './fake-vault';
-import { BlockedLinkError, GptApi, NETWORK_RETRY_WAITS_MS, sandboxLink } from '../src/chatgpt/api';
+import { BlockedLinkError, ChatDeletedError, GptApi, NETWORK_RETRY_WAITS_MS, sandboxLink } from '../src/chatgpt/api';
 import { runGptSync } from '../src/chatgpt/sync';
 import { GptRateLimitError, retryDeadline } from '../src/chatgpt/recovery';
 import { sandboxKey } from '../src/chatgpt/files';
@@ -1547,6 +1547,112 @@ async function testRefusedDownloadAndGoneFile() {
 }
 
 /**
+ * Issue #133: a chat chatgpt.com answers with 404 `conversation_deleted` (`can_retry: false`)
+ * is skipped, named in the log and the error log, its saved note and raw file are kept, the same
+ * revision is not asked for again, and the sync goes on. A plain 404 on a chat still stops.
+ */
+async function testDeletedChatSkipped() {
+	const goneId = '6b1187a6-7ffc-83e8-b090-3f60e09157a6';
+	const goodId = '11111111-2222-4333-8444-555555555555';
+	const deleted = (cid: string) => answerOf(404, { 'content-type': 'application/json' }, JSON.stringify({ detail: { message: 'Conversation has been deleted. Start a new chat.', code: 'conversation_deleted', can_retry: false, conversation_id: cid } }));
+	const chatOf = (cid: string, title: string, text: string) => ({
+		conversation_id: cid, title, create_time: 1793955600, update_time: 1793955600, gizmo_id: null,
+		messages: [{ id: 'a1', author: { role: 'assistant' }, create_time: 1793955610, content: { content_type: 'text', parts: [text] } }],
+		page_info: { has_previous_page: false },
+	});
+
+	// The API: conversation_deleted is its own error; any other 404 on a chat still stops.
+	const api = signedInApi();
+	let answer = deleted(goneId);
+	testHooks.requestUrl = async () => answer;
+	try {
+		await assert.rejects(api.get(api.chatPath(goneId)), (e: unknown) => e instanceof ChatDeletedError && e.chatId === goneId, 'conversation_deleted = the chat is gone');
+		await assert.rejects(api.get(api.olderPath(goneId, 'message-1')), (e: unknown) => e instanceof ChatDeletedError, 'also for an older part');
+		answer = answerOf(404, { 'content-type': 'application/json' }, '{"detail":"Not Found"}');
+		await assert.rejects(api.get(api.chatPath(goneId)), (e: unknown) => e instanceof StopError && !(e instanceof ChatDeletedError), 'a plain 404 on a chat still stops');
+		answer = answerOf(404, { 'content-type': 'application/json' }, JSON.stringify({ detail: { code: 'conversation_deleted', can_retry: true } }));
+		await assert.rejects(api.get(api.chatPath(goneId)), (e: unknown) => e instanceof StopError && !(e instanceof ChatDeletedError), 'can_retry: true is not "gone for good"');
+	} finally {
+		testHooks.requestUrl = null;
+	}
+
+	// Through the sync.
+	const h = harness();
+	const web = h.settings.chatgpt[0]!.web;
+	h.settings.maxChatsPerRun = 0;
+	let goneDate = date;
+	let goodDate = date;
+	let goneDeleted = false;
+	const chatAsks: string[] = [];
+	testHooks.requestUrl = async (r) => {
+		const cid = new URL(r.url).pathname.split('/')[3]!;
+		chatAsks.push(cid);
+		if (cid === goneId) return goneDeleted ? deleted(goneId) : answerOf(200, { 'content-type': 'application/json' }, JSON.stringify(chatOf(goneId, 'Gone', 'Kept words.')));
+		if (cid === goodId) return answerOf(200, { 'content-type': 'application/json' }, JSON.stringify(chatOf(goodId, 'Good', `Good at ${goodDate}`)));
+		throw new Error('Unexpected request ' + r.url);
+	};
+	const connect = GptApi.connect;
+	const real = signedInApi();
+	GptApi.connect = async () => Object.assign(signedInApi(), {
+		inventoryKey: 'account:deleted-chat-test',
+		listPath: (offset: number, tpp: boolean, archived: boolean, pinned = false) => 'list:' + [offset, tpp, archived].join(':') + (pinned ? ':pinned' : ''),
+		projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+		get: async (path: string) => {
+			// Gone is listed first (newest), so the good chat comes after it.
+			if (path === 'list:0:false:false') return raw({ items: [{ id: goneId, title: 'Gone', create_time: date, update_time: goneDate, gizmo_id: null }, { id: goodId, title: 'Good', create_time: date, update_time: goodDate, gizmo_id: null }], offset: 0, total: 2 });
+			if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+			if (path.startsWith('projects:')) return raw({ items: [] });
+			return real.get(path);
+		},
+	});
+	try {
+		const first = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(first.stopped, undefined, first.stopped);
+		assert.equal(first.newCount, 2);
+		const keptMd = h.read(web.index[goneId]!.md);
+		const keptJson = h.read(web.index[goneId]!.json);
+		assert(keptMd.includes('Kept words.'));
+
+		// Deleted on chatgpt.com while the list still shows a newer revision of it.
+		goneDeleted = true;
+		goneDate = '2026-12-03T20:00:00Z';
+		goodDate = '2026-12-03T19:00:00Z';
+		chatAsks.length = 0;
+		const second = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(second.stopped, undefined, 'a deleted chat does not stop the sync');
+		assert.deepEqual(second.deletedChats, ['Gone'], 'named as deleted');
+		assert.equal(second.changedCount, 1, 'the chat after it is still saved');
+		assert(h.read(web.index[goodId]!.md).includes(`Good at ${goodDate}`));
+		assert.deepEqual(chatAsks, [goneId, goodId], 'asked once, not retried in the run');
+		assert.equal(h.read(web.index[goneId]!.md), keptMd, 'the saved note is kept as it was');
+		assert.equal(h.read(web.index[goneId]!.json), keptJson, 'and its raw file');
+		assert.equal(web.index[goneId]!.updated_at, date, 'the index still holds the saved revision');
+		const log = h.read('Logs/sync.md');
+		assert.match(log, /deleted on chatgpt\.com, skipped \(saved copy kept\): Gone/, log);
+
+		// The next run does not ask for the same revision again.
+		chatAsks.length = 0;
+		const third = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(third.stopped, undefined);
+		assert.deepEqual(chatAsks, [], 'the deleted revision is not asked for again');
+		assert.deepEqual(third.deletedChats, []);
+
+		// A newer revision in the list (restored on chatgpt.com) is asked for again and saved.
+		goneDeleted = false;
+		goneDate = '2026-12-04T08:00:00Z';
+		const fourth = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(fourth.stopped, undefined);
+		assert.deepEqual(chatAsks, [goneId], 'a new revision is tried again');
+		assert.equal(fourth.changedCount, 1);
+		assert.equal(web.deletedChats?.[goneId], undefined, 'forgotten once it loads again');
+	} finally {
+		testHooks.requestUrl = null;
+		GptApi.connect = connect;
+	}
+	console.log('Deleted chat passed: conversation_deleted skips that chat (named, saved copy kept, same revision not asked again), the sync goes on; a plain 404 still stops.');
+}
+
+/**
  * Seen 2026-11-27: chatgpt.com serves some older photos only as a resized copy (3172335 bytes
  * stated, 823189 served), so they waited with "size mismatch" for ever. Now a photo whose answer
  * is a real image is saved at the served size; a "photo" that is not an image, and any other
@@ -1882,6 +1988,7 @@ async function main() {
 	await testProviderRename();
 	await testLibraryFileSync();
 	await testRefusedDownloadAndGoneFile();
+	await testDeletedChatSkipped();
 	await testResizedPhotoSaved();
 	await testJsonFolder();
 	await testQuickCheck();
