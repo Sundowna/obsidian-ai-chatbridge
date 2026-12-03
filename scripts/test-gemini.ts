@@ -22,6 +22,7 @@ import { isLinkImage, isLinkTarget } from '../src/link/sites';
 import { GeminiApi } from '../src/gemini/api';
 import { StudioApi } from '../src/studio/api';
 import { FULL_LIST_EVERY, listFailed, readList, type ListHolder } from '../src/quick-list';
+import { errorEntries, initErrorLog } from '../src/error-log';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -443,6 +444,50 @@ function reasoningSwitch() {
 	expect('reasoning switch: missing setting means on', normalizeSettings({}).settings.gemini[0]!.web.showReasoning !== false && normalizeSettings({}).settings.lumo[0]!.web.showReasoning !== false);
 }
 
+/**
+ * #130: Google refuses a later page of the chat list ("Couldn't load conversation. Try again. (1096)",
+ * seen around page 20). The real listChats and call(), on a fake page that answers like Google.
+ */
+async function listRefused() {
+	await initErrorLog({} as never, undefined, 'test');
+	const none = async () => undefined;
+	const gid = (n: number) => `c_${n.toString(16).padStart(8, '0')}`;
+	const refusal = `)]}'\n\n1\n${JSON.stringify([['wrb.fr', 'MaZiqc', null, null, null, [5, null, [['type.googleapis.com/assistant.boq.bard.application.BardErrorInfo', [1096, null, "Couldn't load conversation. Try again. (1096)"]]]], 'generic']])}\n`;
+	const pinnedRows = Array.from({ length: 60 }, (_, i) => gid(900 + i));
+	const restRows = Array.from({ length: 120 }, (_, i) => gid(120 - i));
+	let refuse = (_pinned: boolean, _from: number): boolean => false;
+	const page = {
+		close: () => undefined,
+		call: async (req: { body: string }) => {
+			const args = JSON.parse((JSON.parse(new URLSearchParams(req.body).get('f.req')!) as string[][][])[0]![0]![1]!) as unknown[];
+			const pinned = (args[2] as number[])[0] === 1;
+			const from = args[1] ? Number(args[1]) : 0;
+			if (refuse(pinned, from)) return { status: 200, text: refusal, headers: {} };
+			const rows = pinned ? pinnedRows : restRows;
+			const next = from + 50 < rows.length ? String(from + 50) : null;
+			return { status: 200, text: reply('MaZiqc', [null, next, rows.slice(from, from + 50).map((id, i) => [id, `Chat ${id}`, null, null, null, at(1767225600 + 100_000 - from - i)])]), headers: {} };
+		},
+	};
+	const source = { provider: 'gemini', accountId: 'list-refused' } as const;
+	const api = new (GeminiApi as unknown as new (page: unknown, source: unknown) => GeminiApi)(page, source);
+
+	refuse = (pinned, from) => !pinned && from === 100;
+	const items = await api.listChats(none, () => undefined);
+	expect('list refused (#130): a later page of the list refused keeps the chats read so far and says where it stopped', items.length === 160 && api.listCut?.page === 5 && api.listCut.message.includes('(1096)'), JSON.stringify(api.listCut));
+	expect('list refused (#130): Google\'s refusal is in the Error logs tab, with its code', errorEntries(source).some((e) => e.message.includes('MaZiqc') && e.message.includes('code 1096') && e.status === 200));
+
+	refuse = () => false;
+	const whole = await api.listChats(none, () => undefined);
+	expect('list refused (#130): the next whole read forgets the earlier cut', whole.length === 180 && api.listCut === null);
+
+	for (const [what, rule] of [['the first page of the list', (p: boolean, f: number) => !p && f === 0], ['a later page of the pinned list', (p: boolean, f: number) => p && f === 50]] as const) {
+		refuse = rule;
+		let stopped: unknown = null;
+		try { await api.listChats(none, () => undefined); } catch (e) { stopped = e; }
+		expect(`list refused (#130): ${what} refused still stops, naming the page`, stopped instanceof GeminiError && stopped.code === 1096 && /chat list page \d+$/.test(stopped.message), stopped instanceof Error ? stopped.message : String(stopped));
+	}
+}
+
 /** Pictures Gemini made: saved beside the chat, shown in the note (pictureUrl, chatPictures, saveChats). */
 async function geminiPictures() {
 	const G = 'https://lh3.googleusercontent.com';
@@ -662,6 +707,7 @@ async function main() {
 	// --- the save loop of Gemini and AI Studio, on a fake vault ---------------------------
 	await saveLoop();
 	await quickLists();
+	await listRefused();
 	reasoningSwitch();
 	textAsWritten();
 	await geminiPictures();

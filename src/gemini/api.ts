@@ -14,7 +14,7 @@ import { googleAccountId } from './save';
 import { NetworkFailure, sendWithRetry, triedText } from '../net-retry';
 import { retryDeadline } from '../rate-limit';
 import { BrowserLinkUnavailable } from '../link/errors';
-import { batchPayload, checkChatId, readChatPage, readListPage } from './wire';
+import { batchPayload, checkChatId, GeminiError, readChatPage, readListPage } from './wire';
 import type { GeminiListItem } from './types';
 
 /**
@@ -49,6 +49,9 @@ export async function googleLogin(login: LoginRef, fallback: string | null): Pro
 const retryAfter = (headers: Record<string, string> | undefined): string => headers?.['retry-after'] ?? headers?.['Retry-After'] ?? '';
 
 export class GeminiApi {
+	/** Set by listChats when Google refused a later page of the list: where it stopped and why. */
+	listCut: { page: number; message: string } | null = null;
+
 	private constructor(private readonly page: SitePage, private readonly source: ErrorSource, private readonly transport?: Transport, private readonly googleUser?: number, private readonly login?: LoginRef) {}
 
 	/** With no login in the login window, uses the pasted Google cookies (`fallback`) instead. */
@@ -87,6 +90,7 @@ export class GeminiApi {
 	 */
 	async listChats(wait: () => Promise<void>, progress: (page: number) => void, settled?: (page: GeminiListItem[], pinned: boolean) => boolean): Promise<GeminiListItem[]> {
 		const byId = new Map<string, GeminiListItem>();
+		this.listCut = null;
 		let page = 0;
 		for (const pinned of [true, false]) {
 			let cursor: string | null = null;
@@ -95,7 +99,21 @@ export class GeminiApi {
 				if (++page > MAX_PAGES) throw new StopError('The Gemini chat list did not end. Nothing was saved.');
 				progress(page);
 				await wait();
-				const r = readListPage(await this.call(LIST_CHATS, [LIST_PAGE, cursor, [pinned ? 1 : 0, null, 1]]), pinned);
+				let payload: unknown;
+				try {
+					payload = await this.call(LIST_CHATS, [LIST_PAGE, cursor, [pinned ? 1 : 0, null, 1]]);
+				} catch (e) {
+					if (!(e instanceof GeminiError)) throw e;
+					// Google refused a later page of the (unpinned) list: "Couldn't load conversation. Try
+					// again. (1096)" around page 20 (#130). The chats read so far are synced, not thrown away.
+					// The pinned list is always read whole (an unpin shows from it), so there it still stops.
+					if (!pinned && cursor) {
+						this.listCut = { page, message: e.message };
+						break;
+					}
+					throw new GeminiError(e.code, `${e.message}, chat list page ${page}`);
+				}
+				const r = readListPage(payload, pinned);
 				for (const item of r.items) if (!byId.has(item.uuid)) byId.set(item.uuid, item);
 				if (settled?.(r.items, pinned) === true) break;
 				if (r.next && seen.has(r.next)) break;
@@ -183,7 +201,13 @@ export class GeminiApi {
 		if (res.status === 401 || res.status === 403) throw new StopError(loginStopText('Gemini', res.status));
 		if (res.status === 429) throw new RateLimitError('Gemini', retryDeadline(retryAfter(res.headers)));
 		if (res.status !== 200) throw new StopError(`Gemini answered ${res.status}, so the sync stopped.`);
-		return batchPayload(res.text, rpcId);
+		try {
+			return batchPayload(res.text, rpcId);
+		} catch (e) {
+			// Google's own refusal comes inside a 200 answer: it goes to the Error logs tab too (#130).
+			if (e instanceof GeminiError) recordError(this.source, { service: 'Gemini', method: 'POST', url: `https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=${rpcId}`, status: res.status, message: `Gemini refused ${rpcId}${e.code !== null ? ` (code ${e.code})` : ''}: ${e.message}` });
+			throw e;
+		}
 	}
 }
 

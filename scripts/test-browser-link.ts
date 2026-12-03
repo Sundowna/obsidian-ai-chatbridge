@@ -33,6 +33,7 @@ import { GeminiApi, geminiBase } from '../src/gemini/api';
 import { checkLogin, forgetLogin } from '../src/login-check';
 import { StopError } from '../src/api';
 import { ShapeError } from '../src/schema';
+import { GeminiError } from '../src/gemini/wire';
 import { StudioApi } from '../src/studio/api';
 import { runGeminiSync } from '../src/gemini/sync';
 import { runStudioSync } from '../src/studio/sync';
@@ -874,6 +875,18 @@ function testLoginCheck() {
 	let twin: unknown = null;
 	try { checkLogin('claude.ai', {}, { id: 'u-home' }, [{ label: 'Personal', web: bound }], true); } catch (e) { twin = e; }
 	expect('login check: a login another account already holds stops, naming that account', twin instanceof StopError && (twin as Error).message.includes('"Personal"'));
+	// #131: one claude.ai user in several organizations is several accounts.
+	const orgA = '11111111-1111-4111-8111-111111111111';
+	const orgB = '22222222-2222-4222-8222-222222222222';
+	const inOrgA = [{ label: 'Personal', web: { loginUser: 'u-home', orgId: orgA } }];
+	const team: { loginUser?: string; orgId?: string } = { orgId: orgB };
+	expect('login check (#131): the same user in another organization is not "already used", and is remembered', checkLogin('claude.ai', team, { id: 'u-home', org: orgB }, inOrgA, true) && team.loginUser === 'u-home');
+	let sameOrg: unknown = null;
+	try { checkLogin('claude.ai', {}, { id: 'u-home', org: orgA.toUpperCase() }, inOrgA, true); } catch (e) { sameOrg = e; }
+	expect('login check (#131): the same user in the same organization still stops (case of the ID does not matter)', sameOrg instanceof StopError && (sameOrg as Error).message.includes('"Personal"'));
+	let noOrg: unknown = null;
+	try { checkLogin('ChatGPT', {}, { id: 'u-home' }, inOrgA, true); } catch (e) { noOrg = e; }
+	expect('login check (#131): without an organization to compare, the same user still stops', noOrg instanceof StopError);
 	forgetLogin(bound);
 	expect('login check: "Accept this login" forgets it, and the next sync takes the new one', !bound.loginUser && checkLogin('claude.ai', bound, { id: 'u-work' }, [], true) && bound.loginUser === 'u-work');
 	expect('Google account number: Gemini uses /u/N/ for the Nth account, nothing for the default one', geminiBase(undefined) === 'https://gemini.google.com' && geminiBase(2) === 'https://gemini.google.com/u/2');
@@ -934,6 +947,22 @@ async function testGeminiLoginCheck() {
 		account.web.listCatalog = undefined;
 		const many = await runGeminiSync(plugin, account);
 		expect('Gemini odd chat: the third odd chat in one run stops the sync', (many.stopped ?? '').includes('could not be verified'), many.stopped);
+
+		// #130: Google refused a later page of the chat list. The chats read so far are synced (here
+		// Google will not open them either, so they are skipped and named), the log says where the
+		// list stopped, and the next run reads the whole list again.
+		chats = [item(1), item(2)];
+		account.web.listCatalog = undefined;
+		GeminiApi.connect = async () => ({
+			accountId: async () => '111',
+			listCut: { page: 21, message: "Couldn't load conversation. Try again. (1096)" },
+			listChats: async (_w: unknown, _p: unknown, settled?: (page: unknown[], pinned: boolean) => boolean) => { settled?.([], true); settled?.(chats, false); return chats; },
+			chatTurns: async () => { throw new GeminiError(1167, "Couldn't load conversation. (1167)"); },
+			close: () => undefined,
+		} as unknown as GeminiApi);
+		const cut = await runGeminiSync(plugin, account);
+		expect('Gemini list refused (#130): the sync goes on with the chats read so far, not stopped', !cut.stopped && !cut.linkSkipped && cut.listed === 2 && cut.failed.join() === 'Odd 2,Odd 1', cut.stopped ?? cut.linkSkipped ?? cut.failed.join());
+		expect('Gemini list refused (#130): the log line names the page and Google\'s words; the whole list is read next run', (cut.listCut ?? '').includes('Google refused page 21') && (cut.listCut ?? '').includes('(1096)') && account.web.listCatalog?.stale === true, cut.listCut);
 	} finally {
 		GeminiApi.connect = connect;
 		console.error = realError;

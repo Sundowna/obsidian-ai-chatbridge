@@ -389,11 +389,12 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		if (auth.linkProblem) throw auth.linkProblem;
 		if (auth.source === 'none') throw new StopError('Not logged in to claude.ai. Select "Log in" for this account in the plugin settings.');
 		const api = new ClaudeApi(auth.orgId, getKey, { provider: 'claude', accountId: account.id }, auth.transport, auth.login);
-		// Which claude.ai user this login is: the one this account was first synced with, and no other account's.
+		// Which claude.ai user this login is: the one this account was first synced with, and no other
+		// account's in the same organization (one user in several organizations is several accounts, #131).
 		const me = (await api.get(ACCOUNT)).json as { uuid?: unknown; email_address?: unknown } | null;
 		if (me && typeof me.uuid === 'string' && me.uuid) {
 			const others = plugin.settings.claude.filter((a) => a !== account);
-			if (checkLogin('claude.ai', s, { id: me.uuid, ...(typeof me.email_address === 'string' ? { email: me.email_address } : {}) }, others, auth.source === 'browser link')) await plugin.saveSettings();
+			if (checkLogin('claude.ai', s, { id: me.uuid, org: auth.orgId, ...(typeof me.email_address === 'string' ? { email: me.email_address } : {}) }, others, auth.source === 'browser link')) await plugin.saveSettings();
 		}
 
 		// 1. Read the chat list, 30 at a time: all of it, or only its recent part when the rest
