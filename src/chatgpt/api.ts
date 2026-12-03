@@ -80,6 +80,32 @@ export class BlockedLinkError extends Error {
 	}
 }
 
+/**
+ * chatgpt.com says a chat is gone for good: 404 with `detail.code: "conversation_deleted"` and
+ * `can_retry: false` (issue #133, seen 2026-12-03 for a chat the list still showed). A StopError, so
+ * a caller that does not handle it still stops as before; the sync skips only that chat.
+ */
+export class ChatDeletedError extends StopError {
+	constructor(readonly chatId: string) {
+		super(`ChatGPT chat ${chatId} was deleted on chatgpt.com.`);
+	}
+}
+
+/** A chat or one of its older parts: `/backend-api/conversations/<id>` and `…/<id>/messages`. */
+const CHAT_PAGE = /^\/backend-api\/conversations\/([0-9a-f-]{36})(\/messages)?$/;
+
+/** The chat ID when a 404 answer says the chat was deleted and asking again will not help. */
+function deletedChatId(pathname: string, status: number, text: string): string | null {
+	const id = status === 404 ? CHAT_PAGE.exec(pathname)?.[1] : undefined;
+	if (!id) return null;
+	try {
+		const detail = (JSON.parse(text) as { detail?: { code?: unknown; can_retry?: unknown } } | null)?.detail;
+		return detail?.code === 'conversation_deleted' && detail.can_retry !== true ? id : null;
+	} catch {
+		return null;
+	}
+}
+
 export interface Raw {
 	bytes: ArrayBuffer;
 	json: unknown;
@@ -492,7 +518,9 @@ export class GptApi {
 			}
 		}
 		const s = res.status;
-		if (s !== 200 && !(s === 404 && notFoundOk)) recordAnswer(this.source, 'ChatGPT', method, url.toString(), res, `chatgpt.com answered ${s}`, this.secrets);
+		const deletedId = notFoundOk ? null : deletedChatId(url.pathname, s, res.text);
+		if (s !== 200 && !(s === 404 && notFoundOk)) recordAnswer(this.source, 'ChatGPT', method, url.toString(), res, deletedId ? 'chat deleted on chatgpt.com (conversation_deleted): skipped, saved copy kept' : `chatgpt.com answered ${s}`, this.secrets);
+		if (deletedId) throw new ChatDeletedError(deletedId);
 		if (s === 401) throw new StopError(loginStopText('ChatGPT', 401));
 		// One file refused with a JSON 403 ({"detail":"Forbidden"}, issue #48) while the chat itself
 		// loaded: skip only that file (retried later). A Cloudflare page (HTML) or any other 403 still stops.

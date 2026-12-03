@@ -18,7 +18,7 @@ import { addVersion, editsLog, keepVersion, noEdits, recordEdit, setNoteFlag, wi
 import { cleanFolder, MIN_DELAY_SECONDS } from '../settings';
 import { KIND_FOLDER, numbered, safeFileName } from '../files';
 import type { IndexEntry, ListItem } from '../types';
-import { BlockedLinkError, GptApi } from './api';
+import { BlockedLinkError, ChatDeletedError, GptApi } from './api';
 import { pastedSession } from '../cookies';
 import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone } from './schema';
 import { joinParts, olderPartPath } from './parts';
@@ -72,6 +72,8 @@ export interface GptSyncResult {
 	tooLong: string[];
 	/** Chats whose data had an unexpected shape: skipped, tried again next run. */
 	oddChats: string[];
+	/** Chats chatgpt.com says were deleted (issue #133): skipped, the saved copy kept, not asked again until they change. */
+	deletedChats: string[];
 	/** The project list said there are more projects than it sent. */
 	projectsCut: boolean;
 	pendingAssets: number;
@@ -131,7 +133,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	const g = account.web;
 	const app = plugin.app;
 	const delayMs = Math.max(MIN_DELAY_SECONDS, s.delaySeconds) * 1000;
-	const result: GptSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], backfilledChats: 0, tooLong: [], oddChats: [], projectsCut: false, pendingAssets: 0, refreshedViews: 0, edits: noEdits(), listingRequests: 0, projectRequests: 0, fullLists: 0, incrementalLists: 0 };
+	const result: GptSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], backfilledChats: 0, tooLong: [], oddChats: [], deletedChats: [], projectsCut: false, pendingAssets: 0, refreshedViews: 0, edits: noEdits(), listingRequests: 0, projectRequests: 0, fullLists: 0, incrementalLists: 0 };
 	const odd = new OddChats();
 	if (nothingSelected(g)) {
 		// A waiting retry would otherwise come back here every second.
@@ -161,6 +163,8 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	let remainingAttempts = MAX_ASSET_ATTEMPTS;
 	const pending = g.pendingCaptures ??= {};
 	const retries = g.assetRetries ??= {};
+	/** Chat ID -> the list revision chatgpt.com answered "deleted" for: not asked for again until it changes. */
+	const deletedAt = (g.deletedChats ??= {});
 	const pendingAssets = new Set<string>();
 
 	const exists = (path: string): boolean => findFile(app, path) instanceof TFile;
@@ -307,6 +311,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		}
 		const allowed = (items: ListItem[]) => filters.length ? filterByProjects(items, filters, recent) : items;
 		const needsCapture = (row: GptListItem): boolean => {
+			if (deletedAt[row.id] === row.update_time) return false; // deleted on chatgpt.com at this revision
 			const captured = g.index[row.id]?.updated_at;
 			return !captured || compareRevision(row.update_time, captured) > 0;
 		};
@@ -380,17 +385,29 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 
 
 		const loadChat = async (item: ListItem): Promise<{ chat: GptChat; bytes: ArrayBuffer[] } | null> => {
+			if (deletedAt[item.uuid] === item.updated_at) return null; // deleted on chatgpt.com: not asked again
 			await sleep(delayMs);
 			requestStage = 'fetching the conversation';
-			const loaded = await readGptChat(a, item.uuid, MAX_OLDER, {
-				// One chat in an odd shape is skipped and tried again next run; the third one stops the sync.
-				checkFirst: (check) => readOrSkip(odd, item.name, check),
-				beforeOlder: async (n) => {
-					progress(`loading older part ${n} of "${item.name}"`, undefined, undefined, activeDownload);
-					await sleep(delayMs);
-					requestStage = `fetching older conversation page ${n}`;
-				},
-			});
+			let loaded;
+			try {
+				loaded = await readGptChat(a, item.uuid, MAX_OLDER, {
+					// One chat in an odd shape is skipped and tried again next run; the third one stops the sync.
+					checkFirst: (check) => readOrSkip(odd, item.name, check),
+					beforeOlder: async (n) => {
+						progress(`loading older part ${n} of "${item.name}"`, undefined, undefined, activeDownload);
+						await sleep(delayMs);
+						requestStage = `fetching older conversation page ${n}`;
+					},
+				});
+			} catch (e) {
+				// Deleted on chatgpt.com (issue #133): skip only this chat; its saved note and raw files stay.
+				if (!(e instanceof ChatDeletedError) || e.chatId !== item.uuid) throw e;
+				deletedAt[item.uuid] = item.updated_at;
+				result.deletedChats.push(item.name);
+				await plugin.saveSettings();
+				return null;
+			}
+			if (deletedAt[item.uuid] !== undefined) delete deletedAt[item.uuid];
 			if (!loaded) {
 				result.oddChats.push(item.name);
 				return null;
@@ -757,6 +774,7 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	parts.push(...editsLog(r.edits));
 	if (r.filesSkipped.length) parts.push(`${r.filesSkipped.length} asset attempts failed: ${r.filesSkipped.slice(0, 10).join(', ')}`);
 	if (r.oddChats.length) parts.push(`could not read (will retry): ${r.oddChats.join(', ')}`);
+	if (r.deletedChats.length) parts.push(`deleted on chatgpt.com, skipped (saved copy kept): ${r.deletedChats.join(', ')}`);
 	if (r.tooLong.length) parts.push(`too long to load in one piece, skipped: ${r.tooLong.join(', ')}`);
 	if (r.projectsCut) parts.push('more projects exist than chatgpt.com listed – chats in unlisted projects use the project ID as folder name');
 	if (r.foldersCreated.length) parts.push(`new folders: ${r.foldersCreated.map((f) => f.split('/').slice(-2).join('/')).join(', ')}`);
