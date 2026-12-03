@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.60.2 - 2026-12-03
 
 ### Fixed
 - **A chat deleted on chatgpt.com no longer stops the ChatGPT sync** - when chatgpt.com answers that a chat "has been deleted" (404 `conversation_deleted`), only that chat is skipped and the sync goes on with the rest. The log names it, the **Error logs** tab keeps chatgpt.com's answer, and a note saved from it earlier stays as it is. The same chat is not asked for again unless it changes on chatgpt.com ([#133](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/133))
