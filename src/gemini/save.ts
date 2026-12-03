@@ -44,6 +44,8 @@ export interface GoogleSyncResult {
 	/** Pictures the AI made, saved beside their chat this run, and those that could not be fetched (their link stays). */
 	picturesSaved?: number;
 	picturesSkipped?: number;
+	/** Google refused a later page of the chat list: where the list stopped, for the log (#130). */
+	listCut?: string;
 	/** Only the recent part of the list was read; the rest was known (quick-list.ts). */
 	quickList?: boolean;
 	/** Set when the run waits for a rate-limit pause to end (not an error). */
@@ -261,6 +263,7 @@ export async function writeLog(plugin: AIChatBridge, site: string, account: Gemi
 	if (r.picturesSaved) parts.push(`${r.picturesSaved} picture${r.picturesSaved === 1 ? '' : 's'} saved`);
 	if (r.picturesSkipped) parts.push(`${r.picturesSkipped} picture${r.picturesSkipped === 1 ? '' : 's'} not available (linked instead)`);
 	if (r.failed.length) parts.push(`could not read: ${r.failed.slice(0, 10).join(', ')}`);
+	if (r.listCut) parts.push(r.listCut);
 	let line = `- [[${dailyNoteName(now)}]] ${time} – **${withAccount(site, plugin.settings.gemini, account)}:** ${parts.join(', ')}`;
 	if (r.written.length) line += `: ${r.written.slice(0, 20).map((w) => `[[${w}]]`).join(', ')}${r.written.length > 20 ? ` +${r.written.length - 20} more` : ''}`;
 	if (r.stopped) line += ` – **stopped:** ${r.stopped}`;

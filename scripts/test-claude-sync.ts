@@ -354,8 +354,16 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		// and, where the site does not say, by Main's chats in its list.
 		const filesBefore = files.size;
 		userOf[second.id] = `user-${account.id}`;
+		const ownOrg = second.web.orgId;
+		second.web.orgId = ORG;
 		const same = await runSync(plugin, second);
-		expect('same login: the same claude.ai user as another account stops the sync, nothing written', (same.stopped ?? '').startsWith('This login (user-') && (same.stopped ?? '').includes('is already used by the account "Main"') && same.newCount === 0 && files.size === filesBefore && !Object.keys(second.web.index).length, same.stopped ?? '');
+		expect('same login: the same claude.ai user in the same organization as another account stops the sync, nothing written', (same.stopped ?? '').startsWith('This login (user-') && (same.stopped ?? '').includes('is already used by the account "Main"') && same.newCount === 0 && files.size === filesBefore && !Object.keys(second.web.index).length, same.stopped ?? '');
+		// One claude.ai user in several organizations (a personal one and Team ones) is several accounts (#131).
+		second.web.orgId = ownOrg;
+		const otherOrg = await runSync(plugin, second);
+		expect('same login, other organization (#131): the login check lets it through and remembers the user', !(otherOrg.stopped ?? '').includes('is already used by the account') && second.web.loginUser === `user-${account.id}`, otherOrg.stopped ?? '');
+		delete second.web.loginUser;
+		delete second.web.loginEmail;
 		delete userOf[second.id];
 		const byChats = await runSync(plugin, second);
 		expect('same login: chats another account already saved stop the sync, nothing written', (byChats.stopped ?? '').startsWith('These are the chats of "Main"') && byChats.newCount === 0 && files.size === filesBefore && !Object.keys(second.web.index).length, byChats.stopped ?? '');

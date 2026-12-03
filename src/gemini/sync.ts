@@ -91,7 +91,14 @@ export async function runGeminiSync(plugin: AIChatBridge, account: GeminiAccount
 		// The pinned chats are a short list of their own, always read whole, so an unpin shows at once.
 		const list = await readList(g, { scope: 'chats', fileGone: fileGone(plugin.app, g.index), now: Date.now(), wholeSecond: true },
 			(settled) => a.listChats(wait, (page) => progress(`reading Gemini chat list… page ${page}`), settled));
-		if (list.changed) await plugin.saveSettings();
+		// Google refused a later page of the list (#130): the chats read so far are synced; the next
+		// run reads the whole list again.
+		const cut = a.listCut;
+		if (cut) {
+			listFailed(g);
+			result.listCut = `chat list read to page ${cut.page - 1} only (Google refused page ${cut.page}: ${cut.message}); chats further down were not read, the whole list is read again next run`;
+		}
+		if (list.changed || cut) await plugin.saveSettings();
 		result.quickList = list.quick;
 		const items: GeminiListItem[] = list.rows.map((row) => ({ ...row.item, pinned: row.archived !== false }));
 		const byId = new Map<string, GeminiListItem>(items.map((it) => [it.uuid, it]));
