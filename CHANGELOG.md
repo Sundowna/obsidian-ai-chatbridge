@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.60.1 - 2026-12-03
+
+### Fixed
+- **Gemini sync no longer stops at "Couldn't load conversation. Try again. (1096)"** - when Google refuses a page of the chat list part way down, the chats read up to there are now saved instead of none. The log says which page Google refused and quotes its message; the next sync reads the whole list again. Google's refusals are now also listed in the **Error logs** tab ([#130](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/130))
+- **One claude.ai login in several organizations** - accounts that use the same claude.ai login for different organizations (for example a personal one and Team ones) each sync again, instead of being stopped as "already used". The same login in the same organization is still stopped ([#131](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/131))
+
 ## 0.60.0 - 2026-12-02
 
 ### Added
