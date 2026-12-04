@@ -110,9 +110,23 @@ const vault = {
 let sessionList: unknown[] = [];
 const eventsOf: Record<string, unknown[]> = {};
 const requested: string[] = [];
+// Claude Code projects (claude.ai/code/project/chan_…): null = the account has none to offer (any answer but 200).
+let channelList: unknown = { data: [] };
+const threadRoots: Record<string, unknown> = {};
+const sessionDetail: Record<string, unknown> = {};
 const api = {
 	codeSessionsPath: (c?: string) => `/v1/code/sessions?limit=100${c ? `&cursor=${c}` : ''}`,
 	codeEventsPath: (id: string, c?: string) => `/v1/code/sessions/${id}/events?limit=200${c ? `&cursor=${c}` : ''}`,
+	codeChannelsPath: () => '/v1/code/channels?scope=joined&include_archived=true&limit=200',
+	codeThreadRootsPath: (id: string) => `/v1/code/channels/${id}/timeline?limit=200&thread_roots_only=true`,
+	codeSessionPath: (id: string) => `/v1/code/sessions/${id}`,
+	getOptional: async (path: string) => {
+		requested.push(path);
+		if (path.startsWith('/v1/code/channels?')) return channelList;
+		const t = /channels\/([^/]+)\/timeline/.exec(path);
+		if (t) return threadRoots[t[1]!] ?? null;
+		return sessionDetail[path.split('/').pop()!] ?? null;
+	},
 	get: async (path: string) => {
 		requested.push(path);
 		if (path.startsWith('/v1/code/sessions?')) return { bytes: new ArrayBuffer(0), json: { data: sessionList, next_cursor: null } };
@@ -222,6 +236,72 @@ requested.length = 0;
 const rRel = emptyCloudResult();
 await syncClaudeCloud(ctx(), rRel);
 expect('relink: a transcript renamed elsewhere is found by session ID, not restored', rRel.relinked === 1 && !rRel.restored.length && account.web.cloudIndex![CLOUD]!.md === renamedTo && !files.has(renamedFrom) && [...files.keys()].filter((p) => p.endsWith('.md')).length === notesBefore && !requested.some((p) => p.includes('/events')), JSON.stringify(rRel));
+
+{
+	// Claude Code projects (claude.ai/code/project/chan_…): the project's own conversation and each
+	// thread are cloud sessions missing from the session list; they are found through the project.
+	const CHAN = 'chan_01Waydoo';
+	const MAIN = 'cse_01Main';
+	const THREAD = 'cse_01Thread';
+	const OTHER_CHAN = 'chan_01Empty';
+	const detail = (id: string, title: string, kind: string) => ({ response_shape: { ...listEntry(id, kind, 'idle', '2026-12-04T13:21:16Z', title), config: { model: 'claude-opus-5-5', sources: [] }, hearth_binding: { channel_id: CHAN } } });
+	channelList = { data: [
+		{ id: CHAN, name: 'Waydoo Subnado Cases', channel_session_id: MAIN, archived_at: null, created_at: '2026-12-04T11:17:30Z' },
+		{ id: OTHER_CHAN, name: 'Empty project', channel_session_id: null, archived_at: '2026-12-01T00:00:00Z' },
+	] };
+	threadRoots[CHAN] = { data: [{ id: 'cmsg_1', has_thread: true, bound_sessions: [{ id: THREAD, title: 'Verify the case design', status: 'active' }] }, { id: 'cmsg_2', has_thread: false, bound_sessions: [] }] };
+	threadRoots[OTHER_CHAN] = { data: [] };
+	sessionDetail[MAIN] = detail(MAIN, 'Project coordinator ("Waydoo Subnado Cases")', 'ccs');
+	sessionDetail[THREAD] = detail(THREAD, 'Verify the case design', 'anthropic_cloud');
+	const talk = (who: string) => [
+		ev('user', { type: 'user', uuid: `${who}u`, message: { role: 'user', content: `Hello from ${who}` } }, '2026-12-04T11:25:00Z'),
+		ev('assistant', { type: 'assistant', uuid: `${who}a`, timestamp: '2026-12-04T11:25:05Z', message: { role: 'assistant', content: [{ type: 'text', text: `Answer in ${who}` }] } }),
+	];
+	eventsOf[MAIN] = talk('main');
+	eventsOf[THREAD] = talk('thread');
+	requested.length = 0;
+	const rp = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rp);
+	const folder = `${code}/Waydoo Subnado Cases`;
+	const inProject = [...files.keys()].filter((p) => p.startsWith(`${folder}/`) && p.endsWith('.md'));
+	expect('project: its conversation and its thread saved in Code Cloud/<project name>', rp.newCount === 2 && inProject.length === 2 && inProject.some((p) => p.endsWith('Verify the case design.md')) && inProject.some((p) => p.endsWith('/2026-12-04 Waydoo Subnado Cases.md')), JSON.stringify({ rp: { ...rp, written: undefined }, inProject }));
+	const threadNote = files.get(inProject.find((p) => p.endsWith('Verify the case design.md')) ?? '') ?? '';
+	expect('project: the note names the project and links to it', threadNote.includes('project: "Waydoo Subnado Cases"') && threadNote.includes(`source: "https://claude.ai/code/project/${CHAN}"`) && threadNote.includes('Answer in thread'), threadNote.slice(0, 600));
+	expect('project: both sessions counted as listed', rp.listed === 3, String(rp.listed));
+	expect('project: the archived project is looked at too', requested.some((p) => p.includes(`channels/${OTHER_CHAN}/timeline`)));
+	requested.length = 0;
+	const rq = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rq);
+	expect('project: unchanged project sessions are not fetched again', rq.newCount === 0 && rq.changedCount === 0 && !requested.some((p) => p.includes('/events')), JSON.stringify(requested));
+	// The thread went on: the same note is rewritten.
+	eventsOf[THREAD] = [...talk('thread'), ev('user', { type: 'user', uuid: 'tu2', timestamp: '2026-12-04T14:00:00Z', message: { role: 'user', content: 'Make the lid thinner' } }, '2026-12-04T14:00:00Z')];
+	sessionDetail[THREAD] = { response_shape: { ...(sessionDetail[THREAD] as { response_shape: Record<string, unknown> }).response_shape, last_event_at: '2026-12-04T14:00:00Z' } };
+	const rc = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rc);
+	const again = [...files.keys()].filter((p) => p.startsWith(`${folder}/`) && p.endsWith('.md'));
+	expect('project: a thread that goes on updates its one note', rc.changedCount === 1 && again.length === 2 && (files.get(again.find((p) => p.endsWith('Verify the case design.md')) ?? '') ?? '').includes('Make the lid thinner'), JSON.stringify(again));
+	// Deleted note of a project session: restored from its raw file, still naming the project.
+	const threadPath = again.find((p) => p.endsWith('Verify the case design.md'))!;
+	files.delete(threadPath);
+	requested.length = 0;
+	const rr = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rr);
+	expect('project: a deleted note comes back with its project', rr.restored.length === 1 && (files.get(threadPath) ?? '').includes('project: "Waydoo Subnado Cases"') && !requested.some((p) => p.includes('/events')), JSON.stringify(rr.restored));
+	// An account without projects (any answer but 200 to the project list): the other sessions still sync.
+	channelList = null;
+	const rn2 = emptyCloudResult();
+	let threw = '';
+	try {
+		await syncClaudeCloud(ctx(), rn2);
+	} catch (e) {
+		threw = String(e);
+	}
+	expect('project: no project list -> the session list still syncs', !threw && rn2.listed === 1, threw || String(rn2.listed));
+	// Clean up for the tests after this block.
+	channelList = { data: [] };
+	for (const id of [MAIN, THREAD]) delete account.web.cloudIndex![id];
+	for (const p of [...files.keys()]) if (p.includes('Waydoo Subnado Cases')) files.delete(p);
+}
 
 // Many saved sessions missing: stop instead of restoring them all.
 for (let i = 0; i < 12; i++) account.web.cloudIndex![`cse_gone${i}`] = { updated: 'x', md: `gone/${i}.md`, json: `gone/${i}.json`, synced: 'x' };

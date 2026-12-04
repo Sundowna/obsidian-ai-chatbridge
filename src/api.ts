@@ -1,7 +1,7 @@
 // The ONLY place that talks to the network.
 // Rules: https://claude.ai only, no retries, stop on anything odd.
 // GET for the REST addresses (claude.ai/api/organizations/<org>/… and the Claude Code
-// session list claude.ai/v1/code/sessions…); POST only to the READ methods of claude.ai's
+// session list claude.ai/v1/code/sessions…, Claude Code projects claude.ai/v1/code/channels…); POST only to the READ methods of claude.ai's
 // ConversationService (allowlist below) and to the two READ methods of its memory store
 // (list, read) – never to anything that changes data.
 
@@ -76,6 +76,9 @@ export interface RawJson {
 /** Claude Code session IDs on claude.ai ("cse_…"). */
 const CODE_SESSION_ID = /^cse_[A-Za-z0-9]+$/;
 const CODE_SESSIONS = '/v1/code/sessions';
+/** Claude Code projects on claude.ai (claude.ai/code/project/chan_…): read only, to find their sessions. */
+const CODE_CHANNELS = '/v1/code/channels';
+const CODE_CHANNEL_ID = /^chan_[A-Za-z0-9]+$/;
 /** Every status the claude.ai Code page asks for, so archived and failed sessions are listed too. */
 const CODE_STATUSES = ['active', 'paused', 'failed', 'archived'];
 
@@ -154,6 +157,23 @@ export class ClaudeApi {
 		return `${CODE_SESSIONS}?${q}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
 	}
 
+	/** The Claude Code projects you are in, archived ones too. */
+	codeChannelsPath(): string {
+		return `${CODE_CHANNELS}?scope=joined&include_archived=true&limit=200`;
+	}
+
+	/** A Claude Code project's thread roots: each names the session of its thread. */
+	codeThreadRootsPath(channelId: string): string {
+		if (!CODE_CHANNEL_ID.test(channelId)) throw new StopError('Refusing to fetch: Claude Code project ID has an odd format.');
+		return `${CODE_CHANNELS}/${channelId}/timeline?limit=200&thread_roots_only=true`;
+	}
+
+	/** One Claude Code session on its own (a project's sessions are not in the list). */
+	codeSessionPath(sessionId: string): string {
+		if (!CODE_SESSION_ID.test(sessionId)) throw new StopError('Refusing to fetch: Claude Code session ID has an odd format.');
+		return `${CODE_SESSIONS}/${sessionId}`;
+	}
+
 	/** One page of a Claude Code session's events, newest first. */
 	codeEventsPath(sessionId: string, cursor?: string): string {
 		if (!CODE_SESSION_ID.test(sessionId)) throw new StopError('Refusing to fetch: Claude Code session ID has an odd format.');
@@ -214,6 +234,20 @@ export class ClaudeApi {
 	async getSentFile(fileUuid: string): Promise<{ status: number; bytes: ArrayBuffer | null }> {
 		const res = await this.request(this.filePath(fileUuid), '*/*', 'soft');
 		return { status: res.status, bytes: res.status === 200 ? res.arrayBuffer : null };
+	}
+
+	/**
+	 * JSON for something not every account has (Claude Code projects): null for any answer but
+	 * 200 JSON, so the sync goes on without it. 401 and 429 still stop the sync.
+	 */
+	async getOptional(path: string): Promise<unknown> {
+		const res = await this.request(path, 'application/json', 'soft');
+		if (res.status !== 200 || !header(res.headers, 'content-type').includes('application/json')) return null;
+		try {
+			return JSON.parse(res.text) as unknown;
+		} catch {
+			return null;
+		}
 	}
 
 	/** JSON answer, checked to really be JSON. */
@@ -374,11 +408,11 @@ export class ClaudeApi {
 	private async request(path: string, accept: string, notFoundOk: boolean | 'any' | 'soft'): Promise<SiteResponse | null> {
 		const url = new URL(path, ORIGIN);
 		// Safety guard: never anything but claude.ai/api/organizations/<your org>/...,
-		// the Claude Code session list (claude.ai/v1/code/sessions…), the account profile or who is signed in, and only GET.
-		const code = url.pathname === CODE_SESSIONS || url.pathname.startsWith(`${CODE_SESSIONS}/`);
+		// the Claude Code sessions and projects (claude.ai/v1/code/sessions…, /v1/code/channels…), the account profile or who is signed in, and only GET.
+		const code = [CODE_SESSIONS, CODE_CHANNELS].some((b) => url.pathname === b || url.pathname.startsWith(`${b}/`));
 		const profile = (url.pathname === ACCOUNT_PROFILE || url.pathname === ACCOUNT) && !url.search;
 		if (url.origin !== ORIGIN || !(code || profile || url.pathname.startsWith(`/api/organizations/${this.orgId}/`))) {
-			throw new StopError('Blocked a request that was not for claude.ai/api/organizations/<your org>/ or claude.ai/v1/code/sessions.');
+			throw new StopError('Blocked a request that was not for claude.ai/api/organizations/<your org>/, claude.ai/v1/code/sessions or claude.ai/v1/code/channels.');
 		}
 		const key = this.getKey();
 		if (!key) throw new StopError('Not logged in to claude.ai. Use \'Log in to claude.ai\' in the plugin settings.');

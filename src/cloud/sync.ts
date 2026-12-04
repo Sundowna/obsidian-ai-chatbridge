@@ -18,8 +18,8 @@ import type { DesktopFs } from '../desktop/scan';
 import { saveSessionFiles } from '../desktop/session-save';
 import type { DesktopSession } from '../desktop/types';
 import {
-	checkCloudEvents, checkCloudList, cloudFolderName, cloudRaw, cloudUrl, isCloudSession, isRunning, parseCloudRaw, parseCloudSession, versionOf,
-	type CloudEvent, type CloudSession,
+	checkChannelList, checkCloudEvents, checkCloudList, checkCloudSession, cloudFolderName, cloudRaw, cloudUrl, isCloudSession, isRunning, parseCloudRaw,
+	parseCloudSession, threadSessionIds, versionOf, type CloudEvent, type CloudSession,
 } from './claude-cloud';
 import { followTitle, followTitles, noteRename } from '../title-follow';
 
@@ -86,7 +86,40 @@ async function listSessions(c: CloudSyncContext): Promise<CloudSession[]> {
 		cursor = p.cursor;
 	}
 	const seen = new Set<string>();
-	return out.filter((s) => !seen.has(s.id) && seen.add(s.id));
+	const listed = out.filter((s) => !seen.has(s.id) && seen.add(s.id));
+	// A project's sessions are not in the list: read through the project, they take its place.
+	const inProjects = await listProjectSessions(c);
+	const byId = new Map(inProjects.map((s) => [s.id, s]));
+	return [...listed.map((s) => byId.get(s.id) ?? s), ...inProjects.filter((s) => !seen.has(s.id))];
+}
+
+/**
+ * Claude Code projects (claude.ai/code/project/…): each project's own conversation and its
+ * threads, read one by one. An account without projects (any answer but 200) has none.
+ */
+async function listProjectSessions(c: CloudSyncContext): Promise<CloudSession[]> {
+	await c.sleep(c.delayMs);
+	const json = await c.api.getOptional(c.api.codeChannelsPath());
+	if (json === null) return [];
+	const out: CloudSession[] = [];
+	const seen = new Set<string>();
+	for (const channel of checkChannelList(json)) {
+		const project = { id: channel.id, name: channel.name };
+		await c.sleep(c.delayMs);
+		const roots = await c.api.getOptional(c.api.codeThreadRootsPath(channel.id));
+		const ids = [channel.mainSession, ...(roots === null ? [] : threadSessionIds(roots))].filter((id): id is string => !!id && !seen.has(id));
+		for (const id of ids) {
+			seen.add(id);
+			c.progress(`reading Claude Code project "${channel.name}"… ${out.length + 1}`);
+			await c.sleep(c.delayMs);
+			const detail = await c.api.getOptional(c.api.codeSessionPath(id));
+			if (detail === null) continue; // not readable now: a listed one is still saved, without its project
+			const session = checkCloudSession(detail, project);
+			// The project's own conversation is named after the project ("Project coordinator (…)" on claude.ai).
+			out.push(id === channel.mainSession ? { ...session, title: channel.name } : session);
+		}
+	}
+	return out;
 }
 
 async function fetchEvents(c: CloudSyncContext, id: string): Promise<CloudEvent[]> {
@@ -120,11 +153,11 @@ export function cloudFolders(settings: Settings, account: ClaudeAccount, session
 
 function transcript(account: ClaudeAccount, session: CloudSession, parsed: DesktopSession, mdFolder: string, jsonPath: string, files: Record<string, string>): string {
 	return tagAccount(renderDesktopTranscript(parsed, {
-		source: cloudUrl(session.id),
+		source: cloudUrl(session.id, session.project),
 		rawFileName: rawLink(mdFolder, jsonPath),
 		files: new Map(Object.entries(files)),
 		appLabel: CLOUD_APP_LABEL,
-		extra: session.repo ? [['repo', session.repo]] : [],
+		extra: [...(session.project ? [['project', session.project.name] as [string, string]] : []), ...(session.repo ? [['repo', session.repo] as [string, string]] : [])],
 	}), account.label);
 }
 
