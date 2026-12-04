@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.62:** Claude Code projects (claude.ai/code): each project's conversation and its threads saved in `Code-Cloud/<project name>/` ([#138](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/138))
 - **0.61:** Gemini names the chat Google leaves out of the chat list ("Couldn't load conversation (1096)") and what to do · save a Gemini chat by its link ([#135](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/135))
 - **0.60:** pictures, diagrams, widgets, sent files and web sources shown in the notes of every provider, as on screen (switch for tool pictures: **General → Save pictures from tool steps**; [#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.59:** your messages in a rounded box on the right, like the chat screens, also in notes saved before (switch: **General → Show your messages in a box**) · Claude's visual elements (pictures, diagrams, sources) shown inline ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
@@ -100,7 +101,7 @@ Details, and exactly what the extension can reach: [Browser link](#browser-link-
 | From | What | Files |
 | --- | --- | --- |
 | **Claude** (claude.ai) | Chats per project, archived chats optional | Artifacts and uploads; pictures, widgets and sources Claude showed in the chat |
-| **Claude Code cloud** (claude.ai/code) | Sessions that ran in Anthropic's cloud, one folder per GitHub repository | Pasted images and files Claude wrote |
+| **Claude Code cloud** (claude.ai/code) | Sessions that ran in Anthropic's cloud, one folder per GitHub repository or project | Pasted images and files Claude wrote |
 | **ChatGPT** | Chats per project, pinned chats included (can be turned off), archived chats optional; custom GPT chats go to `Recent` | Generated files and uploads |
 | **Codex cloud** (chatgpt.com/codex) | Tasks that ran in OpenAI's cloud, started on chatgpt.com/codex or from ChatGPT; off until you turn it on | Every prompt and answer, steps counted, file changes as a diff |
 | **Gemini** | Chats | Pictures as links |
@@ -145,7 +146,7 @@ AI Chats/
 │   │   └── Thesis/                    ← a claude.ai project
 │   │       ├── Artifacts/…            ← files Claude made
 │   │       └── Attachments/…          ← files you uploaded
-│   ├── Code-Cloud/<repo>/             ← Claude Code sessions from claude.ai/code (cloud)
+│   ├── Code-Cloud/<repo or project>/  ← Claude Code sessions from claude.ai/code (cloud)
 │   └── Code-Local/
 │       └── Tower/                     ← this computer's name
 │           └── my-repo/               ← sidebar group or working folder
@@ -305,8 +306,9 @@ Sessions that ran in Anthropic's cloud - on claude.ai/code, or started from the 
 - The note says `app: "Claude Code (cloud)"`, names the `repo:` and links back to the session on claude.ai. The raw `.json` holds every event
 - Pasted images go to `Attachments/` and files Claude wrote in full to `Artifacts/`
 - A session that is still running is saved once it's done. A session that goes on later updates its one note; the version before stays as raw `.json`
+- **Projects** (claude.ai/code/project/…): the project's own conversation and each of its threads are saved in `Code-Cloud/<project name>/`. The project's conversation is named after the project, and every note says `project:` and links to the project. Archived projects are saved too
 - Sessions you steered from claude.ai but that ran on your computer (Remote Control) are left to **Code Local**, so nothing is saved twice
-- On by default. Turn it off per account with **Claude Code cloud sessions** in the Claude tab
+- Off until you turn it on (since 0.56.1). Turn it off per account with **Claude Code cloud sessions** in the Claude tab
 
 ## Codex cloud tasks
 
