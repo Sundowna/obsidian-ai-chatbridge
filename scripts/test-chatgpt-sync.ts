@@ -143,6 +143,8 @@ async function testAutomaticResume() {
 	};
 	try {
 		let p = await load();
+		// Audit 2026-12-04 (#135): the command "Save a Gemini chat by its link" is registered under its stable ID.
+		assert(commands.has('save-gemini-chat-by-link'), 'command save-gemini-chat-by-link is registered');
 		await p.syncGpt('auto');
 		assert.equal(calls, 1);
 		assert.equal(persisted.chatgpt[0]!.web.cooldownUntil, now + 30_000);

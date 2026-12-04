@@ -8,7 +8,7 @@
 Object.assign(globalThis, { window: globalThis, require });
 
 import { Setting, fakeEl } from 'obsidian';
-import { loginRow } from '../src/ui/web-panel';
+import { geminiWebPanel, loginRow } from '../src/ui/web-panel';
 import { loginRef, SITE_LABEL } from '../src/accounts';
 import { loginChecked, logout, noteLoginAccepted, type Provider } from '../src/login';
 import { loginStatusText } from '../src/ui/login-status';
@@ -146,6 +146,19 @@ async function main() {
 		const r7 = draw('claude', a7);
 		await sleep(30);
 		expect('login row: nothing stored: "Not logged in…", Log in, no check', f7.fetched.length === 0 && r7.desc === loginStatusText(false, false, 'claude.ai') && r7.buttons.some((b) => b.text === t('settings.web.login.logIn') && b.cta), `${r7.desc} ${JSON.stringify(r7.buttons)}`);
+
+		// Audit 2026-12-04 (#135): the Gemini settings, drawn whole, show the box naming the chat
+		// Google leaves out of the list (right under the login row, before the folders) and the
+		// "Save a chat by its link" row. Before this, removing either from the panel passed every suite.
+		const gem = account('gem-1', { folder: 'G', listBlocks: [{ pinned: false, afterId: 'c_0000aaaa', afterTitle: 'Above it', afterActive: '2026-11-30T10:00:00.000Z', message: 'm', seen: '2026-12-04T09:00:00.000Z' }] });
+		electron('gemini', false);
+		const from = Setting.made.length;
+		let drawError: unknown = null;
+		try { geminiWebPanel({ ...ctx, openSections: new Set<string>() }, fakeEl() as never, gem as never); } catch (e) { drawError = e; }
+		const names = Setting.made.slice(from).map((s) => s.name);
+		const box = names.indexOf(t('settings.web.gemini.block.name'));
+		expect('Gemini settings (#135, audit): the box and "Save a chat by its link" are drawn', !drawError && box >= 0 && names.includes(t('settings.web.gemini.link.name')), drawError instanceof Error ? drawError.message : names.join(' | '));
+		expect('Gemini settings (#135, audit): the box sits right under the login row, before the folders', box >= 1 && box < names.indexOf(t('settings.web.foldersHeading')), names.join(' | '));
 	} finally {
 		if (keepElectron === undefined) delete g.electron;
 		else g.electron = keepElectron;

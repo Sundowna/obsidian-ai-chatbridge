@@ -33,6 +33,7 @@ export function fakeEl(): Record<string, unknown> {
 		setAttr: () => undefined,
 		removeAttribute: () => undefined,
 		addEventListener: () => undefined,
+		empty: () => void (el.children as unknown[]).splice(0),
 		createDiv: (o?: { text?: string }) => child(o),
 		createSpan: (o?: { text?: string }) => child(o),
 		createEl: (_tag?: string, o?: { text?: string }) => child(o),
@@ -76,10 +77,58 @@ export class Setting {
 		this.buttons.push(entry);
 		return this;
 	}
+	/** A dropdown that keeps its options and answers like Obsidian's: a test picks with `choose`. */
+	dropdown: { options: Record<string, string>; value: string; choose: (v: string) => void } | null = null;
+	addDropdown(cb: (d: unknown) => void) {
+		let changed: (v: string) => unknown = () => undefined;
+		const dd = { options: {} as Record<string, string>, value: '', choose: (v: string) => { dd.value = v; changed(v); } };
+		const d = {
+			addOption(v: string, label: string) { dd.options[v] = label; return d; },
+			setValue(v: string) { dd.value = v; return d; },
+			onChange(f: (v: string) => unknown) { changed = f; return d; },
+		};
+		cb(d);
+		this.dropdown = dd;
+		return this;
+	}
+	// Rows a panel draws that no test reads (added by audit 2026-12-04 so a whole panel can be drawn).
+	addToggle(cb: (c: unknown) => void) { cb(chain()); return this; }
+	addText(cb: (c: unknown) => void) { cb(chain()); return this; }
+	addTextArea(cb: (c: unknown) => void) { cb(chain()); return this; }
+	addExtraButton(cb: (c: unknown) => void) { cb(chain()); return this; }
+	addSlider(cb: (c: unknown) => void) { cb(chain()); return this; }
+	addComponent(_cb: unknown) { return this; }
+	setClass() { return this; }
+	setDisabled() { return this; }
 }
-export class Modal {}
+/** Anything called on it, or read from it, gives itself back: a component no test looks at. */
+function chain(): unknown {
+	const p: unknown = new Proxy(function () { /* callable */ }, {
+		get: (_t, k) => (k === 'then' || typeof k === 'symbol' ? undefined : p),
+		apply: () => p,
+	});
+	return p;
+}
+export class Modal {
+	app: unknown;
+	titleEl = fakeEl();
+	contentEl = fakeEl();
+	opened = false;
+	constructor(app?: unknown) { this.app = app; }
+	open() { this.opened = true; (this as unknown as { onOpen?: () => void }).onOpen?.(); }
+	close() { this.opened = false; (this as unknown as { onClose?: () => void }).onClose?.(); }
+}
 export class SuggestModal {}
-export class TextComponent {}
+/** A text box a test can type into: `type` sets the value, as a person would. */
+export class TextComponent {
+	inputEl = fakeEl();
+	private value = '';
+	static made: TextComponent[] = [];
+	constructor(_el?: unknown) { TextComponent.made.push(this); (this.inputEl as Record<string, unknown>).focus = () => undefined; }
+	setPlaceholder() { return this; }
+	setValue(v: string) { this.value = v; return this; }
+	getValue() { return this.value; }
+}
 export class DropdownComponent {}
 export const setIcon = () => undefined;
 export const normalizePath = (path: string) => path.replace(/\\/g, '/');

@@ -7,7 +7,7 @@ import { chatPictures, generatedAsLinks, imagesAsLinks, renderGeminiTranscript, 
 import { promptFileId, readPrompt, readPromptList, studioPictureBytes } from '../src/studio/wire';
 import { normalizeSettings } from '../src/migrate';
 import { ShapeError } from '../src/schema';
-import { fakeEl, Setting, TFile } from 'obsidian';
+import { fakeEl, Setting, TextComponent, TFile } from 'obsidian';
 import { emptyResult, fileGone, geminiFromRaw, googleAccountId, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, writeLog, type Saved } from '../src/gemini/save';
 import type { GeminiChat, StudioPrompt } from '../src/gemini/types';
 import { MassMissingError } from '../src/missing-guard';
@@ -24,7 +24,7 @@ import { cutLog, linkedItem, noteBlocks } from '../src/gemini/list-block';
 import type { ListCut } from '../src/gemini/api';
 import { runGeminiSync } from '../src/gemini/sync';
 import type AIChatBridge from '../src/main';
-import { addLinkedChat, geminiBlockRows, geminiLinkRow } from '../src/ui/gemini-link';
+import { addLinkedChat, ChatLinkModal, geminiBlockRows, geminiLinkRow } from '../src/ui/gemini-link';
 import type { PanelContext } from '../src/ui/fields';
 import { StudioApi } from '../src/studio/api';
 import { FULL_LIST_EVERY, listFailed, readList, type ListHolder } from '../src/quick-list';
@@ -527,6 +527,37 @@ async function listRefused() {
 	try { await api.listChats(none, () => undefined); } catch (e) { stopped = e; }
 	expect('list refused (#130): the first chat below the pinned ones refused still stops, naming the page', stopped instanceof GeminiError && stopped.code === 1096 && /chat list page \d+$/.test(stopped.message), stopped instanceof Error ? stopped.message : String(stopped));
 	expect('list refused (#135): that stop still says where (the newest chat that is not pinned)', api.listCuts.length === 1 && !api.listCuts[0]!.pinned && api.listCuts[0]!.after === null, JSON.stringify(api.listCuts));
+
+	// Audit 2026-12-04: the refused chat deeper in its page of 50 (not among its first ten). The
+	// ledger promises one Error logs entry per refused place; a "read on in smaller pages" entry
+	// for the same place before the real one would be a second.
+	blocked = [false, 115];
+	asked.length = 0;
+	before = entries().length;
+	const deep = await api.listChats(none, () => undefined);
+	expect('list refused (#135, audit): a refused chat deep in its page is still found', deep.length === 60 + 115 && api.listCuts[0]?.after?.uuid === restRows[114], `${deep.length} ${JSON.stringify(api.listCuts)}`);
+	expect('list refused (#135, audit): a refused place deep in its page is in the Error logs tab once', since(before).length === 1, JSON.stringify(since(before).map((e) => e.message)));
+
+	// Audit 2026-12-04: a pinned chat Google will not list, met in a quick read (the catalog is
+	// fresh). The pinned chats below it are not in this read; they must not be taken as unpinned
+	// (the Gemini pinned line: a flag flips only when the list says so).
+	blocked = null;
+	const holder: ListHolder = {};
+	const t0 = Date.parse('2026-12-04T09:00:00.000Z');
+	await readList(holder, { scope: 'chats', fileGone: false, now: t0, wholeSecond: true }, (settled) => api.listChats(none, () => undefined, settled));
+	blocked = [true, 55];
+	const quickCut = await readList(holder, { scope: 'chats', fileGone: false, now: t0 + 60_000, wholeSecond: true }, (settled) => api.listChats(none, () => undefined, settled));
+	const notRead = quickCut.rows.filter((r) => pinnedRows.slice(55).includes(r.item.uuid));
+	expect('pinned (#135, audit): pinned chats below a refused pinned chat in a quick read stay pinned', quickCut.quick && notRead.length === 5 && notRead.every((r) => r.archived !== false), `quick=${quickCut.quick} ${JSON.stringify(notRead.map((r) => r.archived))}`);
+
+	// Audit 2026-12-04: a chat Google refuses inside a 200 answer is in the Error logs tab with its
+	// call and code (the list's own refusals are recorded by listChats instead).
+	const chatSource = { provider: 'gemini', accountId: 'chat-refused' } as const;
+	const chatRefusal = `)]}'\n\n1\n${JSON.stringify([['wrb.fr', 'hNvQHb', null, null, null, [5, null, [['type.googleapis.com/assistant.boq.bard.application.BardErrorInfo', [1167, null, "Couldn't load conversation. (1167)"]]]], 'generic']])}\n`;
+	const chatApi = new (GeminiApi as unknown as new (page: unknown, source: unknown) => GeminiApi)({ close: () => undefined, call: async () => ({ status: 200, text: chatRefusal, headers: {} }) }, chatSource);
+	let chatError: unknown = null;
+	try { await chatApi.chatTurns('c_1a2b3c4d5e6f7a8b', none); } catch (e) { chatError = e; }
+	expect('chat refused (#130, audit): a chat Google refuses inside a 200 answer is in the Error logs tab with its call and code', chatError instanceof GeminiError && errorEntries(chatSource).some((e) => e.message.includes('hNvQHb') && e.message.includes('code 1167') && e.status === 200), JSON.stringify(errorEntries(chatSource).map((e) => e.message)));
 }
 
 /** #135: a chat saved by its link, the log's words for a cut, and what the settings remember. */
@@ -622,6 +653,12 @@ async function blockedSync() {
 		cuts = [{ pinned: false, after: null, message: "Couldn't load conversation. Try again. (1096)" }];
 		const r4 = await runGeminiSync(plugin, account);
 		expect('blocked sync (#135): the newest chat below the pinned ones refused stops the sync and says which chat', (r4.stopped ?? '').includes("the newest chat in Gemini's chat list that is not pinned") && (r4.stopped ?? '').includes('chat list page 3') && g.listBlocks?.[0]?.afterId === undefined && g.listBlocks?.[0]?.pinned === false, r4.stopped);
+
+		// Audit 2026-12-04: that stop after a pinned chat Google would not list in the same run. The
+		// settings show one box per place, so the pinned one is kept beside the stop.
+		cuts = [{ pinned: true, after: listed, message: 'p' }, { pinned: false, after: null, message: "Couldn't load conversation. Try again. (1096)" }];
+		await runGeminiSync(plugin, account);
+		expect('blocked sync (#135, audit): a stop at the newest chat keeps the pinned place found in the same run', g.listBlocks?.length === 2 && g.listBlocks.some((b) => b.pinned && b.afterId === listed.uuid), JSON.stringify(g.listBlocks));
 	} finally {
 		GeminiApi.connect = connect;
 	}
@@ -667,6 +704,62 @@ function blockedSettings() {
 	expect('link dialog (#135): the same chat twice is refused', addLinkedChat(account, 'gemini.google.com/app/1a2b3c4d5e6f7a8b') === 'This chat is already saved by its link.' && account.web.linkedChats?.length === 1);
 	const [counted] = draw(() => geminiLinkRow(ctx, fakeEl() as never, account));
 	expect('settings (#135): the row says how many chats are saved by their link', counted?.desc.endsWith('1 chat is saved by its link.') === true, counted?.desc);
+}
+
+/**
+ * Audit 2026-12-04: the link dialog used for real (the command's and an account's): the account
+ * picked in it gets the chat and is synced at once. Before this, dropping the sync or the account
+ * choice from the dialog passed every suite. (The panel rows: test-login-row.ts.)
+ */
+async function blockedPanelAndDialog() {
+	const { settings } = normalizeSettings({ claude: [], gemini: [{ id: 'g1', label: 'Home', web: { folder: 'G' } }, { id: 'g2', label: 'Work', web: { folder: 'W' } }] });
+	const [home, work] = settings.gemini as [typeof settings.gemini[0], typeof settings.gemini[0]];
+	const synced: string[] = [];
+	const busy = new Set<string>();
+	let saves = 0;
+	const plugin = {
+		settings,
+		syncing: false,
+		stopping: false,
+		saveSettings: async () => void saves++,
+		isSyncing: (_p: string, id: string) => busy.has(id),
+		onBusyChange: () => () => undefined,
+		syncAccount: async (p: string, a: { id: string }, surface: string) => void synced.push(`${p}:${a.id}:${surface}`),
+		requestStop: () => undefined,
+	} as unknown as AIChatBridge;
+	const tick = () => new Promise((r) => setTimeout(r, 0));
+
+	// The command's dialog: no account given, two Gemini accounts, so it asks which one.
+	const open = (account: typeof home | null) => {
+		const before = Setting.made.length;
+		const texts = TextComponent.made.length;
+		const modal = new ChatLinkModal({} as never, plugin, account);
+		modal.open();
+		const rows = Setting.made.slice(before);
+		const save = rows.flatMap((r) => r.buttons).find((b) => b.text === 'Save chat');
+		return { modal, rows, input: TextComponent.made[texts]!, save };
+	};
+	const d1 = open(null);
+	const picker = d1.rows.find((r) => r.dropdown)?.dropdown;
+	expect('link dialog (#135, audit): with several Gemini accounts the command asks which one', !!picker && Object.keys(picker.options).join() === 'g1,g2' && picker.value === 'g1', JSON.stringify(picker));
+	picker?.choose('g2');
+	d1.input.setValue('not a link');
+	d1.save?.click?.();
+	await tick();
+	expect('link dialog (#135, audit): a wrong address keeps the dialog open, nothing saved or synced', (d1.modal as unknown as { opened: boolean }).opened && work.web.linkedChats === undefined && synced.length === 0 && saves === 0);
+	d1.input.setValue('https://gemini.google.com/app/1a2b3c4d5e6f7a8b');
+	d1.save?.click?.();
+	await tick();
+	expect('link dialog (#135, audit): the chat goes to the account picked, is kept, and that account is synced at once', work.web.linkedChats?.join() === 'c_1a2b3c4d5e6f7a8b' && home.web.linkedChats === undefined && saves === 1 && synced.join() === 'gemini:g2:web' && !(d1.modal as unknown as { opened: boolean }).opened, `${synced.join()} saves=${saves}`);
+
+	// From an account's settings while that account syncs: added, saved by the sync running now (or the next).
+	busy.add('g1');
+	const d2 = open(home);
+	expect('link dialog (#135, audit): opened from an account, the picker starts on that account', d2.rows.find((r) => r.dropdown)?.dropdown?.value === 'g1');
+	d2.input.setValue('1a2b3c4d5e6f7a8c');
+	d2.save?.click?.();
+	await tick();
+	expect('link dialog (#135, audit): while that account syncs, the chat is added but no second sync starts', home.web.linkedChats?.join() === 'c_1a2b3c4d5e6f7a8c' && synced.length === 1, synced.join());
 }
 
 /** Pictures Gemini made: saved beside the chat, shown in the note (pictureUrl, chatPictures, saveChats). */
@@ -892,6 +985,7 @@ async function main() {
 	chatLinks();
 	await blockedSync();
 	blockedSettings();
+	await blockedPanelAndDialog();
 	reasoningSwitch();
 	textAsWritten();
 	await geminiPictures();
