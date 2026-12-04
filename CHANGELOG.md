@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.61.0 - 2026-12-04
+
+### Added
+- **Save a Gemini chat by its link** - for a chat the sync does not reach, such as one Google leaves out of the chat list: paste its address (`gemini.google.com/app/…`, also under `/u/N/` or a Gem) with the new command **Save a Gemini chat by its link**, or with **Add…** in the account's Gemini settings. The chat is saved at once and read again at every sync until the chat list has it ([#135](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/135))
+
+### Fixed
+- **Gemini "Couldn't load conversation. Try again. (1096)" now says which chat it is** - Google refuses any part of the chat list that holds one chat it will not send. The sync now asks for that place again in smaller pages: a page refused only once reads on, and otherwise the chat is found. The log, the **Error logs** tab and an orange box in the account's Gemini settings name the chat right above it, with its link, and say what to do: pin the chat in Gemini so the list reads on, or save it by its link. The box goes away after a whole read of the list without a refusal ([#135](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/135))
+- **A refused chat among your pinned Gemini chats no longer stops the sync** - the pinned chats read up to it are kept and the rest of the list is still read; the pinned chats below it keep their `pinned` property. Only a refused newest chat below the pinned ones still stops the sync, and the message now says which chat it is ([#135](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/135))
+
 ## 0.60.2 - 2026-12-03
 
 ### Fixed
