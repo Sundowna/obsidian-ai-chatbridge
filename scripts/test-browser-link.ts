@@ -375,6 +375,13 @@ async function testClaudeAndGpt() {
 		const offSite = await rejection(api.get(`https://example.com/api/organizations/${ORG}/chat_conversations`));
 		const offSiteAccount = await rejection(api.get('https://example.com/api/account'));
 		expect('Claude request guard: the same path on another site is blocked, nothing sent', offSite instanceof StopError && offSite.message.startsWith('Blocked a request') && offSiteAccount instanceof StopError && b.seen.filter((m) => m.op === 'fetch').length === fetchesBefore, offSite?.message);
+		// Claude Code projects (claude.ai/v1/code/channels…) are read through the same guard; other /v1/code addresses stay blocked.
+		const projects = await rejection(api.get(api.codeChannelsPath()));
+		expect('Claude request guard: the Claude Code project list may be read', !projects && String(b.seen.filter((m) => m.op === 'fetch').pop()!.url).startsWith('https://claude.ai/v1/code/channels?'), projects?.message);
+		const beforeOther = b.seen.filter((m) => m.op === 'fetch').length;
+		const otherCode = await rejection(api.get('/v1/code/github/get-batch-branch-status'));
+		const lookalike = await rejection(api.get('/v1/code/channelsx'));
+		expect('Claude request guard: other Claude Code addresses stay blocked, nothing sent', otherCode instanceof StopError && otherCode.message.startsWith('Blocked a request') && lookalike instanceof StopError && b.seen.filter((m) => m.op === 'fetch').length === beforeOther, otherCode?.message);
 		claudeOrg = '';
 		const c2 = fake('claude', {});
 		const r2 = await runSync(c2.plugin, c2.account as never);

@@ -13,6 +13,16 @@
 //     payload of "user" / "assistant" events: the same record as a line of a local session file
 //     ({ type, message: { role, content }, uuid, timestamp? }); "system"/"init" holds cwd and model.
 //     Other event types (env_manager_log, control_request, rate_limit_event …) are bookkeeping.
+//
+// Claude Code projects (claude.ai/code/project/chan_…), seen 2026-12-04. A project is a "channel":
+// its own conversation (the project coordinator) and each thread are cloud sessions, but none of
+// them is in the session list above, so they are found through the project:
+//   GET claude.ai/v1/code/channels?scope=joined&include_archived=true&limit=200
+//     -> { data: [channel] }  channel: { id: "chan_…", name, channel_session_id: "cse_…", archived_at, … }
+//   GET claude.ai/v1/code/channels/<id>/timeline?limit=200&thread_roots_only=true
+//     -> { data: [message] }  message: { id: "cmsg_…", has_thread, bound_sessions: [{ id: "cse_…", title, status }] }
+//   GET claude.ai/v1/code/sessions/<id> -> { response_shape: <a session, as in the list> }
+//     The events are read like any other session's.
 
 import { parseClaudeSession } from '../desktop/claude-code';
 import { obj, str } from '../desktop/turns';
@@ -34,8 +44,22 @@ export interface CloudSession {
 	model?: string;
 	/** GitHub repository the session worked on (first git source), if any. */
 	repo?: string;
+	/** The Claude Code project (channel) this session belongs to: its conversation or one of its threads. */
+	project?: CloudProject;
 	/** The list entry exactly as claude.ai sent it, saved in the raw file. */
 	raw: Record<string, unknown>;
+}
+
+export interface CloudProject {
+	/** "chan_…" */
+	id: string;
+	name: string;
+}
+
+/** A Claude Code project as the project list gives it. */
+export interface CloudChannel extends CloudProject {
+	/** The project's own conversation ("cse_…"), if it has one. */
+	mainSession?: string;
 }
 
 export interface CloudEvent {
@@ -82,6 +106,37 @@ export function checkCloudList(json: unknown): { sessions: CloudSession[]; curso
 		};
 	});
 	return { sessions, cursor: str(o.next_cursor) || undefined };
+}
+
+/** The project list. Throws CloudShapeError if it does not look as expected. */
+export function checkChannelList(json: unknown): CloudChannel[] {
+	const o = obj(json);
+	if (!o || !Array.isArray(o.data)) throw new CloudShapeError('Claude Code project list: no "data" list');
+	return o.data.flatMap((x) => {
+		const r = obj(x);
+		const id = str(r?.id);
+		if (!r || !id) return [];
+		return [{ id, name: str(r.name)?.trim() || id, mainSession: str(r.channel_session_id) || undefined }];
+	});
+}
+
+/** Thread sessions named in a project's timeline (thread roots), each once, in order. */
+export function threadSessionIds(json: unknown): string[] {
+	const o = obj(json);
+	if (!o || !Array.isArray(o.data)) throw new CloudShapeError('Claude Code project timeline: no "data" list');
+	const ids = o.data.flatMap((m) => {
+		const bound = obj(m)?.bound_sessions;
+		return Array.isArray(bound) ? bound.map((b) => (typeof b === 'string' ? b : str(obj(b)?.id))) : [];
+	});
+	return [...new Set(ids.filter((id): id is string => !!id))];
+}
+
+/** One session read on its own (GET /v1/code/sessions/<id>), as a list entry would be. */
+export function checkCloudSession(json: unknown, project?: CloudProject): CloudSession {
+	const o = obj(json);
+	const inner = obj(o?.response_shape) ?? o;
+	const session = checkCloudList({ data: [inner] }).sessions[0]!;
+	return project ? { ...session, project } : session;
 }
 
 /** One page of a session's events. */
@@ -136,20 +191,21 @@ export function parseCloudSession(session: CloudSession, events: CloudEvent[], t
 	};
 }
 
-/** Subfolder for a session: its repository's name, else the folder it ran in. */
+/** Subfolder for a session: its project's name, else its repository's name, else the folder it ran in. */
 export function cloudFolderName(session: CloudSession, cwd: string | undefined, fallback: string): string {
+	if (session.project) return safeTitle(session.project.name);
 	const repo = session.repo?.split('/').pop();
 	if (repo) return safeTitle(repo);
 	const name = cwd?.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop();
 	return name ? safeTitle(name) : fallback;
 }
 
-/** Where the session can be opened on claude.ai. */
-export const cloudUrl = (id: string): string => `https://claude.ai/code/${id}`;
+/** Where the session can be opened on claude.ai: a project's sessions open in their project. */
+export const cloudUrl = (id: string, project?: CloudProject): string => (project ? `https://claude.ai/code/project/${project.id}` : `https://claude.ai/code/${id}`);
 
-/** What is saved as the raw file: the list entry and every event, in order. */
+/** What is saved as the raw file: the list entry, the project it belongs to, and every event, in order. */
 export function cloudRaw(session: CloudSession, events: CloudEvent[]): string {
-	return JSON.stringify({ session: session.raw, events: inOrder(events).map((e) => e.raw) }, null, 1);
+	return JSON.stringify({ session: session.raw, ...(session.project ? { project: session.project } : {}), events: inOrder(events).map((e) => e.raw) }, null, 1);
 }
 
 /** Reads a raw file written by cloudRaw back. */
@@ -158,5 +214,8 @@ export function parseCloudRaw(text: string): { session: CloudSession; events: Cl
 	if (!o) throw new CloudShapeError('saved Claude Code session: not an object');
 	const { sessions } = checkCloudList({ data: [o.session] });
 	const { events } = checkCloudEvents({ data: o.events });
-	return { session: sessions[0]!, events };
+	const p = obj(o.project);
+	const id = str(p?.id);
+	const project = id ? { id, name: str(p?.name) || id } : undefined;
+	return { session: project ? { ...sessions[0]!, project } : sessions[0]!, events };
 }
