@@ -91,7 +91,7 @@ export async function runGeminiSync(plugin: AIChatBridge, account: GeminiAccount
 		// The chat list: all of it, or only its recent part when the rest is known (quick-list.ts).
 		// The pinned chats are a short list of their own, always read whole, so an unpin shows at once.
 		const odd = new OddChats();
-		const list = await readList(g, { scope: 'chats', fileGone: fileGone(plugin.app, g.index), now: Date.now(), wholeSecond: true },
+		const list = await readList(g, { scope: 'chats', fileGone: fileGone(plugin.app, g.index), now: Date.now(), wholeSecond: true, secondCut: () => a.listCuts.some((c) => c.pinned) },
 			(settled) => a.listChats(wait, (page) => progress(`reading Gemini chat list… page ${page}`), settled));
 		// Google would not list one chat (#130, #135): the chats read so far are synced, the log and
 		// the account's settings say which chat it is, and the next run reads the whole list again.
@@ -155,7 +155,8 @@ export async function runGeminiSync(plugin: AIChatBridge, account: GeminiAccount
 		else if (e instanceof GeminiError) {
 			// Google would not list even the newest chat below the pinned ones (#135): say which one it is.
 			const top = api?.listCuts.find((c) => !c.pinned && !c.after);
-			if (top && noteBlocks(g, [top], false)) await plugin.saveSettings();
+			// Every place met in this run, the pinned ones too (one box each in the settings).
+			if (top && api && noteBlocks(g, api.listCuts, false)) await plugin.saveSettings();
 			result.stopped = top ? cutStop(e.message) : `Gemini refused the request (${e.message}).`;
 		}
 		else result.stopped = `Something went wrong while reading Gemini (${failureText(e)}).`;

@@ -466,6 +466,8 @@ async function listRefused() {
 	// The chat Google will not list: [pinned list?, its place]. `flaky`: refuse the next N calls whatever they ask.
 	let blocked: [boolean, number] | null = null;
 	let flaky = 0;
+	// A full page of the unpinned list starting here is refused once (audit 2026-12-04).
+	let flakyFrom: number | null = null;
 	const asked: number[] = [];
 	const page = {
 		close: () => undefined,
@@ -475,6 +477,10 @@ async function listRefused() {
 			const pinned = (args[2] as number[])[0] === 1;
 			const from = args[1] ? Number(args[1]) : 0;
 			asked.push(size);
+			if (flakyFrom !== null && !pinned && from === flakyFrom && size === 50) {
+				flakyFrom = null;
+				return { status: 200, text: refusal, headers: {} };
+			}
 			if (flaky > 0) {
 				flaky--;
 				return { status: 200, text: refusal, headers: {} };
@@ -538,6 +544,15 @@ async function listRefused() {
 	expect('list refused (#135, audit): a refused chat deep in its page is still found', deep.length === 60 + 115 && api.listCuts[0]?.after?.uuid === restRows[114], `${deep.length} ${JSON.stringify(api.listCuts)}`);
 	expect('list refused (#135, audit): a refused place deep in its page is in the Error logs tab once', since(before).length === 1, JSON.stringify(since(before).map((e) => e.message)));
 
+	// Audit 2026-12-04: a page refused once, then a chat Google will not list further down the same
+	// list: two places, two entries (the first as read on, as soon as a full page went through).
+	flakyFrom = 0;
+	blocked = [false, 115];
+	before = entries().length;
+	await api.listChats(none, () => undefined);
+	const two = since(before).map((e) => e.message);
+	expect('list refused (#135, audit): a page refused once and a refused chat further down are two entries', two.length === 2 && two.some((m) => m.includes('read on in smaller pages')) && two.some((m) => m.includes('it will not list the chat')), JSON.stringify(two));
+
 	// Audit 2026-12-04: a pinned chat Google will not list, met in a quick read (the catalog is
 	// fresh). The pinned chats below it are not in this read; they must not be taken as unpinned
 	// (the Gemini pinned line: a flag flips only when the list says so).
@@ -546,7 +561,7 @@ async function listRefused() {
 	const t0 = Date.parse('2026-12-04T09:00:00.000Z');
 	await readList(holder, { scope: 'chats', fileGone: false, now: t0, wholeSecond: true }, (settled) => api.listChats(none, () => undefined, settled));
 	blocked = [true, 55];
-	const quickCut = await readList(holder, { scope: 'chats', fileGone: false, now: t0 + 60_000, wholeSecond: true }, (settled) => api.listChats(none, () => undefined, settled));
+	const quickCut = await readList(holder, { scope: 'chats', fileGone: false, now: t0 + 60_000, wholeSecond: true, secondCut: () => api.listCuts.some((c) => c.pinned) }, (settled) => api.listChats(none, () => undefined, settled));
 	const notRead = quickCut.rows.filter((r) => pinnedRows.slice(55).includes(r.item.uuid));
 	expect('pinned (#135, audit): pinned chats below a refused pinned chat in a quick read stay pinned', quickCut.quick && notRead.length === 5 && notRead.every((r) => r.archived !== false), `quick=${quickCut.quick} ${JSON.stringify(notRead.map((r) => r.archived))}`);
 
@@ -659,6 +674,50 @@ async function blockedSync() {
 		cuts = [{ pinned: true, after: listed, message: 'p' }, { pinned: false, after: null, message: "Couldn't load conversation. Try again. (1096)" }];
 		await runGeminiSync(plugin, account);
 		expect('blocked sync (#135, audit): a stop at the newest chat keeps the pinned place found in the same run', g.listBlocks?.length === 2 && g.listBlocks.some((b) => b.pinned && b.afterId === listed.uuid), JSON.stringify(g.listBlocks));
+	} finally {
+		GeminiApi.connect = connect;
+	}
+}
+
+/**
+ * #135 fix (audit 2026-12-04), through the real runGeminiSync: Google will not list a pinned chat
+ * during a quick read. The pinned chats below it are not read this time; their notes keep
+ * `pinned: true` (before the fix they were taken as unpinned and lost it).
+ */
+async function pinnedCutSync() {
+	const { settings } = normalizeSettings({ claude: [], gemini: [{ id: 'g1', label: 'Home', web: { folder: 'P/Chat' } }] });
+	settings.delaySeconds = 0;
+	const account = settings.gemini[0]!;
+	const g = account.web;
+	const { files, vault } = fakeVault();
+	const plugin = { app: { vault, secretStorage: { getSecret: () => null }, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile: async () => undefined } }, settings, saveSettings: async () => undefined } as unknown as AIChatBridge;
+	const row = (n: number, day: number, pinned: boolean) => ({ uuid: `c_0000000${n}`, name: `Chat ${n}`, created_at: `2026-11-0${day}T10:00:00.000Z`, updated_at: `2026-11-0${day}T10:00:00.000Z`, pinned });
+	const pinned = [row(1, 9, true), row(2, 8, true), row(3, 7, true)];
+	const rest = [row(4, 6, false)];
+	let cuts: ListCut[] = [];
+	let pinnedRead = pinned;
+	const connect = GeminiApi.connect;
+	GeminiApi.connect = async () => ({
+		accountId: async () => '',
+		get listCuts() { return cuts; },
+		listChats: async (_w: unknown, _p: unknown, settled?: (page: unknown[], pinned: boolean) => boolean) => {
+			settled?.(pinnedRead, true);
+			settled?.(rest, false);
+			return [...pinnedRead, ...rest];
+		},
+		chatTurns: async () => [turn('r1', 1767225600, 'Hi', 'Hello.')],
+		picture: async () => null,
+		close: () => undefined,
+	} as unknown as GeminiApi);
+	try {
+		await runGeminiSync(plugin, account);
+		const before = g.index['c_00000002'];
+		expect('pinned cut sync (#135): set up: a pinned chat is saved as pinned', before?.flagged === true && (files.get(before.md) ?? '').includes('pinned: true'), JSON.stringify(before));
+		pinnedRead = [pinned[0]!];
+		cuts = [{ pinned: true, after: pinned[0]!, message: "Couldn't load conversation. Try again. (1096)" }];
+		const r = await runGeminiSync(plugin, account);
+		const below = ['c_00000002', 'c_00000003'].map((id) => g.index[id]!);
+		expect('pinned cut sync (#135): in a quick read, the pinned chats below a pinned chat Google will not list keep pinned: true', r.quickList === true && below.every((e) => e.flagged === true && (files.get(e.md) ?? '').includes('pinned: true')) && !r.stopped, `quick=${r.quickList} ${JSON.stringify(below.map((e) => e.flagged))} ${r.stopped ?? ''}`);
 	} finally {
 		GeminiApi.connect = connect;
 	}
@@ -984,6 +1043,7 @@ async function main() {
 	await listRefused();
 	chatLinks();
 	await blockedSync();
+	await pinnedCutSync();
 	blockedSettings();
 	await blockedPanelAndDialog();
 	reasoningSwitch();

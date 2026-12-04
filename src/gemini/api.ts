@@ -132,11 +132,13 @@ export class GeminiApi {
 				for (const item of r.items) if (!byId.has(item.uuid)) byId.set(item.uuid, item);
 				if (r.items.length) last = r.items[r.items.length - 1]!;
 				// Read on in smaller pages past a refused place: it goes to the Error logs tab once, when
-				// back at full pages or at the end of the list.
+				// a full page went through again (so the refused page was only refused once) or at the
+				// end of the list. Not when going back up to 50: the refused chat may still lie ahead.
 				const settle = (): void => {
 					if (refusal) this.recordRefusal(refusal, null);
 					refusal = null;
 				};
+				if (size === 0) settle();
 				if (settled?.(r.items, pinned) === true || (r.next && seen.has(r.next)) || !r.next) {
 					settle();
 					break;
@@ -148,7 +150,6 @@ export class GeminiApi {
 				if (size > 0 && (PAGE_SIZES[size] !== 1 || ++single >= 10)) {
 					size--;
 					single = 0;
-					if (size === 0) settle();
 				}
 			}
 		}
