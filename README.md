@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.61:** Gemini names the chat Google leaves out of the chat list ("Couldn't load conversation (1096)") and what to do · save a Gemini chat by its link ([#135](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/135))
 - **0.60:** pictures, diagrams, widgets, sent files and web sources shown in the notes of every provider, as on screen (switch for tool pictures: **General → Save pictures from tool steps**; [#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.59:** your messages in a rounded box on the right, like the chat screens, also in notes saved before (switch: **General → Show your messages in a box**) · Claude's visual elements (pictures, diagrams, sources) shown inline ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.58:** 19 interface languages · ChatGPT login checked when you open the settings ([#43](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/43)) · chat text shows as written
@@ -551,6 +552,7 @@ The plugin's own files are named so you can leave them out of the graph and sear
 | **Sync Claude (claude.ai and Claude Code)** | All claude.ai accounts you're logged in to, then Claude Code on this computer for every account that has it on |
 | **Sync ChatGPT (chats and Codex)** | All ChatGPT accounts you're logged in to, then Codex on this computer for every account that has it on |
 | **Sync Gemini and AI Studio chats** | All Google accounts you're logged in to - Gemini chats, then AI Studio prompts |
+| **Save a Gemini chat by its link** | Paste a Gemini chat's address to save it, for a chat the sync does not reach, such as one Google leaves out of the chat list. It is read again at every sync until the list has it |
 | **Sync Lumo chats** | All Proton Lumo accounts you're logged in to |
 | **Sync desktop app chats (Claude, Codex)** | Local Claude Code and Codex sessions |
 | **Sync Hermes Agent chats** | The Hermes profiles that are on |
