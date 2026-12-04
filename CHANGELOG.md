@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.62.0 - 2026-12-04
 
 ### Added
 - **Claude Code projects** - the new projects on claude.ai/code (a project with its own conversation and threads) are saved with your Claude Code cloud sessions, each project in its own folder `Code-Cloud/<project name>/`: the project's conversation as a note named after the project, and one note per thread. claude.ai leaves these out of its list of sessions, so before this they were never saved. Archived projects are saved too. Needs **Claude Code cloud sessions** switched on ([#138](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/138))
