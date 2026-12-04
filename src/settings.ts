@@ -216,6 +216,23 @@ export interface GeminiSettings {
 	downloadFiles?: boolean;
 	/** Browser link: this Google account's place in the browser's account switcher (0 = first), found by the sync; also used for AI Studio. */
 	googleUser?: number;
+	/** Where Google would not list a chat at the last whole read of the list (#135); missing = nowhere. */
+	listBlocks?: ListBlock[];
+	/** Chats saved by their link (c_… IDs), read each sync while the chat list leaves them out (#135). */
+	linkedChats?: string[];
+}
+
+/** One place where Google stopped the Gemini chat list: the chat read just before the refused one, when there was one (#135). */
+export interface ListBlock {
+	pinned: boolean;
+	afterId?: string;
+	afterTitle?: string;
+	/** That chat's last activity (ISO). */
+	afterActive?: string;
+	/** Google's words. */
+	message: string;
+	/** When the sync last met it (ISO). */
+	seen: string;
 }
 
 /** The same login's Google AI Studio prompts, which AI Studio keeps in Google Drive. */

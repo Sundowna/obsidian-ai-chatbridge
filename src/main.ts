@@ -1,4 +1,5 @@
 import { apiVersion, Notice, Platform, Plugin, setIcon } from 'obsidian';
+import { ChatLinkModal } from './ui/gemini-link';
 import { errorLogAccounts, flushErrorLog, initErrorLog, pruneErrors } from './error-log';
 import { handoffNote, MIN_INTERVAL_MINUTES, type ChatgptAccount, type ClaudeAccount, type GeminiAccount, type LumoAccount, type Settings } from './settings';
 import { accountsOf, hasPastedSession, loginRef, SITE_LABEL, withAccount, type AnyAccount } from './accounts';
@@ -239,6 +240,12 @@ export default class AIChatBridge extends Plugin {
 			id: 'sync-gemini-chats',
 			name: t('main.command.syncGemini'),
 			callback: () => void this.syncGemini('manual'),
+		});
+
+		this.addCommand({
+			id: 'save-gemini-chat-by-link',
+			name: t('main.command.saveGeminiChatByLink'),
+			callback: () => new ChatLinkModal(this.app, this, null).open(),
 		});
 
 		this.addCommand({

@@ -18,6 +18,7 @@ import { archiveSettings } from './archive-settings';
 import { t } from '../i18n';
 import { BrowserLoginModal } from './browser-login-modal';
 import { linkLoginRow, loginMethodSetting, usesLinkRow } from './browser-link-section';
+import { geminiBlockRows, geminiLinkRow } from './gemini-link';
 
 /**
  * An account's login row: the login window's, or the Browser link's. A pause after a 429 is
@@ -196,6 +197,8 @@ export function lumoWebPanel(ctx: PanelContext, el: HTMLElement, account: LumoAc
 export function geminiWebPanel(ctx: PanelContext, el: HTMLElement, account: GeminiAccount): void {
 	const g = account.web;
 	accountRow(ctx, el, 'gemini', account, () => `${savedCount('settings.web.chatsSaved', Object.keys(g.index).length)} ${t('settings.web.gemini.sameLogin')}`);
+	// Google left a chat out of the list at the last sync (#135): which one, and what to do.
+	geminiBlockRows(ctx, el, account);
 	loginMethodSetting(ctx, el, 'gemini', account);
 
 	new Setting(el).setName(t('settings.web.foldersHeading')).setHeading();
@@ -223,6 +226,8 @@ export function geminiWebPanel(ctx: PanelContext, el: HTMLElement, account: Gemi
 				await ctx.plugin.saveSettings();
 			}),
 		);
+
+	geminiLinkRow(ctx, el, account);
 
 	const more = advanced(ctx, el, `gemini-web-${account.id}`);
 	new Setting(more)

@@ -13,7 +13,8 @@ import { cleanFolder, MIN_DELAY_SECONDS, type GeminiAccount } from '../settings'
 import { masterRaw, mirrorRaw, rawBase } from '../raw-folders';
 import { pastedSession } from '../cookies';
 import { MassMissingError } from '../missing-guard';
-import { GeminiApi } from './api';
+import { GeminiApi, geminiChatUrl } from './api';
+import { cutLog, cutStop, linkedItem, noteBlocks } from './list-block';
 import { emptyResult, failureText, fileGone, geminiFromRaw, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, writeLog, type GoogleSyncResult } from './save';
 import { chatPictures, renderGeminiTranscript } from './transcript';
 import type { GeminiListItem } from './types';
@@ -89,24 +90,48 @@ export async function runGeminiSync(plugin: AIChatBridge, account: GeminiAccount
 		}
 		// The chat list: all of it, or only its recent part when the rest is known (quick-list.ts).
 		// The pinned chats are a short list of their own, always read whole, so an unpin shows at once.
-		const list = await readList(g, { scope: 'chats', fileGone: fileGone(plugin.app, g.index), now: Date.now(), wholeSecond: true },
+		const odd = new OddChats();
+		const list = await readList(g, { scope: 'chats', fileGone: fileGone(plugin.app, g.index), now: Date.now(), wholeSecond: true, secondCut: () => a.listCuts.some((c) => c.pinned) },
 			(settled) => a.listChats(wait, (page) => progress(`reading Gemini chat list… page ${page}`), settled));
-		// Google refused a later page of the list (#130): the chats read so far are synced; the next
-		// run reads the whole list again.
-		const cut = a.listCut;
-		if (cut) {
+		// Google would not list one chat (#130, #135): the chats read so far are synced, the log and
+		// the account's settings say which chat it is, and the next run reads the whole list again.
+		const cuts = a.listCuts;
+		if (cuts.length) {
 			listFailed(g);
-			result.listCut = `chat list read to page ${cut.page - 1} only (Google refused page ${cut.page}: ${cut.message}); chats further down were not read, the whole list is read again next run`;
+			result.listCut = cuts.map((c) => cutLog(c, g.googleUser)).join('; ');
 		}
-		if (list.changed || cut) await plugin.saveSettings();
+		if (noteBlocks(g, cuts, list.quick) || list.changed || cuts.length) await plugin.saveSettings();
 		result.quickList = list.quick;
 		const items: GeminiListItem[] = list.rows.map((row) => ({ ...row.item, pinned: row.archived !== false }));
 		const byId = new Map<string, GeminiListItem>(items.map((it) => [it.uuid, it]));
-		const odd = new OddChats();
+		// Chats saved by their link (#135): read each sync while the list leaves them out; one the
+		// list has again is synced from it, so its link is no longer needed.
+		const fetched = new Map<string, unknown[][]>();
+		const linked = g.linkedChats ?? [];
+		if (linked.some((id) => byId.has(id))) {
+			g.linkedChats = linked.filter((id) => !byId.has(id));
+			await plugin.saveSettings();
+		}
+		for (const id of g.linkedChats ?? []) {
+			progress('reading a Gemini chat saved by its link…');
+			let turns: unknown[][];
+			try {
+				turns = await a.chatTurns(id, wait);
+			} catch (e) {
+				if (!(e instanceof GeminiError) && !odd.skip(e, id)) throw e;
+				result.failed.push(`${geminiChatUrl(id, g.googleUser)} (saved by its link; Google would not open it)`);
+				continue;
+			}
+			const item = linkedItem(id, buildChat({ uuid: id, name: '', created_at: '', updated_at: '', pinned: false }, turns).turns);
+			if (!item) continue;
+			fetched.set(id, turns);
+			items.push(item);
+			byId.set(id, item);
+		}
 		await saveChats(plugin, items, g.index, folder, masterRaw(plugin.settings) !== undefined ? mirrorRaw(folder, masterRaw(plugin.settings)) : rawBase(g.rawFolder) ?? folder, async (item) => {
 			let chat;
 			try {
-				chat = buildChat(byId.get(item.uuid)!, await a.chatTurns(item.uuid, wait));
+				chat = buildChat(byId.get(item.uuid)!, fetched.get(item.uuid) ?? await a.chatTurns(item.uuid, wait));
 			} catch (e) {
 				// A chat Google will not open (e.g. deleted meanwhile) is skipped; anything else stops.
 				if (e instanceof GeminiError) return null;
@@ -127,7 +152,13 @@ export async function runGeminiSync(plugin: AIChatBridge, account: GeminiAccount
 		else if (skipped) result.linkSkipped = (e as Error).message;
 		else if (e instanceof StopError || e instanceof MassMissingError) result.stopped = e.message;
 		else if (e instanceof ShapeError) result.stopped = `Gemini's answer could not be verified (${e.message}). Google may have changed it, so nothing more was saved.`;
-		else if (e instanceof GeminiError) result.stopped = `Gemini refused the request (${e.message}).`;
+		else if (e instanceof GeminiError) {
+			// Google would not list even the newest chat below the pinned ones (#135): say which one it is.
+			const top = api?.listCuts.find((c) => !c.pinned && !c.after);
+			// Every place met in this run, the pinned ones too (one box each in the settings).
+			if (top && api && noteBlocks(g, api.listCuts, false)) await plugin.saveSettings();
+			result.stopped = top ? cutStop(e.message) : `Gemini refused the request (${e.message}).`;
+		}
 		else result.stopped = `Something went wrong while reading Gemini (${failureText(e)}).`;
 	} finally {
 		api?.close();

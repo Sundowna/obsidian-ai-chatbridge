@@ -909,7 +909,7 @@ async function testGeminiLoginCheck() {
 		opened.push(n);
 		if ((n ?? 0) >= accounts.length) throw new Error('no such account');
 		const id = accounts[n ?? 0]!;
-		return { accountId: async () => id, listChats: async () => [], close: () => undefined } as unknown as GeminiApi;
+		return { accountId: async () => id, listCuts: [], listChats: async () => [], close: () => undefined } as unknown as GeminiApi;
 	};
 	const realError = console.error;
 	console.error = () => undefined;
@@ -937,6 +937,7 @@ async function testGeminiLoginCheck() {
 		accounts = ['111'];
 		GeminiApi.connect = async () => ({
 			accountId: async () => '111',
+			listCuts: [],
 			listChats: async (_w: unknown, _p: unknown, settled?: (page: unknown[], pinned: boolean) => boolean) => { settled?.([], true); settled?.(chats, false); return chats; },
 			chatTurns: async () => { throw new ShapeError('odd turn'); },
 			close: () => undefined,
@@ -948,21 +949,21 @@ async function testGeminiLoginCheck() {
 		const many = await runGeminiSync(plugin, account);
 		expect('Gemini odd chat: the third odd chat in one run stops the sync', (many.stopped ?? '').includes('could not be verified'), many.stopped);
 
-		// #130: Google refused a later page of the chat list. The chats read so far are synced (here
-		// Google will not open them either, so they are skipped and named), the log says where the
-		// list stopped, and the next run reads the whole list again.
+		// #130, #135: Google would not list one chat. The chats read so far are synced (here Google
+		// will not open them either, so they are skipped and named), the log says which chat it is
+		// below, and the next run reads the whole list again.
 		chats = [item(1), item(2)];
 		account.web.listCatalog = undefined;
 		GeminiApi.connect = async () => ({
 			accountId: async () => '111',
-			listCut: { page: 21, message: "Couldn't load conversation. Try again. (1096)" },
+			listCuts: [{ pinned: false, after: item(9), message: "Couldn't load conversation. Try again. (1096)" }],
 			listChats: async (_w: unknown, _p: unknown, settled?: (page: unknown[], pinned: boolean) => boolean) => { settled?.([], true); settled?.(chats, false); return chats; },
 			chatTurns: async () => { throw new GeminiError(1167, "Couldn't load conversation. (1167)"); },
 			close: () => undefined,
 		} as unknown as GeminiApi);
 		const cut = await runGeminiSync(plugin, account);
 		expect('Gemini list refused (#130): the sync goes on with the chats read so far, not stopped', !cut.stopped && !cut.linkSkipped && cut.listed === 2 && cut.failed.join() === 'Odd 2,Odd 1', cut.stopped ?? cut.linkSkipped ?? cut.failed.join());
-		expect('Gemini list refused (#130): the log line names the page and Google\'s words; the whole list is read next run', (cut.listCut ?? '').includes('Google refused page 21') && (cut.listCut ?? '').includes('(1096)') && account.web.listCatalog?.stale === true, cut.listCut);
+		expect('Gemini list refused (#130, #135): the log line names the chat above the refused one (a link) and Google\'s words; the whole list is read next run', (cut.listCut ?? '').includes('right below [Odd 9](https://gemini.google.com/app/odd9)') &&(cut.listCut ?? '').includes('(1096)') && account.web.listCatalog?.stale === true, cut.listCut);
 	} finally {
 		GeminiApi.connect = connect;
 		console.error = realError;

@@ -118,11 +118,14 @@ export interface ListHolder {
  * `fileGone`: a saved note or raw file is missing, so the whole list is read and it comes back.
  * `wholeSecond`: the second list is short and always read to its end; a chat that left it is
  * then known at once (Gemini: unpinned), not at the next full read.
+ * `secondCut`: asked after the read; true when the second list stopped before its end this time
+ * (Gemini: a pinned chat Google will not list, #135). Its rows not read are then kept as they
+ * were, not taken as having left it.
  * The catalog on `holder` is replaced; `changed` says whether it needs saving.
  */
 export async function readList(
 	holder: ListHolder,
-	o: { scope: string; fileGone: boolean; now: number; wholeSecond?: boolean },
+	o: { scope: string; fileGone: boolean; now: number; wholeSecond?: boolean; secondCut?: () => boolean },
 	list: (settled: (page: ListItem[], second: boolean) => boolean) => Promise<unknown>,
 ): Promise<{ rows: CatalogRow[]; changed: boolean; quick: boolean }> {
 	const before = holder.listCatalog;
@@ -135,7 +138,7 @@ export async function readList(
 	});
 	const done = read.done();
 	let moved = false;
-	if (o.wholeSecond) {
+	if (o.wholeSecond && o.secondCut?.() !== true) {
 		for (const row of done.rows) {
 			if (row.archived === false || inSecond.has(row.item.uuid)) continue;
 			row.archived = false;

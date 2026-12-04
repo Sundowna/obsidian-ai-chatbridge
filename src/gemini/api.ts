@@ -29,7 +29,8 @@ const READ_CHAT = 'hNvQHb';
 /** Gems: [2, [lang], 0] = your own (AI memory), seen 2026-11-27. */
 const LIST_GEMS = 'CNgdBe';
 const ALLOWED = new Set([LIST_CHATS, READ_CHAT, LIST_GEMS]);
-const LIST_PAGE = 50;
+/** Chats per page of the list: 50, and after a refusal 10, then one at a time (#135). */
+const PAGE_SIZES = [50, 10, 1] as const;
 const TURN_PAGE = 20;
 const MAX_PAGES = 300; // a guard against an endless paging loop
 
@@ -49,8 +50,8 @@ export async function googleLogin(login: LoginRef, fallback: string | null): Pro
 const retryAfter = (headers: Record<string, string> | undefined): string => headers?.['retry-after'] ?? headers?.['Retry-After'] ?? '';
 
 export class GeminiApi {
-	/** Set by listChats when Google refused a later page of the list: where it stopped and why. */
-	listCut: { page: number; message: string } | null = null;
+	/** Set by listChats where Google would not list a chat: which list, the chat read just before it, and Google's words (#135). */
+	listCuts: ListCut[] = [];
 
 	private constructor(private readonly page: SitePage, private readonly source: ErrorSource, private readonly transport?: Transport, private readonly googleUser?: number, private readonly login?: LoginRef) {}
 
@@ -90,36 +91,67 @@ export class GeminiApi {
 	 */
 	async listChats(wait: () => Promise<void>, progress: (page: number) => void, settled?: (page: GeminiListItem[], pinned: boolean) => boolean): Promise<GeminiListItem[]> {
 		const byId = new Map<string, GeminiListItem>();
-		this.listCut = null;
+		this.listCuts = [];
 		let page = 0;
 		for (const pinned of [true, false]) {
 			let cursor: string | null = null;
 			const seen = new Set<string>();
-			do {
+			// Index into PAGE_SIZES: after a refusal the same place is asked for in smaller pages (#135).
+			let size = 0;
+			let single = 0;
+			let last: GeminiListItem | null = null;
+			let refusal: GeminiError | null = null;
+			for (;;) {
 				if (++page > MAX_PAGES) throw new StopError('The Gemini chat list did not end. Nothing was saved.');
 				progress(page);
 				await wait();
 				let payload: unknown;
 				try {
-					payload = await this.call(LIST_CHATS, [LIST_PAGE, cursor, [pinned ? 1 : 0, null, 1]]);
+					payload = await this.call(LIST_CHATS, [PAGE_SIZES[size], cursor, [pinned ? 1 : 0, null, 1]], false);
 				} catch (e) {
 					if (!(e instanceof GeminiError)) throw e;
-					// Google refused a later page of the (unpinned) list: "Couldn't load conversation. Try
-					// again. (1096)" around page 20 (#130). The chats read so far are synced, not thrown away.
-					// The pinned list is always read whole (an unpin shows from it), so there it still stops.
-					if (!pinned && cursor) {
-						this.listCut = { page, message: e.message };
-						break;
+					// Google refused this part of the list: "Couldn't load conversation. Try again. (1096)"
+					// (#130, #135). Ask for the same place again in smaller pages: a page Google sends whole
+					// goes on as before; one chat refused even alone is the chat Google will not list.
+					refusal ??= e;
+					if (size < PAGE_SIZES.length - 1) {
+						size++;
+						single = 0;
+						continue;
 					}
-					throw new GeminiError(e.code, `${e.message}, chat list page ${page}`);
+					const blocked = { pinned, after: last, message: e.message };
+					this.recordRefusal(e, blocked);
+					this.listCuts.push(blocked);
+					// The first chat of the unpinned list refused: nothing below the pinned chats can be
+					// read, so it stops (Google may be refusing the whole list), naming the place.
+					if (!pinned && !cursor) throw new GeminiError(e.code, `${e.message}, chat list page ${page}`);
+					// Elsewhere the chats read so far are synced; the other list is still read.
+					break;
 				}
 				const r = readListPage(payload, pinned);
 				for (const item of r.items) if (!byId.has(item.uuid)) byId.set(item.uuid, item);
-				if (settled?.(r.items, pinned) === true) break;
-				if (r.next && seen.has(r.next)) break;
+				if (r.items.length) last = r.items[r.items.length - 1]!;
+				// Read on in smaller pages past a refused place: it goes to the Error logs tab once, when
+				// a full page went through again (so the refused page was only refused once) or at the
+				// end of the list. Not when going back up to 50: the refused chat may still lie ahead.
+				const settle = (): void => {
+					if (refusal) this.recordRefusal(refusal, null);
+					refusal = null;
+				};
+				if (size === 0) settle();
+				if (settled?.(r.items, pinned) === true || (r.next && seen.has(r.next)) || !r.next) {
+					settle();
+					break;
+				}
 				cursor = r.next;
-				if (cursor) seen.add(cursor);
-			} while (cursor);
+				seen.add(cursor);
+				// A smaller page went through: the next is asked for one size up again; one at a time
+				// only after ten chats, so a refused chat among the next ten is found in ten calls.
+				if (size > 0 && (PAGE_SIZES[size] !== 1 || ++single >= 10)) {
+					size--;
+					single = 0;
+				}
+			}
 		}
 		return [...byId.values()];
 	}
@@ -173,8 +205,20 @@ export class GeminiApi {
 		throw new StopError('A Gemini chat did not end. Nothing more was saved.');
 	}
 
-	/** The single request used by everything above, sent by the page itself. */
-	private async call(rpcId: string, args: unknown[]): Promise<unknown> {
+	/**
+	 * Google's refusal of a part of the chat list, once in the Error logs tab: read on in smaller
+	 * pages (`blocked` null), or the one chat it will not list, with the chat just above it (#135).
+	 */
+	private recordRefusal(e: GeminiError, blocked: ListCut | null): void {
+		const where = !blocked ? 'read on in smaller pages' : `it will not list the chat ${cutPlace(blocked, this.googleUser)}`;
+		recordError(this.source, { service: 'Gemini', method: 'POST', url: `https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=${LIST_CHATS}`, status: 200, message: `Gemini refused ${LIST_CHATS}${e.code !== null ? ` (code ${e.code})` : ''}: ${e.message}; ${where}` });
+	}
+
+	/**
+	 * The single request used by everything above, sent by the page itself. `record` false: a
+	 * refusal inside a 200 answer is left to the caller to put in the Error logs tab.
+	 */
+	private async call(rpcId: string, args: unknown[], record = true): Promise<unknown> {
 		if (!ALLOWED.has(rpcId)) throw new StopError('Blocked a Gemini call the plugin does not use.');
 		// The page adds its own request token (`at`) and build values (`bl`, `f.sid`).
 		const prefix = this.googleUser === undefined ? '' : `/u/${this.googleUser}`;
@@ -205,7 +249,7 @@ export class GeminiApi {
 			return batchPayload(res.text, rpcId);
 		} catch (e) {
 			// Google's own refusal comes inside a 200 answer: it goes to the Error logs tab too (#130).
-			if (e instanceof GeminiError) recordError(this.source, { service: 'Gemini', method: 'POST', url: `https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=${rpcId}`, status: res.status, message: `Gemini refused ${rpcId}${e.code !== null ? ` (code ${e.code})` : ''}: ${e.message}` });
+			if (e instanceof GeminiError && record) recordError(this.source, { service: 'Gemini', method: 'POST', url: `https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=${rpcId}`, status: res.status, message: `Gemini refused ${rpcId}${e.code !== null ? ` (code ${e.code})` : ''}: ${e.message}` });
 			throw e;
 		}
 	}
@@ -222,4 +266,43 @@ export function pictureUrl(url: string): string | null {
 	if (u.protocol !== 'https:' || u.host !== 'lh3.googleusercontent.com' || u.username || u.password) return null;
 	const m = /^\/(gg|rd-gg)\/([\w-]+)(?:=[\w-]*)?$/.exec(u.pathname);
 	return m ? `https://lh3.googleusercontent.com/${m[1]}/${m[2]}=s0` : null;
+}
+
+/** Where Google stopped the chat list (#135): the list, the chat read just before the refused one (null: the list's first), Google's words. */
+export interface ListCut {
+	pinned: boolean;
+	after: GeminiListItem | null;
+	message: string;
+}
+
+/** A chat's own page on gemini.google.com (for the Nth Google account in the browser, /u/N/). */
+export function geminiChatUrl(id: string, googleUser?: number): string {
+	return `${geminiBase(googleUser)}/app/${id.replace(/^c_/, '')}`;
+}
+
+/**
+ * The chat ID in a link to a Gemini chat, as the chat list names it (c_…), or null. Takes the
+ * address from the browser (gemini.google.com/app/<id>, also under /u/N/ or a Gem's /gem/<gem>/<id>)
+ * or the ID alone.
+ */
+export function chatIdFromLink(text: string): string | null {
+	const s = text.trim();
+	if (/^c_[0-9a-f]{8,64}$/.test(s)) return s;
+	if (/^[0-9a-f]{8,64}$/.test(s)) return `c_${s}`;
+	let u: URL;
+	try {
+		u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+	} catch {
+		return null;
+	}
+	if (u.hostname !== 'gemini.google.com') return null;
+	const m = /^(?:\/u\/\d+)?\/(?:app|gem\/[\w-]+)\/([0-9a-f]{8,64})\/?$/.exec(u.pathname);
+	return m ? `c_${m[1]}` : null;
+}
+
+/** "right below "Title" (link) in your pinned chats" and the like, for the log and the Error logs tab. */
+export function cutPlace(cut: ListCut, googleUser?: number): string {
+	const list = cut.pinned ? 'your pinned chats' : "Gemini's chat list";
+	if (!cut.after) return `at the top of ${list}`;
+	return `right below "${cut.after.name}" (${geminiChatUrl(cut.after.uuid, googleUser)}, last active ${cut.after.updated_at.slice(0, 10)}) in ${list}`;
 }
