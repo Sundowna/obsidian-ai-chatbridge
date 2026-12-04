@@ -1071,6 +1071,26 @@
 	padding-inline-start: var(--size-4-5);
 }
 
+/* A Gemini chat Google leaves out of the list (#135). */
+.ccs-list-block {
+	padding: 10px 12px;
+	margin: 8px 0;
+	border: 1px solid var(--text-warning);
+	border-radius: var(--radius-m);
+	background: rgba(var(--color-orange-rgb), 0.1);
+}
+
+.ccs-list-block-icon {
+	display: inline-flex;
+	vertical-align: text-bottom;
+	margin-inline-end: 6px;
+	color: var(--text-warning);
+}
+
+.ccs-list-block-fix {
+	margin-top: 4px;
+}
+
 /* Error logs tab. */
 .ccs-errorlog-warning {
 	display: flex;

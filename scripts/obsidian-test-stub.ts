@@ -33,10 +33,17 @@ export function fakeEl(): Record<string, unknown> {
 		setAttr: () => undefined,
 		removeAttribute: () => undefined,
 		addEventListener: () => undefined,
-		createDiv: () => fakeEl(),
-		createSpan: () => fakeEl(),
-		createEl: () => fakeEl(),
+		createDiv: (o?: { text?: string }) => child(o),
+		createSpan: (o?: { text?: string }) => child(o),
+		createEl: (_tag?: string, o?: { text?: string }) => child(o),
 	};
+	/** A child element, kept in `children` with its text so a test can read what a row shows. */
+	function child(o?: { text?: string }): Record<string, unknown> {
+		const c = fakeEl();
+		if (o?.text) (c.setText as (t: string) => void)(o.text);
+		(el.children as unknown[]).push(c);
+		return c;
+	}
 	return el;
 }
 
@@ -47,6 +54,8 @@ export class Setting {
 	buttons: { text: string; cta: boolean; click?: () => unknown }[] = [];
 	settingEl = fakeEl();
 	infoEl = fakeEl();
+	nameEl = fakeEl();
+	descEl = fakeEl();
 	/** Every row made so far, newest last, so a test can read the one a panel just drew. */
 	static made: Setting[] = [];
 	constructor(_el?: unknown) { Setting.made.push(this); }
@@ -71,6 +80,7 @@ export class Setting {
 export class Modal {}
 export class SuggestModal {}
 export class TextComponent {}
+export class DropdownComponent {}
 export const setIcon = () => undefined;
 export const normalizePath = (path: string) => path.replace(/\\/g, '/');
 /** A test may answer requests itself; without it every request fails. */

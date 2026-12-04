@@ -7,7 +7,7 @@ import { chatPictures, generatedAsLinks, imagesAsLinks, renderGeminiTranscript, 
 import { promptFileId, readPrompt, readPromptList, studioPictureBytes } from '../src/studio/wire';
 import { normalizeSettings } from '../src/migrate';
 import { ShapeError } from '../src/schema';
-import { TFile } from 'obsidian';
+import { fakeEl, Setting, TFile } from 'obsidian';
 import { emptyResult, fileGone, geminiFromRaw, googleAccountId, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, writeLog, type Saved } from '../src/gemini/save';
 import type { GeminiChat, StudioPrompt } from '../src/gemini/types';
 import { MassMissingError } from '../src/missing-guard';
@@ -19,7 +19,13 @@ import { TRAP_TEXT, trapChecks } from './note-text-cases';
 import { pictureUrl } from '../src/gemini/api';
 import { chatPictures, studioPictures } from '../src/gemini/transcript';
 import { isLinkImage, isLinkTarget } from '../src/link/sites';
-import { GeminiApi } from '../src/gemini/api';
+import { chatIdFromLink, GeminiApi, geminiChatUrl } from '../src/gemini/api';
+import { cutLog, linkedItem, noteBlocks } from '../src/gemini/list-block';
+import type { ListCut } from '../src/gemini/api';
+import { runGeminiSync } from '../src/gemini/sync';
+import type AIChatBridge from '../src/main';
+import { addLinkedChat, geminiBlockRows, geminiLinkRow } from '../src/ui/gemini-link';
+import type { PanelContext } from '../src/ui/fields';
 import { StudioApi } from '../src/studio/api';
 import { FULL_LIST_EVERY, listFailed, readList, type ListHolder } from '../src/quick-list';
 import { errorEntries, initErrorLog } from '../src/error-log';
@@ -445,8 +451,10 @@ function reasoningSwitch() {
 }
 
 /**
- * #130: Google refuses a later page of the chat list ("Couldn't load conversation. Try again. (1096)",
- * seen around page 20). The real listChats and call(), on a fake page that answers like Google.
+ * #130, #135: Google will not list one chat ("Couldn't load conversation. Try again. (1096)"), so
+ * any page that holds it is refused. The real listChats and call(), on a fake page that answers like
+ * Google: the same place is asked for in smaller pages, the refused chat is found, and the chats
+ * read up to it are kept.
  */
 async function listRefused() {
 	await initErrorLog({} as never, undefined, 'test');
@@ -455,37 +463,210 @@ async function listRefused() {
 	const refusal = `)]}'\n\n1\n${JSON.stringify([['wrb.fr', 'MaZiqc', null, null, null, [5, null, [['type.googleapis.com/assistant.boq.bard.application.BardErrorInfo', [1096, null, "Couldn't load conversation. Try again. (1096)"]]]], 'generic']])}\n`;
 	const pinnedRows = Array.from({ length: 60 }, (_, i) => gid(900 + i));
 	const restRows = Array.from({ length: 120 }, (_, i) => gid(120 - i));
-	let refuse = (_pinned: boolean, _from: number): boolean => false;
+	// The chat Google will not list: [pinned list?, its place]. `flaky`: refuse the next N calls whatever they ask.
+	let blocked: [boolean, number] | null = null;
+	let flaky = 0;
+	const asked: number[] = [];
 	const page = {
 		close: () => undefined,
 		call: async (req: { body: string }) => {
 			const args = JSON.parse((JSON.parse(new URLSearchParams(req.body).get('f.req')!) as string[][][])[0]![0]![1]!) as unknown[];
+			const size = args[0] as number;
 			const pinned = (args[2] as number[])[0] === 1;
 			const from = args[1] ? Number(args[1]) : 0;
-			if (refuse(pinned, from)) return { status: 200, text: refusal, headers: {} };
+			asked.push(size);
+			if (flaky > 0) {
+				flaky--;
+				return { status: 200, text: refusal, headers: {} };
+			}
+			if (blocked && blocked[0] === pinned && blocked[1] >= from && blocked[1] < from + size) return { status: 200, text: refusal, headers: {} };
 			const rows = pinned ? pinnedRows : restRows;
-			const next = from + 50 < rows.length ? String(from + 50) : null;
-			return { status: 200, text: reply('MaZiqc', [null, next, rows.slice(from, from + 50).map((id, i) => [id, `Chat ${id}`, null, null, null, at(1767225600 + 100_000 - from - i)])]), headers: {} };
+			const next = from + size < rows.length ? String(from + size) : null;
+			return { status: 200, text: reply('MaZiqc', [null, next, rows.slice(from, from + size).map((id, i) => [id, `Chat ${id}`, null, null, null, at(1767225600 + 100_000 - from - i)])]), headers: {} };
 		},
 	};
 	const source = { provider: 'gemini', accountId: 'list-refused' } as const;
 	const api = new (GeminiApi as unknown as new (page: unknown, source: unknown) => GeminiApi)(page, source);
+	const entries = () => errorEntries(source).filter((e) => e.message.includes('MaZiqc'));
+	// The entries added since `before` entries were there (the tab lists the newest first).
+	const since = (before: number) => entries().slice(0, entries().length - before);
 
-	refuse = (pinned, from) => !pinned && from === 100;
+	blocked = [false, 103];
+	asked.length = 0;
+	let before = entries().length;
 	const items = await api.listChats(none, () => undefined);
-	expect('list refused (#130): a later page of the list refused keeps the chats read so far and says where it stopped', items.length === 160 && api.listCut?.page === 5 && api.listCut.message.includes('(1096)'), JSON.stringify(api.listCut));
-	expect('list refused (#130): Google\'s refusal is in the Error logs tab, with its code', errorEntries(source).some((e) => e.message.includes('MaZiqc') && e.message.includes('code 1096') && e.status === 200));
+	const cut = api.listCuts[0];
+	expect('list refused (#135): the chats up to the one Google will not list are kept, the pinned ones too', items.length === 60 + 103 && api.listCuts.length === 1, `${items.length} ${JSON.stringify(api.listCuts)}`);
+	expect('list refused (#135): the refused chat is found, after the chat just above it', cut?.pinned === false && cut.after?.uuid === restRows[102] && cut.message.includes('(1096)'), JSON.stringify(cut));
+	expect('list refused (#135): the place is asked for in pages of 10, then one at a time', asked.join(',') === '50,50,50,50,50,10,1,1,1,1', asked.join(','));
+	const logged = since(before);
+	expect('list refused (#135): one Error logs entry, with the code and the link of the chat above it', logged.length === 1 && logged[0]!.message.includes('code 1096') && logged[0]!.message.includes(`https://gemini.google.com/app/${restRows[102]!.slice(2)}`) && logged[0]!.status === 200, JSON.stringify(logged.map((e) => e.message)));
 
-	refuse = () => false;
+	blocked = null;
+	flaky = 1;
+	asked.length = 0;
+	before = entries().length;
+	const flakyRead = await api.listChats(none, () => undefined);
+	expect('list refused (#135): a page refused once and sent in smaller pages reads the whole list, no cut', flakyRead.length === 180 && api.listCuts.length === 0 && asked.slice(0, 3).join(',') === '50,10,50', asked.join(','));
+	expect('list refused (#135): that refusal is in the Error logs tab once, as read on in smaller pages', since(before).length === 1 && since(before)[0]!.message.includes('read on in smaller pages'));
+
+	blocked = [true, 55];
+	const pinnedCut = await api.listChats(none, () => undefined);
+	expect('list refused (#135): a pinned chat Google will not list cuts the pinned chats there; the rest of the list is read whole', pinnedCut.length === 55 + 120 && api.listCuts.length === 1 && api.listCuts[0]!.pinned && api.listCuts[0]!.after?.uuid === pinnedRows[54], JSON.stringify(api.listCuts));
+
+	blocked = [true, 0];
+	const firstPinned = await api.listChats(none, () => undefined);
+	expect('list refused (#135): the first pinned chat refused: no pinned chats, the rest read whole', firstPinned.length === 120 && api.listCuts[0]?.pinned === true && api.listCuts[0].after === null, JSON.stringify(api.listCuts));
+
+	blocked = null;
 	const whole = await api.listChats(none, () => undefined);
-	expect('list refused (#130): the next whole read forgets the earlier cut', whole.length === 180 && api.listCut === null);
+	expect('list refused (#130): the next whole read forgets the earlier cut', whole.length === 180 && api.listCuts.length === 0);
 
-	for (const [what, rule] of [['the first page of the list', (p: boolean, f: number) => !p && f === 0], ['a later page of the pinned list', (p: boolean, f: number) => p && f === 50]] as const) {
-		refuse = rule;
-		let stopped: unknown = null;
-		try { await api.listChats(none, () => undefined); } catch (e) { stopped = e; }
-		expect(`list refused (#130): ${what} refused still stops, naming the page`, stopped instanceof GeminiError && stopped.code === 1096 && /chat list page \d+$/.test(stopped.message), stopped instanceof Error ? stopped.message : String(stopped));
+	blocked = [false, 0];
+	let stopped: unknown = null;
+	try { await api.listChats(none, () => undefined); } catch (e) { stopped = e; }
+	expect('list refused (#130): the first chat below the pinned ones refused still stops, naming the page', stopped instanceof GeminiError && stopped.code === 1096 && /chat list page \d+$/.test(stopped.message), stopped instanceof Error ? stopped.message : String(stopped));
+	expect('list refused (#135): that stop still says where (the newest chat that is not pinned)', api.listCuts.length === 1 && !api.listCuts[0]!.pinned && api.listCuts[0]!.after === null, JSON.stringify(api.listCuts));
+}
+
+/** #135: a chat saved by its link, the log's words for a cut, and what the settings remember. */
+function chatLinks() {
+	const id = 'c_1a2b3c4d5e6f7a8b';
+	for (const link of ['https://gemini.google.com/app/1a2b3c4d5e6f7a8b', 'gemini.google.com/app/1a2b3c4d5e6f7a8b?hl=en', '  https://gemini.google.com/u/1/app/1a2b3c4d5e6f7a8b  ', 'https://gemini.google.com/gem/coding-partner/1a2b3c4d5e6f7a8b', '1a2b3c4d5e6f7a8b', id]) {
+		expect(`chat link (#135): ${link.trim()} names the chat`, chatIdFromLink(link) === id, String(chatIdFromLink(link)));
 	}
+	for (const link of ['https://gemini.google.com/app', 'https://evil.example/app/1a2b3c4d5e6f7a8b', 'https://gemini.google.com/app/NOT-HEX', 'https://gemini.google.com/share/1a2b3c4d5e6f', 'hello', '']) {
+		expect(`chat link (#135): "${link}" is not a chat link`, chatIdFromLink(link) === null, String(chatIdFromLink(link)));
+	}
+	expect('chat link (#135): a chat\'s page, also for the second Google account in the browser', geminiChatUrl(id) === 'https://gemini.google.com/app/1a2b3c4d5e6f7a8b' && geminiChatUrl(id, 1) === 'https://gemini.google.com/u/1/app/1a2b3c4d5e6f7a8b');
+
+	const above = { uuid: 'c_00000aaa', name: 'Plan [draft]\nnotes', created_at: '2026-11-01T10:00:00.000Z', updated_at: '2026-11-30T10:00:00.000Z', pinned: false };
+	const log = cutLog({ pinned: false, after: above, message: "Couldn't load conversation. Try again. (1096)" });
+	expect('cut log (#135): names the chat above it as a link, with its date, and says what to do', log.includes('[Plan (draft) notes](https://gemini.google.com/app/00000aaa)') && log.includes('last active 2026-11-30') && log.includes('Pin that chat in Gemini') && log.includes('Save a chat by its link') && log.includes('(1096)'), log);
+	expect('cut log (#135): a pinned chat says unpin, and which list', cutLog({ pinned: true, after: above, message: 'x' }).includes('Unpin that chat') && cutLog({ pinned: true, after: null, message: 'x' }).includes('the first of your pinned chats'));
+	expect('cut log (#135): the newest chat that is not pinned', cutLog({ pinned: false, after: null, message: 'x' }).includes("the newest chat in Gemini's chat list that is not pinned"));
+
+	const g = normalizeSettings({}).settings.gemini[0]!.web;
+	const now = new Date('2026-12-04T09:00:00.000Z');
+	expect('blocked chat (#135): a cut is remembered for the settings, with the chat above it', noteBlocks(g, [{ pinned: false, after: above, message: 'm' }], false, now) && g.listBlocks?.[0]?.afterId === 'c_00000aaa' && g.listBlocks[0].afterTitle === above.name && g.listBlocks[0].seen === now.toISOString(), JSON.stringify(g.listBlocks));
+	expect('blocked chat (#135): a quick read (which stops before it) keeps it', !noteBlocks(g, [], true) && g.listBlocks?.length === 1);
+	expect('blocked chat (#135): a whole read without a cut forgets it', noteBlocks(g, [], false) && g.listBlocks === undefined && !noteBlocks(g, [], false));
+
+	const turnAt = (prompt: string, createdAt: string) => ({ id: 'r', createdAt, prompt, answer: 'a' }) as unknown as GeminiChat['turns'][number];
+	const item = linkedItem(id, [turnAt('\n  How do tides work?\nmore', '2026-10-01T08:00:00.000Z'), turnAt('and?', '2026-10-02T08:00:00.000Z')]);
+	expect('linked chat (#135): named after its first message, dated by its first and last turn', item?.name === 'How do tides work?' && item.created_at === '2026-10-01T08:00:00.000Z' && item.updated_at === '2026-10-02T08:00:00.000Z' && item.uuid === id && !item.pinned, JSON.stringify(item));
+	expect('linked chat (#135): a long first message is shortened, no turns gives nothing', linkedItem(id, [turnAt('x'.repeat(80), '2026-10-01T08:00:00.000Z')])?.name === `${'x'.repeat(59)}…` && linkedItem(id, []) === null);
+}
+
+/**
+ * #135 through the real runGeminiSync on a fake vault: where Google stopped the list is in the
+ * log (the chat above it as a link) and remembered for the settings; a chat saved by its link is
+ * read and saved while the list leaves it out, and dropped from the links once the list has it.
+ */
+async function blockedSync() {
+	const { settings } = normalizeSettings({ gemini: [{ id: 'g1', label: 'Home', web: { folder: 'G/Chat' } }] });
+	settings.delaySeconds = 0;
+	const account = settings.gemini[0]!;
+	const g = account.web;
+	const { files, vault } = fakeVault();
+	const plugin = { app: { vault, secretStorage: { getSecret: () => null }, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile: async () => undefined } }, settings, saveSettings: async () => undefined } as unknown as AIChatBridge;
+	const listed = { uuid: 'c_0000aaaa', name: 'Above it', created_at: '2026-11-01T10:00:00.000Z', updated_at: '2026-11-30T10:00:00.000Z', pinned: false };
+	const linkedId = 'c_1a2b3c4d5e6f7a8b';
+	let chats = [listed];
+	let cuts: ListCut[] = [];
+	let stopList = false;
+	let refuseLinked = false;
+	const reads: string[] = [];
+	const connect = GeminiApi.connect;
+	GeminiApi.connect = async () => ({
+		accountId: async () => '',
+		get listCuts() { return cuts; },
+		listChats: async (_w: unknown, _p: unknown, settled?: (page: unknown[], pinned: boolean) => boolean) => {
+			if (stopList) throw new GeminiError(1096, "Couldn't load conversation. Try again. (1096), chat list page 3");
+			settled?.([], true);
+			settled?.(chats, false);
+			return chats;
+		},
+		chatTurns: async (id: string) => {
+			reads.push(id);
+			if (id === linkedId && refuseLinked) throw new GeminiError(1167, "Couldn't load conversation. (1167)");
+			return id === linkedId ? [turn('r2', 1767225700, 'and the moon?', 'Yes.'), turn('r1', 1767225600, 'How do tides work?', 'The moon.')] : [turn('r1', 1767225600, 'Hi', 'Hello.')];
+		},
+		picture: async () => null,
+		close: () => undefined,
+	} as unknown as GeminiApi);
+	const log = () => files.get(settings.logPath) ?? '';
+	try {
+		cuts = [{ pinned: false, after: listed, message: "Couldn't load conversation. Try again. (1096)" }];
+		g.linkedChats = [linkedId];
+		const r1 = await runGeminiSync(plugin, account);
+		expect('blocked sync (#135): the sync goes on with the chats read so far', !r1.stopped && g.index[listed.uuid] !== undefined, r1.stopped);
+		expect('blocked sync (#135): the log names the chat above the refused one as a link and says what to do', log().includes('[Above it](https://gemini.google.com/app/0000aaaa)') && log().includes('Pin that chat in Gemini'), log());
+		expect('blocked sync (#135): the place is remembered for the settings; the whole list is read next run', g.listBlocks?.[0]?.afterId === listed.uuid && g.listBlocks[0].afterTitle === 'Above it' && g.listCatalog?.stale === true, JSON.stringify(g.listBlocks));
+		const linkedEntry = g.index[linkedId];
+		expect('chat by link (#135): a chat left out of the list is saved from its link, named after its first message', !!linkedEntry && linkedEntry.md.includes('How do tides work') && files.has(linkedEntry.md) && (files.get(linkedEntry.md) ?? '').includes('The moon.') && reads.filter((id) => id === linkedId).length === 1, `${linkedEntry?.md} reads=${reads.join()}`);
+		expect('chat by link (#135): it stays a linked chat while the list leaves it out', g.linkedChats?.join() === linkedId);
+
+		refuseLinked = true;
+		cuts = [];
+		const r2 = await runGeminiSync(plugin, account);
+		expect('chat by link (#135): a linked chat Google will not open is named in the log, the sync goes on', !r2.stopped && r2.failed.some((f) => f.includes('https://gemini.google.com/app/1a2b3c4d5e6f7a8b') && f.includes('saved by its link')), r2.failed.join() + (r2.stopped ?? ''));
+		expect('blocked sync (#135): a whole read without a stop forgets the place', g.listBlocks === undefined, JSON.stringify(g.listBlocks));
+
+		refuseLinked = false;
+		chats = [listed, { uuid: linkedId, name: 'Tides', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:01:40.000Z', pinned: false }];
+		await runGeminiSync(plugin, account);
+		expect('chat by link (#135): once the list has the chat again, its link is no longer kept', (g.linkedChats ?? []).length === 0, JSON.stringify(g.linkedChats));
+
+		stopList = true;
+		cuts = [{ pinned: false, after: null, message: "Couldn't load conversation. Try again. (1096)" }];
+		const r4 = await runGeminiSync(plugin, account);
+		expect('blocked sync (#135): the newest chat below the pinned ones refused stops the sync and says which chat', (r4.stopped ?? '').includes("the newest chat in Gemini's chat list that is not pinned") && (r4.stopped ?? '').includes('chat list page 3') && g.listBlocks?.[0]?.afterId === undefined && g.listBlocks?.[0]?.pinned === false, r4.stopped);
+	} finally {
+		GeminiApi.connect = connect;
+	}
+}
+
+/** #135 in the account's settings: the box naming the chat Google leaves out, and "Save a chat by its link". */
+function blockedSettings() {
+	const { settings } = normalizeSettings({ gemini: [{ id: 'g1', label: 'Home', web: { folder: 'G' } }] });
+	const account = settings.gemini[0]!;
+	const ctx = { app: {}, plugin: { settings }, refresh: () => undefined } as unknown as PanelContext;
+	const texts = (row: Setting) => (row.descEl.children as { getText: () => string }[]).map((c) => c.getText());
+	const draw = (fn: () => void): Setting[] => {
+		const from = Setting.made.length;
+		fn();
+		return Setting.made.slice(from);
+	};
+
+	expect('settings (#135): no box while Google lists every chat', draw(() => geminiBlockRows(ctx, fakeEl() as never, account)).length === 0);
+	account.web.googleUser = 1;
+	account.web.listBlocks = [{ pinned: false, afterId: 'c_0000aaaa', afterTitle: 'Above it', afterActive: '2026-11-30T10:00:00.000Z', message: "Couldn't load conversation. Try again. (1096)", seen: '2026-12-04T09:00:00.000Z' }];
+	const [box] = draw(() => geminiBlockRows(ctx, fakeEl() as never, account));
+	const shown = box ? texts(box).join(' | ') : '';
+	expect('settings (#135): the box names the chat above the refused one and says what to do', !!box && box.name === 'Google leaves one chat out of the list' && shown.includes('right below "Above it"') && shown.includes('pin it there') && shown.includes('(1096)') && (box.settingEl.hasClass as (c: string) => boolean)('ccs-list-block'), `${box?.name} | ${shown}`);
+	const opened: string[] = [];
+	const realWindow = (globalThis as { window?: unknown }).window;
+	(globalThis as { window?: unknown }).window = { open: (u: string) => void opened.push(u) };
+	try {
+		box?.buttons.find((b) => b.text === 'Open the chat above it')?.click?.();
+	} finally {
+		(globalThis as { window?: unknown }).window = realWindow;
+	}
+	expect('settings (#135): "Open the chat above it" opens it in Gemini, for this Google account', opened.join() === 'https://gemini.google.com/u/1/app/0000aaaa', opened.join());
+	expect('settings (#135): the box offers to save a chat by its link, as its main button', box?.buttons.some((b) => b.text === 'Add…' && b.cta) === true, JSON.stringify(box?.buttons));
+	account.web.listBlocks = [{ pinned: false, message: 'm', seen: '2026-12-04T09:00:00.000Z' }, { pinned: true, afterId: 'c_0000bbbb', afterTitle: 'Pinned one', message: 'm', seen: '2026-12-04T09:00:00.000Z' }];
+	const [top, pinned] = draw(() => geminiBlockRows(ctx, fakeEl() as never, account));
+	expect('settings (#135): the newest chat that is not pinned: no chat above it to open', !!top && texts(top).join().includes('newest chat') && !top.buttons.some((b) => b.text === 'Open the chat above it'), top ? texts(top).join(' | ') : '');
+	expect('settings (#135): a pinned chat says so', pinned?.name === 'Google leaves one pinned chat out of the list' && texts(pinned).join().includes('"Pinned one"'), pinned ? `${pinned.name} | ${texts(pinned).join()}` : '');
+
+	const [plain] = draw(() => geminiLinkRow(ctx, fakeEl() as never, account));
+	expect('settings (#135): "Save a chat by its link" is always there', plain?.name === 'Save a chat by its link' && plain.buttons.some((b) => b.text === 'Add…') && !plain.desc.includes('saved by'), plain?.desc);
+	expect('link dialog (#135): an address that is not a Gemini chat is refused with a hint', addLinkedChat(account, 'https://example.com/x')?.includes('https://gemini.google.com/app/') === true && account.web.linkedChats === undefined);
+	expect('link dialog (#135): the address of a chat is added', addLinkedChat(account, 'https://gemini.google.com/app/1a2b3c4d5e6f7a8b') === null && account.web.linkedChats?.join() === 'c_1a2b3c4d5e6f7a8b');
+	expect('link dialog (#135): the same chat twice is refused', addLinkedChat(account, 'gemini.google.com/app/1a2b3c4d5e6f7a8b') === 'This chat is already saved by its link.' && account.web.linkedChats?.length === 1);
+	const [counted] = draw(() => geminiLinkRow(ctx, fakeEl() as never, account));
+	expect('settings (#135): the row says how many chats are saved by their link', counted?.desc.endsWith('1 chat is saved by its link.') === true, counted?.desc);
 }
 
 /** Pictures Gemini made: saved beside the chat, shown in the note (pictureUrl, chatPictures, saveChats). */
@@ -708,6 +889,9 @@ async function main() {
 	await saveLoop();
 	await quickLists();
 	await listRefused();
+	chatLinks();
+	await blockedSync();
+	blockedSettings();
 	reasoningSwitch();
 	textAsWritten();
 	await geminiPictures();
