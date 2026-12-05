@@ -420,6 +420,7 @@
 	"settings.fields.content.download.desc": "AI 创建的文件放入 Artifacts/，你上传的文件放入 Attachments/，都位于对话旁边。",
 	"settings.fields.content.download.name": "下载文件和图片",
 	"settings.fields.content.pasted.desc": "你粘贴到 claude.ai 中的文本（“Pasted”卡片）以及你添加的文本文件。不超过 5 行的内容总是放入笔记中。更长的内容：作为 Attachments/ 中的文件，并附带其前 5 行的链接（关闭“下载文件”时全部放入笔记），或者全部放入笔记。已保存的笔记会在下次同步时更改。",
+	"settings.fields.content.pasted.descChatgpt": "你粘贴到 ChatGPT 的长文本,ChatGPT 会把它存为“Pasted text”文件。它会作为笔记保存到 Attachments/,以便搜索能找到,并在聊天笔记中显示前 5 行或全部内容。已保存的笔记会在下次同步时更新。",
 	"settings.fields.content.pasted.file": "文件，附 5 行预览",
 	"settings.fields.content.pasted.name": "较长的粘贴文本",
 	"settings.fields.content.pasted.note": "全部放入笔记",

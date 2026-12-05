@@ -434,6 +434,7 @@
 	"settings.fields.content.download.desc": "Az MI által létrehozott fájlok az Artifacts/, az Ön által feltöltöttek az Attachments/ mappába kerülnek, a csevegés mellé.",
 	"settings.fields.content.download.name": "Fájlok és képek letöltése",
 	"settings.fields.content.pasted.desc": "A claude.ai-ba beillesztett szöveg (\"Pasted\" kártyák) és a hozzáadott szövegfájlok. Legfeljebb 5 sor mindig a jegyzetbe kerül. A hosszabbak: fájl az Attachments/ mappában, az első 5 sorával hivatkozva (a teljes szöveg a jegyzetben, amíg a Fájlok letöltése ki van kapcsolva), vagy a teljes szöveg a jegyzetben. A már mentett jegyzetek a következő szinkronizáláskor módosulnak.",
+	"settings.fields.content.pasted.descChatgpt": "A ChatGPT-be beillesztett hosszú szöveg, amelyet a ChatGPT „Pasted text” fájlként tárol. Jegyzetként kerül az Attachments/ mappába, így a keresés megtalálja, és a csevegés jegyzetében az első 5 sora vagy a teljes szöveg látszik. A már mentett jegyzetek a következő szinkronizáláskor változnak.",
 	"settings.fields.content.pasted.file": "Fájl, 5 soros előnézettel",
 	"settings.fields.content.pasted.name": "Hosszú beillesztett szöveg",
 	"settings.fields.content.pasted.note": "Teljes szöveg a jegyzetben",

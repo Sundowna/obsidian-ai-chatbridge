@@ -462,6 +462,7 @@
 	"settings.fields.content.download.desc": "Pliki utworzone przez AI trafiają do Artifacts/, pliki przesłane przez ciebie do Attachments/, obok czatu.",
 	"settings.fields.content.download.name": "Pobieraj pliki i obrazy",
 	"settings.fields.content.pasted.desc": "Tekst wklejony do claude.ai (karty „Pasted”) i dodane pliki tekstowe. Do 5 wierszy zawsze trafia do notatki. Dłuższe: plik w Attachments/, podlinkowany z pierwszymi 5 wierszami (całość w notatce, gdy „Pobieraj pliki i obrazy” jest wyłączone), albo całość w notatce. Już zapisane notatki zmienią się przy następnej synchronizacji.",
+	"settings.fields.content.pasted.descChatgpt": "Długi tekst wklejony do ChatGPT, który ChatGPT przechowuje jako plik „Pasted text”. Zapisuje się jako notatka w Attachments/, więc wyszukiwanie go znajdzie, a w notatce czatu widać jego pierwsze 5 wierszy albo całość. Już zapisane notatki zmienią się przy następnej synchronizacji.",
 	"settings.fields.content.pasted.file": "Plik z 5-wierszowym podglądem",
 	"settings.fields.content.pasted.name": "Długi wklejony tekst",
 	"settings.fields.content.pasted.note": "Całość w notatce",

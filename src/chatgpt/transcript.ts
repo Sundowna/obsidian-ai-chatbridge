@@ -4,7 +4,8 @@
 
 import { cleanSources, galleryLine, sourcesCallout, type WebSource } from '../tool-content';
 import { localDateTime, modelProperty } from '../naming';
-import { fallbackMarkdown, imageParts, pointerId, sandboxKey, sandboxLinks } from './files';
+import { fallbackMarkdown, imageParts, isPaste, pointerId, sandboxKey, sandboxLinks } from './files';
+import { fitsInline, PASTE_PREVIEW_LINES, pastedLines, type PasteMode } from '../files';
 import { isFileId } from './schema';
 import type { GptChat, GptMessage, GptPart } from './types';
 import { citeSources, formatCites, type CiteSources } from './cites';
@@ -111,7 +112,30 @@ function reasoningCallout(thoughts: unknown): string {
 	return lines.length ? ['> [!note]- Reasoning', ...lines.map((l) => (l ? `> ${l}` : '>'))].join('\n') : '';
 }
 
-function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, showReasoning = false, downloading = false): Piece[] {
+const quoted = (lines: string[]): string[] => lines.map((l) => (l ? `> ${l}` : '>'));
+
+/**
+ * A long paste saved as a note (issue #143), shown like a claude.ai paste: a quote linking the
+ * file with its line count and first 5 lines, or all of it with "note" (or when it fits).
+ */
+function pasteLines(name: string, path: string, text: string, mode: PasteMode): string {
+	const lines = pastedLines(text);
+	const link = `[[${path}|${name.replace(/[[|\]]/g, '')}]]`;
+	if (fitsInline(text)) return [`> [!quote] ${link}`, ...quoted(lines)].join('\n');
+	const head = `> [!quote] ${link} (${lines.length} lines)`;
+	if (mode === 'note') return [head, ...quoted(lines)].join('\n');
+	return [head, ...quoted(lines.slice(0, PASTE_PREVIEW_LINES)), '> …'].join('\n');
+}
+
+interface PieceOptions {
+	showReasoning: boolean;
+	downloading: boolean;
+	pasteTexts: Map<string, string>;
+	pasteMode: PasteMode;
+}
+
+function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, o: PieceOptions): Piece[] {
+	const { showReasoning, downloading } = o;
 	const out: Piece[] = [];
 	const c = m.content;
 	const role = m.author.role;
@@ -180,7 +204,9 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 			for (const a of Array.isArray(m.metadata?.attachments) ? m.metadata.attachments : []) {
 				if (!a?.id || shown.has(a.id)) continue;
 				const path = filePaths.get(a.id);
-				if (path) out.push({ kind: 'text', md: IMAGE_EXT.test(path) ? `![[${path}]]` : `📎 [[${path}|${a.name ?? 'file'}]]` });
+				const pasted = path && isPaste(a) ? o.pasteTexts.get(a.id) : undefined;
+				if (path && pasted !== undefined) out.push({ kind: 'text', md: pasteLines(a.name ?? 'Pasted text', path, pasted, o.pasteMode) });
+				else if (path) out.push({ kind: 'text', md: IMAGE_EXT.test(path) ? `![[${path}]]` : `📎 [[${path}|${a.name ?? 'file'}]]` });
 				// Issue #141: a file the sync downloads but has not saved yet (refused, waiting for its retry)
 				// says so, so the note does not look complete while the file is missing.
 				else if (a.name) out.push({ kind: 'text', md: downloading && isFileId(a.id) ? `*Attachment: ${a.name} – ${NOT_SAVED_YET}*` : `*Attachment: ${a.name}*` });
@@ -221,6 +247,10 @@ export interface GptTranscriptMeta {
 	pinned?: boolean;
 	/** Download files is on: an uploaded file with no saved copy yet is marked "not saved yet" (issue #141). */
 	downloadFiles?: boolean;
+	/** File ID -> text of a saved long paste (issue #143), shown in the note. */
+	pasteTexts?: Map<string, string>;
+	/** Long pasted text: "file" (default) = 5-line preview, "note" = all of it. */
+	pasteMode?: PasteMode;
 }
 
 /** After an uploaded file that is downloaded but not saved yet (issue #141). */
@@ -270,7 +300,7 @@ export function renderGptTranscript(chat: GptChat, meta: GptTranscriptMeta): str
 			when = typeof m.create_time === 'number' ? ` · ${localDateTime(isoFromUnix(m.create_time))}` : '';
 		}
 		answerFinished = who === 'ChatGPT' && m.channel === 'final';
-		for (const p of pieces(m, chat.conversation_id, filePaths, meta.showReasoning === true, meta.downloadFiles === true)) {
+		for (const p of pieces(m, chat.conversation_id, filePaths, { showReasoning: meta.showReasoning === true, downloading: meta.downloadFiles === true, pasteTexts: meta.pasteTexts ?? new Map<string, string>(), pasteMode: meta.pasteMode ?? 'file' })) {
 			if (p.kind === 'tool') tools++;
 			else {
 				flushTools();

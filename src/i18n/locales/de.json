@@ -434,6 +434,7 @@
 	"settings.fields.content.download.desc": "Dateien, die die KI erstellt hat, kommen nach Artifacts/, Dateien, die du hochgeladen hast, nach Attachments/, jeweils neben dem Chat.",
 	"settings.fields.content.download.name": "Dateien und Bilder herunterladen",
 	"settings.fields.content.pasted.desc": "Text, den du in claude.ai eingefügt hast („Pasted“-Karten), und Textdateien, die du hinzugefügt hast. Bis zu 5 Zeilen kommen immer in die Notiz. Längere: als Datei in Attachments/, verlinkt mit den ersten 5 Zeilen (komplett in der Notiz, solange „Dateien herunterladen“ aus ist), oder komplett in der Notiz. Bereits gespeicherte Notizen ändern sich bei der nächsten Synchronisierung.",
+	"settings.fields.content.pasted.descChatgpt": "Langer Text, den du in ChatGPT eingefügt hast und den ChatGPT als Datei „Pasted text“ ablegt. Er wird als Notiz in Attachments/ gespeichert, damit die Suche ihn findet, und in der Chat-Notiz mit den ersten 5 Zeilen oder vollständig gezeigt. Bereits gespeicherte Notizen ändern sich bei der nächsten Synchronisierung.",
 	"settings.fields.content.pasted.file": "Datei, mit 5-Zeilen-Vorschau",
 	"settings.fields.content.pasted.name": "Langer eingefügter Text",
 	"settings.fields.content.pasted.note": "Komplett in der Notiz",

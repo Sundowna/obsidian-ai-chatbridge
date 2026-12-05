@@ -420,6 +420,7 @@
 	"settings.fields.content.download.desc": "AI 建立的檔案放入 Artifacts/，你上傳的檔案放入 Attachments/，都位於對話旁邊。",
 	"settings.fields.content.download.name": "下載檔案和圖片",
 	"settings.fields.content.pasted.desc": "你貼到 claude.ai 中的文字（「Pasted」卡片）以及你加入的文字檔。不超過 5 行的內容一律放入筆記中。更長的內容：作為 Attachments/ 中的檔案，並附上其前 5 行的連結（關閉「下載檔案」時全部放入筆記），或者全部放入筆記。已儲存的筆記會在下次同步時變更。",
+	"settings.fields.content.pasted.descChatgpt": "你貼到 ChatGPT 的長文字,ChatGPT 會把它存成「Pasted text」檔案。它會以筆記存到 Attachments/,讓搜尋找得到,並在聊天筆記中顯示前 5 行或全部內容。已儲存的筆記會在下次同步時更新。",
 	"settings.fields.content.pasted.file": "檔案，附 5 行預覽",
 	"settings.fields.content.pasted.name": "較長的貼上文字",
 	"settings.fields.content.pasted.note": "全部放入筆記",

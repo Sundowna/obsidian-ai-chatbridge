@@ -434,6 +434,7 @@
 	"settings.fields.content.download.desc": "Tekoälyn luomat tiedostot menevät kansioon Artifacts/ ja lataamasi tiedostot kansioon Attachments/, keskustelun viereen.",
 	"settings.fields.content.download.name": "Lataa tiedostot ja kuvat",
 	"settings.fields.content.pasted.desc": "Teksti, jonka liitit claude.ai:hin (\"Pasted\"-kortit), ja lisäämäsi tekstitiedostot. Enintään 5 riviä menee aina muistiinpanoon. Pidemmät: tiedosto kansiossa Attachments/, linkitettynä ensimmäisten 5 rivin kanssa (kokonaan muistiinpanossa, kun Lataa tiedostot on pois päältä), tai kokonaan muistiinpanoon. Jo tallennetut muistiinpanot muuttuvat seuraavassa synkronoinnissa.",
+	"settings.fields.content.pasted.descChatgpt": "Pitkä teksti, jonka liitit ChatGPT:hen ja jonka ChatGPT säilyttää \"Pasted text\" -tiedostona. Se tallennetaan muistiinpanoksi kansioon Attachments/, joten haku löytää sen, ja näytetään keskustelun muistiinpanossa 5 ensimmäisellä rivillä tai kokonaan. Jo tallennetut muistiinpanot muuttuvat seuraavassa synkronoinnissa.",
 	"settings.fields.content.pasted.file": "Tiedosto ja 5 rivin esikatselu",
 	"settings.fields.content.pasted.name": "Pitkä liitetty teksti",
 	"settings.fields.content.pasted.note": "Kokonaan muistiinpanoon",

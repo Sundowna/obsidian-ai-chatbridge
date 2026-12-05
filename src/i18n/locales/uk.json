@@ -462,6 +462,7 @@
 	"settings.fields.content.download.desc": "Файли, створені ШІ, потрапляють до Artifacts/, завантажені вами — до Attachments/, поруч із чатом.",
 	"settings.fields.content.download.name": "Завантажувати файли й зображення",
 	"settings.fields.content.pasted.desc": "Текст, вставлений у claude.ai (картки \"Pasted\"), і додані текстові файли. До 5 рядків завжди потрапляють у нотатку. Довші: файл в Attachments/ з посиланням і першими 5 рядками (повністю в нотатці, поки завантаження файлів вимкнено) або повністю в нотатці. Уже збережені нотатки зміняться під час наступної синхронізації.",
+	"settings.fields.content.pasted.descChatgpt": "Довгий текст, вставлений у ChatGPT, який ChatGPT зберігає як файл «Pasted text». Він зберігається як нотатка в Attachments/, щоб його знаходив пошук, і показується в нотатці чату першими 5 рядками або повністю. Уже збережені нотатки зміняться під час наступної синхронізації.",
 	"settings.fields.content.pasted.file": "Файл із попереднім переглядом 5 рядків",
 	"settings.fields.content.pasted.name": "Довгий вставлений текст",
 	"settings.fields.content.pasted.note": "Повністю в нотатці",

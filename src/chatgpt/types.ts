@@ -38,6 +38,8 @@ export interface GptAttachment {
 	name?: string;
 	size?: number;
 	mime_type?: string;
+	/** A long paste ChatGPT turned into a file ("Pasted text(…).txt", issue #143). */
+	is_big_paste?: boolean;
 }
 
 export interface GptMessage {

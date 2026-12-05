@@ -448,6 +448,7 @@
 	"settings.fields.content.download.desc": "Fișierele create de AI ajung în Artifacts/, fișierele încărcate de dvs. în Attachments/, lângă conversație.",
 	"settings.fields.content.download.name": "Descărcați fișiere și imagini",
 	"settings.fields.content.pasted.desc": "Textul lipit în claude.ai (carduri \"Pasted\") și fișierele text adăugate. Până la 5 rânduri ajung mereu în notă. Cele mai lungi: un fișier în Attachments/, legat cu primele 5 rânduri (tot textul în notă cât timp Descărcați fișiere este dezactivat), sau tot textul în notă. Notele deja salvate se schimbă la următoarea sincronizare.",
+	"settings.fields.content.pasted.descChatgpt": "Text lung lipit în ChatGPT, pe care ChatGPT îl păstrează ca fișier „Pasted text”. Este salvat ca notă în Attachments/, ca să-l găsească căutarea, și afișat în nota chatului cu primele 5 rânduri sau integral. Notele deja salvate se schimbă la următoarea sincronizare.",
 	"settings.fields.content.pasted.file": "Fișier, cu previzualizare de 5 rânduri",
 	"settings.fields.content.pasted.name": "Text lipit lung",
 	"settings.fields.content.pasted.note": "Tot textul în notă",

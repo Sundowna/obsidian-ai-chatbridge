@@ -434,6 +434,7 @@
 	"settings.fields.content.download.desc": "Arquivos criados pela IA vão para Artifacts/, arquivos que você enviou vão para Attachments/, junto à conversa.",
 	"settings.fields.content.download.name": "Baixar arquivos e imagens",
 	"settings.fields.content.pasted.desc": "Texto que você colou no claude.ai (cartões \"Pasted\") e arquivos de texto que você adicionou. Até 5 linhas sempre vão para a nota. Os mais longos: um arquivo em Attachments/, vinculado com as primeiras 5 linhas (tudo na nota enquanto \"Baixar arquivos\" estiver desativado), ou tudo na nota. As notas já salvas mudam na próxima sincronização.",
+	"settings.fields.content.pasted.descChatgpt": "Texto longo que você colou no ChatGPT e que o ChatGPT guarda como um arquivo \"Pasted text\". Ele é salvo como nota em Attachments/, para a busca encontrá-lo, e mostrado na nota do chat com as 5 primeiras linhas ou completo. Notas já salvas mudam na próxima sincronização.",
 	"settings.fields.content.pasted.file": "Arquivo, com uma prévia de 5 linhas",
 	"settings.fields.content.pasted.name": "Texto colado longo",
 	"settings.fields.content.pasted.note": "Tudo na nota",

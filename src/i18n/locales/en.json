@@ -434,6 +434,7 @@
 	"settings.fields.content.download.desc": "Files the AI created go to Artifacts/, files you uploaded to Attachments/, next to the chat.",
 	"settings.fields.content.download.name": "Download files and images",
 	"settings.fields.content.pasted.desc": "Text you pasted into claude.ai (\"Pasted\" cards) and text files you added. Up to 5 lines always go into the note. Longer ones: a file in Attachments/, linked with its first 5 lines (all of it in the note while Download files is off), or all of it in the note. Notes already saved change on the next sync.",
+	"settings.fields.content.pasted.descChatgpt": "Long text you pasted into ChatGPT, which ChatGPT keeps as a \"Pasted text\" file. It is saved as a note in Attachments/, so search finds it, and shown in the chat note with its first 5 lines, or all of it. Notes already saved change on the next sync.",
 	"settings.fields.content.pasted.file": "File, with a 5-line preview",
 	"settings.fields.content.pasted.name": "Long pasted text",
 	"settings.fields.content.pasted.note": "All of it in the note",

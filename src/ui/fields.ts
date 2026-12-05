@@ -4,7 +4,7 @@ import { Notice, setIcon, Setting, type App, type TextComponent } from 'obsidian
 import type AIChatBridge from '../main';
 import type { Provider } from '../login';
 import type { AnyAccount } from '../accounts';
-import type { ClaudeAccount } from '../settings';
+import type { ChatgptAccount, ClaudeAccount } from '../settings';
 import { browseForVaultFolder, browseMessage } from '../folder-dialog';
 import { FolderSuggest } from '../folder-suggest';
 import type { ProjectCatalog } from '../project-catalog';
@@ -400,11 +400,13 @@ export function contentOptions(ctx: PanelContext, el: HTMLElement, provider: Pro
 				await save();
 			}),
 		);
-	if (provider === 'claude') {
-		const web = (account as ClaudeAccount).web;
+	if (provider === 'claude' || provider === 'chatgpt') {
+		// ChatGPT (issue #143): its long pastes are files; the note shows a preview or all of it.
+		// A change redraws the saved notes at the next sync (the quick check includes it).
+		const web = provider === 'claude' ? (account as ClaudeAccount).web : (account as ChatgptAccount).web;
 		new Setting(el)
 			.setName(t('settings.fields.content.pasted.name'))
-			.setDesc(t('settings.fields.content.pasted.desc'))
+			.setDesc(t(provider === 'claude' ? 'settings.fields.content.pasted.desc' : 'settings.fields.content.pasted.descChatgpt'))
 			.addDropdown((dd) =>
 				dd
 					.addOption('file', t('settings.fields.content.pasted.file'))

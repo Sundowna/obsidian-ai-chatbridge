@@ -434,6 +434,7 @@
 	"settings.fields.content.download.desc": "Filer AI-en laget, havner i Artifacts/, filer du lastet opp, i Attachments/, ved siden av chatten.",
 	"settings.fields.content.download.name": "Last ned filer og bilder",
 	"settings.fields.content.pasted.desc": "Tekst du limte inn i claude.ai (\"Pasted\"-kort) og tekstfiler du la til. Opptil 5 linjer kommer alltid med i notatet. Lengre: en fil i Attachments/, lenket med de første 5 linjene (alt i notatet mens Last ned filer er slått av), eller alt i notatet. Notater som allerede er lagret, endres ved neste synkronisering.",
+	"settings.fields.content.pasted.descChatgpt": "Lang tekst du limte inn i ChatGPT, som ChatGPT lagrer som en \"Pasted text\"-fil. Den lagres som et notat i Attachments/, så søk finner den, og vises i chatnotatet med de første 5 linjene eller hele teksten. Notater som allerede er lagret, endres ved neste synkronisering.",
 	"settings.fields.content.pasted.file": "Fil, med en forhåndsvisning på 5 linjer",
 	"settings.fields.content.pasted.name": "Lang innlimt tekst",
 	"settings.fields.content.pasted.note": "Alt i notatet",

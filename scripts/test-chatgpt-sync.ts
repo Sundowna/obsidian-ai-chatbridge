@@ -12,6 +12,7 @@ import { normalizeSettings } from '../src/migrate';
 import { forgetLogin } from '../src/login-check';
 import { RateLimitError, StopError } from '../src/api';
 import { LumoApi } from '../src/lumo/api';
+import { gptChatFiles } from '../src/chatgpt/files';
 import { NOT_SAVED_YET, renderGptTranscript } from '../src/chatgpt/transcript';
 import { DESKTOP_ALL } from '../src/last-run';
 import { planArchiveLinks, rebaseArchiveLinks } from '../src/archive-links';
@@ -1404,6 +1405,105 @@ async function testLibraryFileLink() {
  * change it waited with "chatgpt.com/api/library/…" for ever. Now: a 415 waits for its retry,
  * a short answer is a size mismatch, the full file is saved and its wait cleared.
  */
+/** Issue #143: a long ChatGPT paste is saved as a note, quoted in the chat note; older .txt pastes are renamed. */
+async function testChatgptPastes() {
+	const lines = Array.from({ length: 12 }, (_, i) => `Section ${i + 1}: distinctive heading ${i + 1}`);
+	const content = lines.join('\n') + '\n';
+	const chatWith = (name: string) => ({
+		conversation_id: id, title: 'Paste', create_time: 1793955600, update_time: 1793955600, gizmo_id: null,
+		messages: [{
+			id: 'message-user', author: { role: 'user' }, content: { content_type: 'text', parts: [''] },
+			metadata: { attachments: [{ id: LIB_FILE, is_big_paste: true, library_file_id: 'libfile_a1ccd46a034c8191ad570fbdf773da5a', mime_type: 'text/plain', name, size: content.length, source: 'local' }] },
+		}, message('message-answer', 'Read it.')],
+		page_info: { has_previous_page: false },
+	});
+	const setUp = (h: ReturnType<typeof harness>, chat: object, asked: string[]) => {
+		testHooks.requestUrl = async (r) => {
+			asked.push(r.url);
+			if (new URL(r.url).pathname === `/backend-api/files/download/${LIB_FILE}`) {
+				return answerOf(200, { 'content-type': 'application/json' }, JSON.stringify({ status: 'success', download_url: LIB_LINK, file_size_bytes: content.length }));
+			}
+			if (r.url === LIB_LINK) return answerOf(200, { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': 'inline; filename="Pasted text(4).txt"' }, content);
+			throw new Error('Unexpected request ' + r.url);
+		};
+		GptApi.connect = async () => Object.assign(signedInApi(), {
+			inventoryKey: 'account:paste-test',
+			listPath: (offset: number, tpp: boolean, archived: boolean, pinned = false) => 'list:' + [offset, tpp, archived].join(':') + (pinned ? ':pinned' : ''),
+			projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+			chatPath: () => 'chat',
+			get: async (path: string) => {
+				if (path === 'list:0:false:true') return raw({ items: [{ id, title: 'Paste', create_time: date, update_time: date, gizmo_id: null }], offset: 0, total: 1 });
+				if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+				if (path.startsWith('projects:')) return raw({ items: [] });
+				if (path === 'chat') return raw(chat);
+				throw new Error('Unexpected request ' + path);
+			},
+		});
+		void h;
+	};
+	const connect = GptApi.connect;
+	try {
+		// A new paste: saved as .md, previewed in the note.
+		const h = harness();
+		const g = h.settings.chatgpt[0]!.web;
+		g.downloadFiles = true;
+		const asked: string[] = [];
+		setUp(h, chatWith('Pasted text(4).txt'), asked);
+		const first = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(first.stopped, undefined);
+		assert.equal(first.filesSaved, 1);
+		const path = g.fileIndex[LIB_FILE]!;
+		assert.match(path, /\/Pasted text\(4\)\.md$/, 'issue #143: the paste is saved as a note (.md), so search finds it');
+		assert.equal(h.read(path), content, 'with exactly the text ChatGPT sent');
+		/** The note, your message's own callout level taken off. */
+		const note = () => h.read(g.index[id]!.md).replace(/^> ?/gm, '');
+		const preview = [`> [!quote] [[${path}|Pasted text(4).txt]] (12 lines)`, ...lines.slice(0, 5).map((l) => `> ${l}`), '> …'].join('\n');
+		assert(note().includes(preview), 'issue #143: the note quotes the paste: link, line count, first 5 lines');
+		assert(!note().includes(lines[5]!), 'issue #143: only 5 lines in the note with the default setting');
+		assert(!note().includes('*Attachment:'), 'the paste is not also listed as a plain attachment');
+
+		// "All of it in the note": the next sync redraws the note with every line.
+		g.pastedText = 'note';
+		const all = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(all.stopped, undefined);
+		assert(note().includes([`> [!quote] [[${path}|Pasted text(4).txt]] (12 lines)`, ...lines.map((l) => `> ${l}`)].join('\n')), 'issue #143: with "note" all of the paste is in the note');
+		assert.equal(asked.filter((u) => u === LIB_LINK).length, 1, 'the saved paste is not downloaded again');
+
+		// A paste saved before as .txt: renamed to .md once, not downloaded again, quoted in the note.
+		const old = harness();
+		const og = old.settings.chatgpt[0]!.web;
+		og.downloadFiles = true;
+		const oldAsked: string[] = [];
+		setUp(old, chatWith('Pasted text(4).txt'), oldAsked);
+		const first2 = await runGptSync(old.plugin, old.settings.chatgpt[0]!);
+		assert.equal(first2.filesSaved, 1);
+		const md = og.fileIndex[LIB_FILE]!;
+		const txt = md.replace(/\.md$/, '.txt');
+		await old.plugin.app.fileManager.renameFile(old.entries.get(md) as TFile, txt); // as 0.62.0 left it
+		og.fileIndex[LIB_FILE] = txt;
+		old.newBuild();
+		const renamed = await runGptSync(old.plugin, old.settings.chatgpt[0]!);
+		assert.equal(renamed.stopped, undefined);
+		assert.equal(renamed.pastesRenamed, 1, 'issue #143: the old .txt paste is renamed');
+		assert.equal(og.fileIndex[LIB_FILE], md, 'the index follows the new name');
+		assert.equal(old.read(md), content, 'same text');
+		assert(!old.entries.has(txt), 'the .txt is gone');
+		assert.equal(oldAsked.filter((u) => u === LIB_LINK).length, 1, 'not downloaded again');
+		assert(old.read(og.index[id]!.md).replace(/^> ?/gm, '').includes(`> [!quote] [[${md}|Pasted text(4).txt]] (12 lines)`), 'the note quotes the renamed paste');
+		const again = await runGptSync(old.plugin, old.settings.chatgpt[0]!);
+		assert.equal(again.pastesRenamed, 0, 'renamed only once');
+
+		// Download files off: the paste is only named.
+		const off = renderGptTranscript(chatWith('Pasted text(4).txt') as never, { jsonFileName: 'x.json' });
+		assert(off.includes('*Attachment: Pasted text(4).txt*'), 'without Download files the paste is only named');
+		assert.equal(gptChatFiles(chatWith('Pasted text.txt') as never)[0]?.name, 'Pasted text.md', 'a paste file is named .md');
+	} finally {
+		testHooks.requestUrl = null;
+		GptApi.connect = connect;
+	}
+	console.log('ChatGPT pastes passed (issue #143): saved as .md, quoted with a 5-line preview or all of it, older .txt pastes renamed once and not downloaded again.');
+}
+
 async function testLibraryFileSync() {
 	const h = harness();
 	const g = h.settings.chatgpt[0]!.web;
@@ -1452,7 +1552,8 @@ async function testLibraryFileSync() {
 		assert.match(g.assetRetries?.[LIB_FILE]?.reason ?? '', /library file answered 415/, 'it waits with the reason');
 		assert(asked.includes(LIB_LINK), 'the Library link was asked for (no longer refused unsent)');
 		// Issue #141: the note says the file is missing, so the chat does not look complete.
-		const note = () => h.read(g.index[id]!.md);
+		/** The note, your message's own callout level taken off. */
+		const note = () => h.read(g.index[id]!.md).replace(/^> ?/gm, '');
 		assert(note().includes(`*Attachment: Pasted markdown.md – ${NOT_SAVED_YET}*`), 'issue #141: the note marks the file not saved yet');
 		const plain = renderGptTranscript(chat as never, { jsonFileName: 'x.json' });
 		assert(plain.includes('*Attachment: Pasted markdown.md*') && !plain.includes(NOT_SAVED_YET), 'issue #141: with Download files off the attachment is only named');
@@ -1473,7 +1574,7 @@ async function testLibraryFileSync() {
 		assert.equal(h.read(path), content, 'with exactly the bytes chatgpt.com sent');
 		assert.equal(g.assetRetries?.[LIB_FILE], undefined, 'its wait is cleared');
 		assert.equal(saved.pendingAssets, 0, 'nothing is waiting any more');
-		assert(note().includes(`📎 [[${path}|Pasted markdown.md]]`) && !note().includes(NOT_SAVED_YET), 'issue #141: once saved, the note links the file and the mark is gone');
+		assert(note().includes(`> [!quote] [[${path}|Pasted markdown.md]]\n> # Pasted`) && !note().includes(NOT_SAVED_YET), 'issue #141/#143: once saved, the note quotes the paste with its link and the mark is gone');
 	} finally {
 		testHooks.requestUrl = null;
 		GptApi.connect = connect;
@@ -1996,6 +2097,7 @@ async function main() {
 	await testPinnedProperty();
 	await testProviderRename();
 	await testLibraryFileSync();
+	await testChatgptPastes();
 	await testRefusedDownloadAndGoneFile();
 	await testDeletedChatSkipped();
 	await testResizedPhotoSaved();

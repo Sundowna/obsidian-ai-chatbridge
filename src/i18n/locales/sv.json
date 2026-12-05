@@ -434,6 +434,7 @@
 	"settings.fields.content.download.desc": "Filer som AI:n skapade hamnar i Artifacts/, filer du laddade upp i Attachments/, bredvid chatten.",
 	"settings.fields.content.download.name": "Ladda ned filer och bilder",
 	"settings.fields.content.pasted.desc": "Text du klistrade in i claude.ai (\"Pasted\"-kort) och textfiler du lade till. Upp till 5 rader hamnar alltid i anteckningen. Längre: en fil i Attachments/, länkad med sina första 5 rader (allt i anteckningen medan Ladda ned filer är avstängt), eller allt i anteckningen. Redan sparade anteckningar ändras vid nästa synkronisering.",
+	"settings.fields.content.pasted.descChatgpt": "Lång text du klistrade in i ChatGPT, som ChatGPT sparar som en \"Pasted text\"-fil. Den sparas som en anteckning i Attachments/, så att sökningen hittar den, och visas i chattanteckningen med de första 5 raderna eller hela texten. Anteckningar som redan sparats ändras vid nästa synkronisering.",
 	"settings.fields.content.pasted.file": "Fil, med en förhandsvisning på 5 rader",
 	"settings.fields.content.pasted.name": "Lång inklistrad text",
 	"settings.fields.content.pasted.note": "Allt i anteckningen",
