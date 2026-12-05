@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.63.0 - 2026-12-05
 
 ### Changed
 - **ChatGPT: long pasted text can be searched, with a preview in the note** - ChatGPT turns a long paste into a file (`Pasted text(4).txt`). It is now saved as a note (`Pasted text(4).md`), so Obsidian search finds its text, and the chat note quotes its first 5 lines with a link, like pasted text from claude.ai. The **Long pasted text** setting now shows for ChatGPT accounts too: choose "All of it in the note" to have the whole paste in the chat note. Pastes saved earlier as `.txt` are renamed to `.md` once, at the next sync ([#143](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/143))
