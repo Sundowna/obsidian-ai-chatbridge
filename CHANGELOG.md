@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **ChatGPT: a file that is not saved yet no longer looks saved** - when chatgpt.com refuses a download (seen with long pasted text, `Pasted text(4).txt`), the file waits for a later try. Until now the note only named it, so the chat looked complete. The note now says *not saved yet, will retry*, the notice at the end of a sync counts the files still missing, and the mark goes away once the file is saved ([#141](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/141))
+
 ## 0.62.0 - 2026-12-04
 
 ### Added

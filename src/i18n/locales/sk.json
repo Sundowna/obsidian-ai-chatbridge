@@ -180,6 +180,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} uložených položiek ({{label}}) sa našlo na novom mieste (premenované alebo presunuté na inom zariadení či mimo Obsidianu). História synchronizácie teraz ukazuje tam.",
 	"main.result.archived": "Archivované chaty: presunuté {{moved}}, preskočené {{skipped}}, neúspešné {{failed}}.",
 	"main.result.counts": "{{label}}: nové {{newCount}}, zmenené {{changed}}, bez zmeny {{unchanged}}{{extra}}.",
+	"main.result.filesWaiting": "Súbory zatiaľ neuložené: {{count}} (skúsi sa znova pri ďalšej synchronizácii).",
 	"main.result.leftForLater": ", ponechané na ďalší beh {{count}}",
 	"main.result.nothingSelected": "{{label}}: nie sú vybrané žiadne projekty, takže sa nič nesynchronizovalo. Vyberte niektoré v nastaveniach pluginu.",
 	"main.result.nothingToRead": "Nič na čítanie pre: {{names}}.",

@@ -12,7 +12,7 @@ import { normalizeSettings } from '../src/migrate';
 import { forgetLogin } from '../src/login-check';
 import { RateLimitError, StopError } from '../src/api';
 import { LumoApi } from '../src/lumo/api';
-import { renderGptTranscript } from '../src/chatgpt/transcript';
+import { NOT_SAVED_YET, renderGptTranscript } from '../src/chatgpt/transcript';
 import { DESKTOP_ALL } from '../src/last-run';
 import { planArchiveLinks, rebaseArchiveLinks } from '../src/archive-links';
 import { hasArchiveToRestore, restoreSavedChats, separateSavedChats } from '../src/archive-local';
@@ -1451,6 +1451,11 @@ async function testLibraryFileSync() {
 		assert.equal(first.pendingAssets, 1);
 		assert.match(g.assetRetries?.[LIB_FILE]?.reason ?? '', /library file answered 415/, 'it waits with the reason');
 		assert(asked.includes(LIB_LINK), 'the Library link was asked for (no longer refused unsent)');
+		// Issue #141: the note says the file is missing, so the chat does not look complete.
+		const note = () => h.read(g.index[id]!.md);
+		assert(note().includes(`*Attachment: Pasted markdown.md – ${NOT_SAVED_YET}*`), 'issue #141: the note marks the file not saved yet');
+		const plain = renderGptTranscript(chat as never, { jsonFileName: 'x.json' });
+		assert(plain.includes('*Attachment: Pasted markdown.md*') && !plain.includes(NOT_SAVED_YET), 'issue #141: with Download files off the attachment is only named');
 
 		due();
 		library = libraryFile(content.slice(0, 10));
@@ -1467,11 +1472,13 @@ async function testLibraryFileSync() {
 		assert.match(path, /Pasted markdown\.md$/);
 		assert.equal(h.read(path), content, 'with exactly the bytes chatgpt.com sent');
 		assert.equal(g.assetRetries?.[LIB_FILE], undefined, 'its wait is cleared');
+		assert.equal(saved.pendingAssets, 0, 'nothing is waiting any more');
+		assert(note().includes(`📎 [[${path}|Pasted markdown.md]]`) && !note().includes(NOT_SAVED_YET), 'issue #141: once saved, the note links the file and the mark is gone');
 	} finally {
 		testHooks.requestUrl = null;
 		GptApi.connect = connect;
 	}
-	console.log('Library file sync passed: 415 waits for its retry without stopping, short answer = size mismatch, full file saved and its wait cleared.');
+	console.log('Library file sync passed: 415 waits for its retry without stopping (note marks it "not saved yet"), short answer = size mismatch, full file saved, linked and its wait cleared.');
 }
 
 /**

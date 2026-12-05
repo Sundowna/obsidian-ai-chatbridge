@@ -185,7 +185,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	};
 	/** `paths`: where the transcript and the main raw .json are (or will be). */
 	const transcript = (chat: GptChat, item: ListItem, paths: { json: string; md: string }) =>
-		tagAccount(renderGptTranscript(chat, { projectName: item.project?.name, jsonFileName: rawLink(paths.md.split('/').slice(0, -1).join('/'), paths.json), filePaths: savedPaths(chat), showReasoning: g.showReasoning === true, pinned: isPinned(item.uuid) }), account.label);
+		tagAccount(renderGptTranscript(chat, { projectName: item.project?.name, jsonFileName: rawLink(paths.md.split('/').slice(0, -1).join('/'), paths.json), filePaths: savedPaths(chat), showReasoning: g.showReasoning === true, pinned: isPinned(item.uuid), downloadFiles: g.downloadFiles }), account.label);
 	// The account line is left out, so notes saved before it existed do not count as changed.
 	const viewHash = (value: string): Promise<string> => fingerprint(untagAccount(value).replace(/^(---\r?\n[\s\S]*?\r?\n)unread: false(?=\r?\n)/, '$1unread: true'));
 
@@ -767,7 +767,7 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.filesSaved) parts.push(`${r.filesSaved} files saved${r.backfilledChats ? ` (incl. files for ${r.backfilledChats} older chats)` : ''}`);
 	if (r.filesDeduped) parts.push(`${r.filesDeduped} files already there (not copied)`);
-	if (r.pendingAssets) parts.push(`${r.pendingAssets} known assets pending`);
+	if (r.pendingAssets) parts.push(`${r.pendingAssets} files not saved yet (will retry)`);
 	parts.push('selected branches only');
 	if (r.refreshedViews) parts.push(`${r.refreshedViews} refreshed transcripts`);
 	parts.push(...renamedLog(r));

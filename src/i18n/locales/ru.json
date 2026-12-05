@@ -180,6 +180,7 @@
 	"main.relink.found": "AI ChatBridge: сохранённые элементы ({{label}}) найдены в новом месте: {{found}} (переименованы или перемещены на другом устройстве или вне Obsidian). История синхронизации теперь указывает туда.",
 	"main.result.archived": "Архивные чаты: перемещено {{moved}}, пропущено {{skipped}}, с ошибкой {{failed}}.",
 	"main.result.counts": "{{label}}: новых {{newCount}}, изменено {{changed}}, без изменений {{unchanged}}{{extra}}.",
+	"main.result.filesWaiting": "Файлы ещё не сохранены: {{count}} (повторная попытка при следующей синхронизации).",
 	"main.result.leftForLater": ", на следующий запуск {{count}}",
 	"main.result.nothingSelected": "{{label}}: проекты не выбраны, поэтому ничего не синхронизировано. Выберите их в настройках плагина.",
 	"main.result.nothingToRead": "Нечего читать для: {{names}}.",

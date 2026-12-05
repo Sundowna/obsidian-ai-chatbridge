@@ -168,6 +168,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} tallennettua kohdetta ({{label}}) löytyi uudesta paikasta (nimetty uudelleen tai siirretty toisella laitteella tai Obsidianin ulkopuolella). Synkronointihistoria osoittaa nyt sinne.",
 	"main.result.archived": "Arkistoidut keskustelut: siirretty {{moved}}, ohitettu {{skipped}}, epäonnistui {{failed}}.",
 	"main.result.counts": "{{label}}: uusia {{newCount}}, muuttuneita {{changed}}, ennallaan {{unchanged}}{{extra}}.",
+	"main.result.filesWaiting": "Vielä tallentamattomia tiedostoja: {{count}} (yritetään uudelleen myöhemmässä synkronoinnissa).",
 	"main.result.leftForLater": ", seuraavaan ajoon jää {{count}}",
 	"main.result.nothingSelected": "{{label}}: projekteja ei ole valittu, joten mitään ei synkronoitu. Valitse niitä lisäosan asetuksissa.",
 	"main.result.nothingToRead": "Ei luettavaa: {{names}}.",

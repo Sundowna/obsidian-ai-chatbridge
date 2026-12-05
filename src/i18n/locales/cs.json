@@ -180,6 +180,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} uložených položek ({{label}}) nalezeno na novém místě (přejmenováno nebo přesunuto na jiném zařízení či mimo Obsidian). Historie synchronizace teď ukazuje tam.",
 	"main.result.archived": "Archivované chaty: přesunuté {{moved}}, přeskočené {{skipped}}, neúspěšné {{failed}}.",
 	"main.result.counts": "{{label}}: nové {{newCount}}, změněné {{changed}}, beze změny {{unchanged}}{{extra}}.",
+	"main.result.filesWaiting": "Soubory zatím neuložené: {{count}} (zkusí se znovu při další synchronizaci).",
 	"main.result.leftForLater": ", ponecháno na příště {{count}}",
 	"main.result.nothingSelected": "{{label}}: nejsou vybrány žádné projekty, takže se nic nesynchronizovalo. Vyberte některé v nastavení pluginu.",
 	"main.result.nothingToRead": "Nic ke čtení pro: {{names}}.",

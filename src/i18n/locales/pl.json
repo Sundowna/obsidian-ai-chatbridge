@@ -180,6 +180,7 @@
 	"main.relink.found": "AI ChatBridge: znaleziono w nowym miejscu zapisane elementy ({{label}}): {{found}} (zmieniono nazwę lub przeniesiono na innym urządzeniu albo poza Obsidianem). Historia synchronizacji wskazuje teraz tam.",
 	"main.result.archived": "Zarchiwizowane czaty: przeniesione {{moved}}, pominięte {{skipped}}, nieudane {{failed}}.",
 	"main.result.counts": "{{label}}: nowe {{newCount}}, zmienione {{changed}}, bez zmian {{unchanged}}{{extra}}.",
+	"main.result.filesWaiting": "Pliki jeszcze niezapisane: {{count}} (ponowna próba przy późniejszej synchronizacji).",
 	"main.result.leftForLater": ", odłożone na następny raz {{count}}",
 	"main.result.nothingSelected": "{{label}}: nie wybrano projektów, więc nic nie zostało zsynchronizowane. Wybierz je w ustawieniach wtyczki.",
 	"main.result.nothingToRead": "Nic do odczytania dla: {{names}}.",

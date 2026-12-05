@@ -168,6 +168,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} gemte ({{label}}) fundet et nyt sted (omdøbt eller flyttet på en anden enhed eller uden for Obsidian). Synkroniseringshistorikken peger nu derhen.",
 	"main.result.archived": "Arkiverede chats: {{moved}} flyttet, {{skipped}} sprunget over, {{failed}} mislykkedes.",
 	"main.result.counts": "{{label}}: {{newCount}} nye, {{changed}} ændret, {{unchanged}} uændret{{extra}}.",
+	"main.result.filesWaiting": "Filer ikke gemt endnu: {{count}} (prøves igen ved en senere synkronisering).",
 	"main.result.leftForLater": ", {{count}} venter til næste kørsel",
 	"main.result.nothingSelected": "{{label}}: ingen projekter valgt, så intet blev synkroniseret. Vælg nogle i pluginindstillingerne.",
 	"main.result.nothingToRead": "Intet at læse for: {{names}}.",

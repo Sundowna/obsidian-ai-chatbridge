@@ -162,6 +162,7 @@
 	"main.relink.found": "AI ChatBridge：已儲存的{{label}}中有 {{found}} 項在新位置找到（在其他裝置上或 Obsidian 之外被重新命名或移動）。同步紀錄現在指向那裡。",
 	"main.result.archived": "已封存的對話：移動 {{moved}} 個，略過 {{skipped}} 個，失敗 {{failed}} 個。",
 	"main.result.counts": "{{label}}：新增 {{newCount}} 個，變更 {{changed}} 個，未變更 {{unchanged}} 個{{extra}}。",
+	"main.result.filesWaiting": "尚未儲存的檔案:{{count}} 個(稍後同步時會再試)。",
 	"main.result.leftForLater": ", {{count}} 個留待下次執行",
 	"main.result.nothingSelected": "{{label}}：未選取任何專案，因此沒有同步任何內容。請在外掛程式設定中選取。",
 	"main.result.nothingToRead": "沒有可讀取的內容：{{names}}。",

@@ -168,6 +168,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} lagrede ({{label}}) funnet på et nytt sted (omdøpt eller flyttet på en annen enhet eller utenfor Obsidian). Synkroniseringshistorikken peker nå dit.",
 	"main.result.archived": "Arkiverte chatter: {{moved}} flyttet, {{skipped}} hoppet over, {{failed}} mislyktes.",
 	"main.result.counts": "{{label}}: {{newCount}} nye, {{changed}} endret, {{unchanged}} uendret{{extra}}.",
+	"main.result.filesWaiting": "Filer ikke lagret ennå: {{count}} (prøves igjen ved en senere synkronisering).",
 	"main.result.leftForLater": ", {{count}} venter til neste kjøring",
 	"main.result.nothingSelected": "{{label}}: ingen prosjekter valgt, så ingenting ble synkronisert. Velg noen i innstillingene for utvidelsen.",
 	"main.result.nothingToRead": "Ingenting å lese for: {{names}}.",

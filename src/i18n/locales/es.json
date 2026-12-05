@@ -174,6 +174,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} elementos guardados ({{label}}) encontrados en un lugar nuevo (renombrados o movidos en otro dispositivo o fuera de Obsidian). El historial de sincronización ahora apunta allí.",
 	"main.result.archived": "Chats archivados: {{moved}} movidos, {{skipped}} omitidos, {{failed}} fallidos.",
 	"main.result.counts": "{{label}}: {{newCount}} nuevos, {{changed}} cambiados, {{unchanged}} sin cambios{{extra}}.",
+	"main.result.filesWaiting": "Archivos aún sin guardar: {{count}} (se reintentará en una sincronización posterior).",
 	"main.result.leftForLater": ", {{count}} pendientes para la próxima vez",
 	"main.result.nothingSelected": "{{label}}: no hay proyectos seleccionados, así que no se sincronizó nada. Seleccione algunos en los ajustes del complemento.",
 	"main.result.nothingToRead": "Nada que leer para: {{names}}.",
