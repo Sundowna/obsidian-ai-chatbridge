@@ -168,6 +168,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} gespeicherte Einträge ({{label}}) an einem neuen Ort gefunden (auf einem anderen Gerät oder außerhalb von Obsidian umbenannt oder verschoben). Der Sync-Verlauf zeigt jetzt dorthin.",
 	"main.result.archived": "Archivierte Chats: {{moved}} verschoben, {{skipped}} übersprungen, {{failed}} fehlgeschlagen.",
 	"main.result.counts": "{{label}}: {{newCount}} neu, {{changed}} geändert, {{unchanged}} unverändert{{extra}}.",
+	"main.result.filesWaiting": "Noch nicht gespeicherte Dateien: {{count}} (werden bei einer späteren Synchronisierung erneut versucht).",
 	"main.result.leftForLater": ", {{count}} für den nächsten Lauf übrig",
 	"main.result.nothingSelected": "{{label}}: keine Projekte ausgewählt, daher wurde nichts synchronisiert. Wähle welche in den Erweiterungs-Einstellungen aus.",
 	"main.result.nothingToRead": "Nichts zu lesen für: {{names}}.",

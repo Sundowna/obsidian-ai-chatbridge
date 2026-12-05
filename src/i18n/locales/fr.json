@@ -174,6 +174,7 @@
 	"main.relink.found": "AI ChatBridge : {{found}} éléments enregistrés ({{label}}) trouvés à un nouvel emplacement (renommés ou déplacés sur un autre appareil ou en dehors d’Obsidian). L’historique de synchronisation pointe désormais vers eux.",
 	"main.result.archived": "Chats archivés : {{moved}} déplacés, {{skipped}} ignorés, {{failed}} en échec.",
 	"main.result.counts": "{{label}} : {{newCount}} nouveaux, {{changed}} modifiés, {{unchanged}} inchangés{{extra}}.",
+	"main.result.filesWaiting": "Fichiers pas encore enregistrés : {{count}} (nouvel essai lors d’une prochaine synchronisation).",
 	"main.result.leftForLater": ", {{count}} reportés au prochain passage",
 	"main.result.nothingSelected": "{{label}} : aucun projet sélectionné, donc rien n'a été synchronisé. Sélectionnez-en dans les paramètres du module.",
 	"main.result.nothingToRead": "Rien à lire pour : {{names}}.",

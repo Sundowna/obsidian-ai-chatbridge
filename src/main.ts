@@ -1382,7 +1382,9 @@ export default class AIChatBridge extends Plugin {
 			const others = 'elsewhere' in r ? elsewhereText(r.elsewhere) : '';
 			const archiveStatus = archive ? t('main.result.archived', { moved: archive.moved, skipped: archive.skipped.length, failed: archive.failed.length }) : '';
 			const counts = t('main.result.counts', { label, newCount: r.newCount, changed: r.changedCount, unchanged: r.unchanged, extra: `${restored}${more}` });
-			new Notice([counts, archiveStatus, gone, others].filter(Boolean).join(' '), others ? 15_000 : undefined);
+			// Issue #141: files still missing (refused, waiting for their retry) are named, so a sync never looks complete while they are.
+			const waitingFiles = 'pendingAssets' in r && r.pendingAssets ? t('main.result.filesWaiting', { count: r.pendingAssets }) : '';
+			new Notice([counts, waitingFiles, archiveStatus, gone, others].filter(Boolean).join(' '), others ? 15_000 : undefined);
 		}
 		return true;
 	}

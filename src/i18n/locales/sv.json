@@ -168,6 +168,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} sparade ({{label}}) hittades på en ny plats (bytte namn eller flyttades på en annan enhet eller utanför Obsidian). Synkroniseringshistoriken pekar nu dit.",
 	"main.result.archived": "Arkiverade chattar: {{moved}} flyttade, {{skipped}} hoppades över, {{failed}} misslyckades.",
 	"main.result.counts": "{{label}}: {{newCount}} nya, {{changed}} ändrade, {{unchanged}} oförändrade{{extra}}.",
+	"main.result.filesWaiting": "Filer inte sparade än: {{count}} (försöker igen vid en senare synkronisering).",
 	"main.result.leftForLater": ", {{count}} kvar till nästa körning",
 	"main.result.nothingSelected": "{{label}}: inga projekt valda, så inget synkroniserades. Välj några i tilläggets inställningar.",
 	"main.result.nothingToRead": "Inget att läsa för: {{names}}.",

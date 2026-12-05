@@ -5,6 +5,7 @@
 import { cleanSources, galleryLine, sourcesCallout, type WebSource } from '../tool-content';
 import { localDateTime, modelProperty } from '../naming';
 import { fallbackMarkdown, imageParts, pointerId, sandboxKey, sandboxLinks } from './files';
+import { isFileId } from './schema';
 import type { GptChat, GptMessage, GptPart } from './types';
 import { citeSources, formatCites, type CiteSources } from './cites';
 import { layoutMarkdown } from './layout';
@@ -110,7 +111,7 @@ function reasoningCallout(thoughts: unknown): string {
 	return lines.length ? ['> [!note]- Reasoning', ...lines.map((l) => (l ? `> ${l}` : '>'))].join('\n') : '';
 }
 
-function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, showReasoning = false): Piece[] {
+function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, showReasoning = false, downloading = false): Piece[] {
 	const out: Piece[] = [];
 	const c = m.content;
 	const role = m.author.role;
@@ -180,7 +181,9 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, s
 				if (!a?.id || shown.has(a.id)) continue;
 				const path = filePaths.get(a.id);
 				if (path) out.push({ kind: 'text', md: IMAGE_EXT.test(path) ? `![[${path}]]` : `📎 [[${path}|${a.name ?? 'file'}]]` });
-				else if (a.name) out.push({ kind: 'text', md: `*Attachment: ${a.name}*` });
+				// Issue #141: a file the sync downloads but has not saved yet (refused, waiting for its retry)
+				// says so, so the note does not look complete while the file is missing.
+				else if (a.name) out.push({ kind: 'text', md: downloading && isFileId(a.id) ? `*Attachment: ${a.name} – ${NOT_SAVED_YET}*` : `*Attachment: ${a.name}*` });
 			}
 			// Text a tool sent back (search results etc.) is machine output: one tool line.
 			// (Images a tool made – e.g. generated pictures – are always shown.)
@@ -216,7 +219,12 @@ export interface GptTranscriptMeta {
 	showReasoning?: boolean;
 	/** Pinned in ChatGPT (its pinned list, read whole each run): `pinned: true` in the properties. */
 	pinned?: boolean;
+	/** Download files is on: an uploaded file with no saved copy yet is marked "not saved yet" (issue #141). */
+	downloadFiles?: boolean;
 }
+
+/** After an uploaded file that is downloaded but not saved yet (issue #141). */
+export const NOT_SAVED_YET = 'not saved yet, will retry';
 
 export function renderGptTranscript(chat: GptChat, meta: GptTranscriptMeta): string {
 	const fm = [
@@ -262,7 +270,7 @@ export function renderGptTranscript(chat: GptChat, meta: GptTranscriptMeta): str
 			when = typeof m.create_time === 'number' ? ` · ${localDateTime(isoFromUnix(m.create_time))}` : '';
 		}
 		answerFinished = who === 'ChatGPT' && m.channel === 'final';
-		for (const p of pieces(m, chat.conversation_id, filePaths, meta.showReasoning === true)) {
+		for (const p of pieces(m, chat.conversation_id, filePaths, meta.showReasoning === true, meta.downloadFiles === true)) {
 			if (p.kind === 'tool') tools++;
 			else {
 				flushTools();

@@ -168,6 +168,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} saved {{label}} found in a new place (renamed or moved on another device or outside Obsidian). The sync history now points there.",
 	"main.result.archived": "Archived chats: {{moved}} moved, {{skipped}} skipped, {{failed}} failed.",
 	"main.result.counts": "{{label}}: {{newCount}} new, {{changed}} changed, {{unchanged}} unchanged{{extra}}.",
+	"main.result.filesWaiting": "Files not saved yet: {{count}} (tried again at a later sync).",
 	"main.result.leftForLater": ", {{count}} left for next run",
 	"main.result.nothingSelected": "{{label}}: no projects selected, so nothing was synced. Select some in the plugin settings.",
 	"main.result.nothingToRead": "Nothing to read for: {{names}}.",

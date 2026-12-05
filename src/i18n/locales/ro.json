@@ -174,6 +174,7 @@
 	"main.relink.found": "AI ChatBridge: elemente salvate ({{label}}) găsite într-un loc nou: {{found}} (redenumite sau mutate pe alt dispozitiv ori în afara Obsidian). Istoricul sincronizării indică acum acolo.",
 	"main.result.archived": "Conversații arhivate: mutate {{moved}}, omise {{skipped}}, eșuate {{failed}}.",
 	"main.result.counts": "{{label}}: {{newCount}} noi, {{changed}} modificate, {{unchanged}} neschimbate{{extra}}.",
+	"main.result.filesWaiting": "Fișiere încă nesalvate: {{count}} (se reîncearcă la o sincronizare ulterioară).",
 	"main.result.leftForLater": ", {{count}} amânate pentru rularea următoare",
 	"main.result.nothingSelected": "{{label}}: niciun proiect selectat, deci nu s-a sincronizat nimic. Selectați câteva în setările modulului.",
 	"main.result.nothingToRead": "Nimic de citit pentru: {{names}}.",

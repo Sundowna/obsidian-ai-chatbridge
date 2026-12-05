@@ -168,6 +168,7 @@
 	"main.relink.found": "AI ChatBridge: {{found}} mentett elem ({{label}}) új helyen található (átnevezték vagy áthelyezték egy másik eszközön vagy az Obsidianon kívül). A szinkronizálási előzmények most oda mutatnak.",
 	"main.result.archived": "Archivált csevegések: {{moved}} áthelyezve, {{skipped}} kihagyva, {{failed}} sikertelen.",
 	"main.result.counts": "{{label}}: {{newCount}} új, {{changed}} módosult, {{unchanged}} változatlan{{extra}}.",
+	"main.result.filesWaiting": "Még nem mentett fájlok: {{count}} (egy későbbi szinkronizáláskor újra próbálja).",
 	"main.result.leftForLater": ", {{count}} a következő futásra maradt",
 	"main.result.nothingSelected": "{{label}}: nincs kiválasztott projekt, így semmi sem lett szinkronizálva. Válasszon ki néhányat a bővítmény beállításaiban.",
 	"main.result.nothingToRead": "Nincs mit beolvasni: {{names}}.",

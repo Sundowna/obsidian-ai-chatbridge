@@ -162,6 +162,7 @@
 	"main.relink.found": "AI ChatBridge：保存済みの{{label}}のうち {{found}} 件が新しい場所で見つかりました（別のデバイスまたは Obsidian の外で名前変更・移動されたもの）。同期履歴はそちらを指すようになりました。",
 	"main.result.archived": "アーカイブ済みチャット：移動 {{moved}} 件、スキップ {{skipped}} 件、失敗 {{failed}} 件。",
 	"main.result.counts": "{{label}}：新規 {{newCount}} 件、変更 {{changed}} 件、変更なし {{unchanged}} 件{{extra}}。",
+	"main.result.filesWaiting": "まだ保存されていないファイル: {{count}} 件(後の同期で再試行します)。",
 	"main.result.leftForLater": ", 次回に持ち越し {{count}} 件",
 	"main.result.nothingSelected": "{{label}}：プロジェクトが選択されていないため、何も同期されませんでした。プラグイン設定で選択してください。",
 	"main.result.nothingToRead": "読み取るものがありません：{{names}}。",
