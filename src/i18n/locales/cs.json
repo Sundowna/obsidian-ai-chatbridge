@@ -462,6 +462,7 @@
 	"settings.fields.content.download.desc": "Soubory vytvořené AI jdou do Artifacts/, soubory, které jste nahráli, do Attachments/, vedle chatu.",
 	"settings.fields.content.download.name": "Stahovat soubory a obrázky",
 	"settings.fields.content.pasted.desc": "Text vložený do claude.ai (karty „Pasted“) a přidané textové soubory. Až 5 řádků jde vždy do poznámky. Delší: soubor v Attachments/ s odkazem a prvními 5 řádky (celý text v poznámce, když je „Stahovat soubory a obrázky“ vypnuto), nebo celý text v poznámce. Už uložené poznámky se změní při další synchronizaci.",
+	"settings.fields.content.pasted.descChatgpt": "Dlouhý text vložený do ChatGPT, který si ChatGPT uloží jako soubor „Pasted text“. Uloží se jako poznámka v Attachments/, takže ho najde vyhledávání, a v poznámce chatu se zobrazí jeho prvních 5 řádků, nebo celý. Již uložené poznámky se změní při příští synchronizaci.",
 	"settings.fields.content.pasted.file": "Soubor s náhledem 5 řádků",
 	"settings.fields.content.pasted.name": "Dlouhý vložený text",
 	"settings.fields.content.pasted.note": "Celý text v poznámce",

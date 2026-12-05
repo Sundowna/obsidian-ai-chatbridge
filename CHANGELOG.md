@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **ChatGPT: long pasted text can be searched, with a preview in the note** - ChatGPT turns a long paste into a file (`Pasted text(4).txt`). It is now saved as a note (`Pasted text(4).md`), so Obsidian search finds its text, and the chat note quotes its first 5 lines with a link, like pasted text from claude.ai. The **Long pasted text** setting now shows for ChatGPT accounts too: choose "All of it in the note" to have the whole paste in the chat note. Pastes saved earlier as `.txt` are renamed to `.md` once, at the next sync ([#143](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/143))
+
 ### Fixed
 - **ChatGPT: a file that is not saved yet no longer looks saved** - when chatgpt.com refuses a download (seen with long pasted text, `Pasted text(4).txt`), the file waits for a later try. Until now the note only named it, so the chat looked complete. The note now says *not saved yet, will retry*, the notice at the end of a sync counts the files still missing, and the mark goes away once the file is saved ([#141](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/141))
 

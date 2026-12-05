@@ -116,6 +116,8 @@ export interface GptSettings {
 	projectSubfolders: boolean;
 	recentFolderName: string;
 	downloadFiles: boolean;
+	/** Long pastes ChatGPT turned into files (issue #143): "file" = 5-line preview in the note, "note" = all of it. Missing = "file". */
+	pastedText?: PasteMode;
 	onlyProjects: boolean;
 	projects: string[];
 	projectCatalog?: ProjectCatalog;

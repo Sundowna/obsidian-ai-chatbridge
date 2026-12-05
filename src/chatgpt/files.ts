@@ -7,7 +7,7 @@
 import type { FileKind, FileTask } from '../files';
 import { safeTitle } from '../naming';
 import { isFileId } from './schema';
-import type { GptChat, GptMessage, GptPart } from './types';
+import type { GptAttachment, GptChat, GptMessage, GptPart } from './types';
 
 const EXT: Record<string, string> = {
 	'image/png': '.png',
@@ -19,6 +19,18 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 
 export interface GptFileTask extends FileTask {
 	sandbox?: { messageId: string; path: string };
+	/** A long paste (issue #143): saved as a note, so Obsidian search finds its text. */
+	paste?: boolean;
+}
+
+/** A long paste ChatGPT turned into a file (`is_big_paste`, "Pasted text(…).txt"). */
+export function isPaste(a: GptAttachment | null | undefined): boolean {
+	return a?.is_big_paste === true;
+}
+
+/** The name a paste is saved under: ".txt" becomes ".md" (issue #143), so search finds it. */
+export function pasteFileName(name: string): string {
+	return /\.md$/i.test(name) ? name : `${name.replace(/\.txt$/i, '')}.md`;
 }
 
 export function sandboxPath(reference: string): string | null {
@@ -68,10 +80,10 @@ export function imageParts(m: GptMessage): GptPart[] {
 export function gptChatFiles(chat: GptChat): GptFileTask[] {
 	const seen = new Set<string>();
 	const out: GptFileTask[] = [];
-	const add = (id: string | null, name: string, sizeBytes: number | undefined, kind: FileKind, image: boolean) => {
+	const add = (id: string | null, name: string, sizeBytes: number | undefined, kind: FileKind, image: boolean, paste = false) => {
 		if (!id || seen.has(id)) return;
 		seen.add(id);
-		out.push({ fileUuid: id, name, sizeBytes, kind, isImage: image || IMAGE_EXT.test(name) });
+		out.push({ fileUuid: id, name: paste ? pasteFileName(name) : name, sizeBytes, kind, isImage: !paste && (image || IMAGE_EXT.test(name)), ...(paste ? { paste } : {}) });
 	};
 	for (const m of chat.messages) {
 		const kind: FileKind = m.author.role === 'user' ? 'attachment' : 'artifact';
@@ -85,7 +97,7 @@ export function gptChatFiles(chat: GptChat): GptFileTask[] {
 		}
 		for (const a of uploads) {
 			if (a && typeof a.name === 'string' && a.name.trim()) {
-				add(isFileId(a.id) ? a.id : null, a.name.trim(), typeof a.size === 'number' ? a.size : undefined, kind, String(a.mime_type).startsWith('image/'));
+				add(isFileId(a.id) ? a.id : null, a.name.trim(), typeof a.size === 'number' ? a.size : undefined, kind, String(a.mime_type).startsWith('image/'), isPaste(a));
 			}
 		}
 		if (m.author.role === 'assistant' && (!m.recipient || m.recipient === 'all') && !m.metadata?.is_visually_hidden_from_conversation) {

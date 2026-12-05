@@ -420,6 +420,7 @@
 	"settings.fields.content.download.desc": "AI が作成したファイルは Artifacts/ に、アップロードしたファイルは Attachments/ に、チャットと同じ場所に保存されます。",
 	"settings.fields.content.download.name": "ファイルと画像をダウンロード",
 	"settings.fields.content.pasted.desc": "claude.ai に貼り付けたテキスト（「Pasted」カード）と追加したテキストファイルです。5 行以内のものは常にノートに入ります。それより長いもの：Attachments/ 内のファイルとして最初の 5 行付きでリンクする（ファイルのダウンロードがオフの場合は全文がノートに入る）か、全文をノートに入れます。保存済みのノートは次回の同期で変更されます。",
+	"settings.fields.content.pasted.descChatgpt": "ChatGPT に貼り付けた長いテキストで、ChatGPT が「Pasted text」ファイルとして保持するもの。検索で見つかるよう Attachments/ にノートとして保存し、チャットのノートには最初の 5 行、または全文を表示します。保存済みのノートは次回の同期で変わります。",
 	"settings.fields.content.pasted.file": "ファイル（5 行のプレビュー付き）",
 	"settings.fields.content.pasted.name": "長い貼り付けテキスト",
 	"settings.fields.content.pasted.note": "全文をノートに入れる",

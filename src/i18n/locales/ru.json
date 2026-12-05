@@ -462,6 +462,7 @@
 	"settings.fields.content.download.desc": "Файлы, созданные ИИ, попадают в Artifacts/, загруженные вами — в Attachments/, рядом с чатом.",
 	"settings.fields.content.download.name": "Загружать файлы и изображения",
 	"settings.fields.content.pasted.desc": "Текст, вставленный в claude.ai (карточки \"Pasted\"), и добавленные текстовые файлы. До 5 строк всегда попадают в заметку. Более длинные: файл в Attachments/ со ссылкой и первыми 5 строками (целиком в заметке, пока загрузка файлов выключена) или целиком в заметке. Уже сохранённые заметки изменятся при следующей синхронизации.",
+	"settings.fields.content.pasted.descChatgpt": "Длинный текст, вставленный в ChatGPT, который ChatGPT хранит как файл «Pasted text». Он сохраняется как заметка в Attachments/, чтобы его находил поиск, и показывается в заметке чата первыми 5 строками или целиком. Уже сохранённые заметки изменятся при следующей синхронизации.",
 	"settings.fields.content.pasted.file": "Файл с предпросмотром 5 строк",
 	"settings.fields.content.pasted.name": "Длинный вставленный текст",
 	"settings.fields.content.pasted.note": "Целиком в заметке",

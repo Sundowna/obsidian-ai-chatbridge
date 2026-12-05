@@ -67,6 +67,8 @@ export interface GptSyncResult {
 	filesSaved: number;
 	filesDeduped: number;
 	filesSkipped: string[];
+	/** Pastes saved earlier as .txt, renamed to .md (issue #143). */
+	pastesRenamed: number;
 	backfilledChats: number;
 	/** Chats too long to load in one piece – skipped, not half-saved. */
 	tooLong: string[];
@@ -133,7 +135,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	const g = account.web;
 	const app = plugin.app;
 	const delayMs = Math.max(MIN_DELAY_SECONDS, s.delaySeconds) * 1000;
-	const result: GptSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], backfilledChats: 0, tooLong: [], oddChats: [], deletedChats: [], projectsCut: false, pendingAssets: 0, refreshedViews: 0, edits: noEdits(), listingRequests: 0, projectRequests: 0, fullLists: 0, incrementalLists: 0 };
+	const result: GptSyncResult = { listed: 0, filteredOut: 0, unchanged: 0, newCount: 0, changedCount: 0, leftForLater: 0, written: [], restored: [], relinked: 0, foldersCreated: [], filesSaved: 0, filesDeduped: 0, filesSkipped: [], pastesRenamed: 0, backfilledChats: 0, tooLong: [], oddChats: [], deletedChats: [], projectsCut: false, pendingAssets: 0, refreshedViews: 0, edits: noEdits(), listingRequests: 0, projectRequests: 0, fullLists: 0, incrementalLists: 0 };
 	const odd = new OddChats();
 	if (nothingSelected(g)) {
 		// A waiting retry would otherwise come back here every second.
@@ -183,9 +185,38 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		}
 		return m;
 	};
+	/** Text of the saved long pastes (issue #143), shown in the note. */
+	const pasteTexts = async (chat: GptChat, paths: Map<string, string>): Promise<Map<string, string>> => {
+		const m = new Map<string, string>();
+		for (const f of gptChatFiles(chat)) {
+			const path = f.paste ? paths.get(f.fileUuid) : undefined;
+			const file = path ? findFile(app, path) : null;
+			if (file instanceof TFile) m.set(f.fileUuid, await app.vault.read(file));
+		}
+		return m;
+	};
 	/** `paths`: where the transcript and the main raw .json are (or will be). */
-	const transcript = (chat: GptChat, item: ListItem, paths: { json: string; md: string }) =>
-		tagAccount(renderGptTranscript(chat, { projectName: item.project?.name, jsonFileName: rawLink(paths.md.split('/').slice(0, -1).join('/'), paths.json), filePaths: savedPaths(chat), showReasoning: g.showReasoning === true, pinned: isPinned(item.uuid), downloadFiles: g.downloadFiles }), account.label);
+	const transcript = async (chat: GptChat, item: ListItem, paths: { json: string; md: string }): Promise<string> => {
+		const filePaths = savedPaths(chat);
+		return tagAccount(renderGptTranscript(chat, { projectName: item.project?.name, jsonFileName: rawLink(paths.md.split('/').slice(0, -1).join('/'), paths.json), filePaths, showReasoning: g.showReasoning === true, pinned: isPinned(item.uuid), downloadFiles: g.downloadFiles, pasteTexts: await pasteTexts(chat, filePaths), pasteMode: g.pastedText ?? 'file' }), account.label);
+	};
+	/**
+	 * Pastes saved before issue #143 as "Pasted text(…).txt" become ".md" once (links follow),
+	 * so Obsidian search finds their text. A name already taken is left as it is.
+	 */
+	const pastesToNotes = async (chat: GptChat): Promise<void> => {
+		for (const f of gptChatFiles(chat)) {
+			const path = f.paste ? g.fileIndex[f.fileUuid] : undefined;
+			if (!path || !/\.txt$/i.test(path)) continue;
+			const file = findFile(app, path);
+			const to = path.replace(/\.txt$/i, '.md');
+			if (!(file instanceof TFile) || findFile(app, to)) continue;
+			await app.fileManager.renameFile(file, to);
+			g.fileIndex[f.fileUuid] = to;
+			result.pastesRenamed++;
+			await plugin.saveSettings();
+		}
+	};
 	// The account line is left out, so notes saved before it existed do not count as changed.
 	const viewHash = (value: string): Promise<string> => fingerprint(untagAccount(value).replace(/^(---\r?\n[\s\S]*?\r?\n)unread: false(?=\r?\n)/, '$1unread: true'));
 
@@ -228,6 +259,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	};
 
 	const backfill = async (a: GptApi, chat: GptChat, folder: string, stem: string): Promise<void> => {
+		await pastesToNotes(chat);
 		if (!g.downloadFiles) return;
 		for (const task of gptChatFiles(chat).filter(isMissing)) {
 			const id = task.fileUuid;
@@ -523,7 +555,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			if (!entry) throw new Error('ChatGPT capture has no saved journal entry.');
 			const observed = observations ? archiveState(item.uuid) : observeArchive?.get(item.uuid);
 			const archiveObservation = observed !== undefined ? observed : typeof chat.is_archived === 'boolean' ? chat.is_archived : before?.archiveObservation;
-			const view = withVersionInfo(transcript(chat, item, entry), entry.versions, dirOf(entry.md));
+			const view = withVersionInfo(await transcript(chat, item, entry), entry.versions, dirOf(entry.md));
 			const note = await writeNote(app, entry.md, view, { policy: s.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced, unedited: await asWritten(before), keep: before?.updated_at === item.updated_at ? ['unread'] : [] });
 			recordEdit(result.edits, note, entry.md);
 			// An unpin since the last version must not stay in the note as if you had added it (as Claude's starred).
@@ -540,7 +572,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		 * Returns the fingerprint of the note as it is drawn now.
 		 */
 		const refreshView = async (chat: GptChat, item: ListItem, entry: IndexEntry): Promise<string> => {
-			const view = withVersionInfo(transcript(chat, item, entry), entry.versions, dirOf(entry.md));
+			const view = withVersionInfo(await transcript(chat, item, entry), entry.versions, dirOf(entry.md));
 			const hash = await viewHash(view);
 			const latest = entry.view ?? entry.md;
 			if (exists(entry.md) && exists(latest)) {
@@ -577,7 +609,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 				await fileStamps(app, [entry.json, ...(entry.older ?? [])]),
 				g.downloadFiles, files.map((id) => [g.fileIndex[id] ?? '', !missingId(id)]),
 				// What the note shows: a changed switch redraws the saved notes.
-				g.showReasoning === true,
+				g.showReasoning === true, g.pastedText ?? 'file',
 				// Pinned or not: a pin or unpin in ChatGPT redraws that note.
 				isPinned(item.uuid),
 				Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -672,7 +704,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			if (entry.archiveViewMoved) {
 				// The link paths changed with the move. Adopt that rendering before backfill so a
 				// newly downloaded file can still refresh the note through the usual edit policy.
-				entry.viewHash = await viewHash(withVersionInfo(transcript(chat, item, entry), entry.versions, dirOf(entry.md)));
+				entry.viewHash = await viewHash(withVersionInfo(await transcript(chat, item, entry), entry.versions, dirOf(entry.md)));
 				delete entry.archiveViewMoved;
 				await plugin.saveSettings();
 			}
@@ -766,6 +798,7 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.filesSaved) parts.push(`${r.filesSaved} files saved${r.backfilledChats ? ` (incl. files for ${r.backfilledChats} older chats)` : ''}`);
+	if (r.pastesRenamed) parts.push(`${r.pastesRenamed} pasted texts made searchable (.txt renamed to .md)`);
 	if (r.filesDeduped) parts.push(`${r.filesDeduped} files already there (not copied)`);
 	if (r.pendingAssets) parts.push(`${r.pendingAssets} files not saved yet (will retry)`);
 	parts.push('selected branches only');

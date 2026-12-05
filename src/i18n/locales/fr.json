@@ -448,6 +448,7 @@
 	"settings.fields.content.download.desc": "Les fichiers créés par l'IA vont dans Artifacts/, ceux que vous avez envoyés dans Attachments/, à côté du chat.",
 	"settings.fields.content.download.name": "Télécharger les fichiers et les images",
 	"settings.fields.content.pasted.desc": "Le texte que vous avez collé dans claude.ai (cartes « Pasted ») et les fichiers texte que vous avez ajoutés. Jusqu'à 5 lignes vont toujours dans la note. Au-delà : un fichier dans Attachments/, lié avec ses 5 premières lignes (tout dans la note tant que « Télécharger les fichiers » est désactivé), ou tout dans la note. Les notes déjà enregistrées changent à la prochaine synchronisation.",
+	"settings.fields.content.pasted.descChatgpt": "Texte long collé dans ChatGPT, que ChatGPT garde comme fichier « Pasted text ». Il est enregistré comme note dans Attachments/, pour que la recherche le trouve, et affiché dans la note du chat avec ses 5 premières lignes, ou en entier. Les notes déjà enregistrées changent à la prochaine synchronisation.",
 	"settings.fields.content.pasted.file": "Fichier, avec un aperçu de 5 lignes",
 	"settings.fields.content.pasted.name": "Long texte collé",
 	"settings.fields.content.pasted.note": "Tout dans la note",
