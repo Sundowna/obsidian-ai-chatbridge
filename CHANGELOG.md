@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **No more "(my edits …)" copies of ChatGPT notes you never edited** - when 0.63 renamed older pasted text from `.txt` to `.md`, Obsidian updated the links in the chat notes, and the plugin then took those notes for edited by you and saved a "(my edits …)" copy of each. A note the plugin left as it was now stays unedited through that rename. Copies made before can be deleted; they hold nothing of yours ([#143](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/143))
+
 ## 0.63.0 - 2026-12-05
 
 ### Changed
