@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.63.2 - 2026-12-08
 
 ### Changed
 - **Files to save works the same for every provider** - a file your rules left out is saved at the next sync once you allow it again, also when the chat did not change: now for Gemini, AI Studio, Claude Code, Codex and Hermes too, as already for claude.ai, ChatGPT and Lumo. Nothing is asked of the chat again ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
