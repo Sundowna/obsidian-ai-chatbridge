@@ -184,7 +184,9 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('sync 2: unchanged', r2.unchanged === 1 && r2.newCount + r2.changedCount === 0);
 
 	// The chat continues (and was moved to no project on claude.ai): the note stays where it is.
-	turns = [...turns, 'Second question', 'Second answer'];
+	// Its first answer was edited too, so the raw file before holds something the new one does
+	// not: it is kept as an earlier version (a chat that only grows keeps none, sync 4).
+	turns = ['First question', 'First answer, retried', 'Second question', 'Second answer'];
 	updated = '2026-11-07T15:30:00Z';
 	project = null;
 	const r3 = await runSync(plugin, account);
@@ -242,17 +244,18 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	updated = '2026-11-08T08:00:00Z';
 	// Renamed on claude.ai too: a note you named yourself keeps your name.
 	chatName = 'Garden of notes';
-	// The rename tests above kept one more earlier version (the rename changed the chat on claude.ai).
+	// Earlier versions so far (the rename tests above changed only the title: none kept for them).
 	const versionsBefore = account.web.index[CHAT]!.versions?.length ?? 0;
 	const r4 = await runSync(plugin, account);
-	expect('sync 4: your renamed note is updated, no new one', r4.changedCount === 1 && account.web.index[CHAT]!.md === renamed && notes().length === 1 && files.get(renamed)!.includes('Third question') && account.web.index[CHAT]!.versions?.length === versionsBefore + 1);
+	expect('sync 4: your renamed note is updated, no new one', r4.changedCount === 1 && account.web.index[CHAT]!.md === renamed && notes().length === 1 && files.get(renamed)!.includes('Third question'));
+	expect('sync 4: the chat only grew, so no earlier version is kept (the new raw file holds all of it)', account.web.index[CHAT]!.versions?.length === versionsBefore, `${account.web.index[CHAT]!.versions?.length} vs ${versionsBefore}`);
 	expect('sync 4: a note you renamed keeps your name when the chat is renamed', !(r4.renamed ?? []).length && account.web.index[CHAT]!.title === 'Garden of notes');
 	chatName = 'Plan the vault';
 
 	// Deleted note: written again under the same name, with its version info.
 	files.delete(renamed);
 	const r5 = await runSync(plugin, account);
-	expect('sync 5: deleted note restored with its version info', r5.restored.length === 1 && files.get(renamed)!.includes(`earlier_versions: ${versionsBefore + 1}`));
+	expect('sync 5: deleted note restored with its version info', r5.restored.length === 1 && files.get(renamed)!.includes(`earlier_versions: ${versionsBefore}`));
 
 	// Renamed on another device: Obsidian Sync shows a delete plus a new file, so no rename event
 	// reaches this computer's index. The sync finds it by chat ID, relinks it and saves nothing twice.

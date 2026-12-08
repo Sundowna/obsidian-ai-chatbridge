@@ -14,7 +14,7 @@ import { customProjectFolder, DEFAULT_RECENT, filterByProjects, nothingSelected,
 import { baseName, dailyNoteName, safeTitle, tagAccount, untagAccount } from '../naming';
 import { createNew, ensureFolder, findFile, freeFileName, freeStem } from '../vaultio';
 import { appendLog } from '../log';
-import { addVersion, editsLog, keepVersion, noEdits, noteHash, recordEdit, setNoteFlag, wasEdited, withVersionInfo, writeNote, writeRaw, type EditedReport } from '../versions';
+import { addVersion, coversAll, editsLog, keepVersion, noEdits, noteHash, recordEdit, setNoteFlag, wasEdited, withVersionInfo, writeNote, writeRaw, type EditedReport } from '../versions';
 import { cleanFolder, MIN_DELAY_SECONDS } from '../settings';
 import { KIND_FOLDER, numbered, safeFileName } from '../files';
 import type { IndexEntry, ListItem } from '../types';
@@ -565,7 +565,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 						md = `${folder}/${stem}.md`;
 					}
 					// The earlier version: its main file and its older parts, kept together.
-					const kept = before ? await keepVersion(app, [before.json, ...(before.older ?? [])], before.updated_at, loaded.bytes[0]) : null;
+					const kept = before ? await keepVersion(app, [before.json, ...(before.older ?? [])], before.updated_at, loaded.bytes) : null;
 					const archive = before ? before.archive : archiveState(item.uuid) === true ? { root, active: filing(item).active } : undefined;
 					entry = {
 						updated_at: item.updated_at,
@@ -587,9 +587,10 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 				}
 				// Older parts the earlier version had and this one has not: they are in the kept version.
 				const keptNow = entry.versions?.some((v) => v.at === before?.updated_at) ?? false;
+				// Not kept because the new chat holds all their messages (versions.ts keepVersion): they go too.
 				for (const stale of (before?.older ?? []).filter((p) => !paths.includes(p))) {
 					const file = findFile(app, stale);
-					if (keptNow && file instanceof TFile) await app.fileManager.trashFile(file);
+					if (file instanceof TFile && (keptNow || coversAll(loaded.bytes, [await app.vault.readBinary(file)], stale))) await app.fileManager.trashFile(file);
 				}
 			}
 			if (!entry) throw new Error('ChatGPT capture has no saved journal entry.');

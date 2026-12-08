@@ -7,6 +7,7 @@
 
 import { normalizePath, TFile, type App } from 'obsidian';
 import { localStamp } from './naming';
+import { covers, itemsOfAll } from './raw-items';
 import { asNote, boxPrompts, unboxPrompts } from './prompt-box';
 import { dirOf, rawLink } from './raw-folders';
 import type { NoteState, RawVersion } from './types';
@@ -99,8 +100,12 @@ export function carryProperties(oldMd: string, newMd: string, keep: readonly str
 /** Adds how many earlier versions exist, and links to their raw files, to the note's properties. */
 export function withVersionInfo(md: string, versions: readonly RawVersion[] | undefined, mdFolder: string): string {
 	const parts = splitNote(md);
-	if (!parts || !versions?.length) return md;
-	const fm = entries(parts.fm).filter(([k]) => !OWN_KEYS.has(k)).flatMap(([, lines]) => lines);
+	if (!parts) return md;
+	const all = entries(parts.fm);
+	// No versions (left): a note that never had the properties stays exactly as it is.
+	if (!versions?.length && !all.some(([k]) => OWN_KEYS.has(k))) return md;
+	const fm = all.filter(([k]) => !OWN_KEYS.has(k)).flatMap(([, lines]) => lines);
+	if (!versions?.length) return joinNote({ fm, body: parts.body });
 	const links = versions.flatMap((v) => (v.files[0] ? [`  - ${JSON.stringify(`[[${rawLink(mdFolder, v.files[0])}]]`)}`] : []));
 	const info = [`earlier_versions: ${versions.length}`, ...(links.length ? ['earlier_raw:', ...links] : [])];
 	// Before "unread", which every transcript ends its properties with.
@@ -138,6 +143,15 @@ function toBytes(data: string | ArrayBuffer): ArrayBuffer {
 	return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
 }
 
+const isList = (v: string | ArrayBuffer | readonly (string | ArrayBuffer)[]): v is readonly (string | ArrayBuffer)[] => Array.isArray(v);
+
+/** True when the new raw content holds every message of the old one (both of a known shape). */
+export function coversAll(incoming: readonly (string | ArrayBuffer)[], old: readonly (string | ArrayBuffer)[], path: string): boolean {
+	const now = itemsOfAll(incoming, path);
+	const before = itemsOfAll(old, path);
+	return !!now && !!before && covers(now, before);
+}
+
 const fileAt = (app: App, path: string): TFile | null => {
 	const f = findFile(app, normalizePath(path));
 	return f instanceof TFile ? f : null;
@@ -148,9 +162,11 @@ const fileAt = (app: App, path: string): TFile | null => {
  * raw file first, then its parts (ChatGPT's older pages). They are copied, not moved, so the
  * main file keeps its name and the note's "raw:" link stays right; the caller then writes the
  * new content over it. Running it twice for the same version copies nothing twice.
- * Returns null when there is no main file to keep.
+ * `incoming` is the new main file, or the new main file and its parts. Returns null when there
+ * is no main file to keep, or when the new content holds every message of it already.
  */
-export async function keepVersion(app: App, files: readonly string[], at: string, incoming?: string | ArrayBuffer): Promise<RawVersion | null> {
+export async function keepVersion(app: App, files: readonly string[], at: string, incoming?: string | ArrayBuffer | readonly (string | ArrayBuffer)[]): Promise<RawVersion | null> {
+	const all = incoming === undefined ? undefined : isList(incoming) ? incoming : [incoming];
 	const main = files[0];
 	if (!main || !fileAt(app, main)) return null;
 	const mainStem = stemOf(main);
@@ -161,11 +177,14 @@ export async function keepVersion(app: App, files: readonly string[], at: string
 	}
 	// The main file already holds what is about to be written (the same version again, or a run
 	// that stopped right after writing it): there is nothing earlier in it to keep.
-	if (incoming !== undefined && same(present[0]!.bytes, toBytes(incoming))) {
+	if (all?.[0] !== undefined && same(present[0]!.bytes, toBytes(all[0]))) {
 		// A stopped run may have kept the earlier version already: then that is the one.
 		const earlier = files.map((p) => versionPath(p, mainStem, at)).filter((p) => fileAt(app, p));
 		return earlier.length && earlier[0] === versionPath(main, mainStem, at) ? { at, files: earlier } : null;
 	}
+	// The new content holds every message of what is there now: nothing would be kept that the
+	// newest raw file does not hold already (user decision 2026-12-08, trim-versions.ts).
+	if (all && present.length === files.length && coversAll(all, present.map((p) => p.bytes), main)) return null;
 	for (let n = 1; n < 1000; n++) {
 		const targets = present.map((p) => versionPath(p.path, mainStem, at, n));
 		let clash = false;

@@ -201,6 +201,7 @@ On desktop, edit a chat or session folder setting, then press Enter or leave the
 Each chat has one note. When you carry on with a chat after it was synced, the next sync updates that note to the whole current chat. The note keeps its name and place (also if you renamed or moved it), so links to it stay valid.
 
 - **Earlier versions are kept** - the raw file the chat had before stays in the raw files folder as `<name> (version 2026-11-07 1951).json`, next to the current `<name>.json`. For ChatGPT's long chats the older parts are kept with it
+- **Only when they hold something of their own** - a chat that only grew needs no earlier version: the newest raw file already holds every message. So an earlier version is kept only when it holds a message the newest raw file does not have, or has differently: a ChatGPT reply you regenerated, a prompt you edited, a message removed at the provider. Earlier versions you already have that hold nothing of their own go to Obsidian's trash at the next sync, and the note's `earlier_versions:` follows (the sync log names those notes)
 - **The note tells you** - `updated:` is when the chat last changed, `earlier_versions:` how many earlier versions exist, and `earlier_raw:` links them:
 
 ```markdown

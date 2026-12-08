@@ -232,8 +232,10 @@ const r2 = emptyCloudResult();
 await syncClaudeCloud(ctx(), r2);
 expect('sync again: nothing new, no events fetched', r2.newCount === 0 && r2.unchanged === 1 && !requested.some((p) => p.includes('/events')));
 
-// The session goes on: its one note is rewritten, the version before stays as raw .json.
-eventsOf[CLOUD] = [...BASE_EVENTS, ev('user', { type: 'user', uuid: 'u3', timestamp: '2026-11-11T09:00:00Z', message: { role: 'user', content: 'One more thing' } }, '2026-11-11T09:00:00Z')];
+// The session goes on: its one note is rewritten, the version before stays as raw .json. One of
+// its events changed too, so the raw file before holds something the new one does not (a
+// session that only grows keeps no earlier version).
+eventsOf[CLOUD] = [BASE_EVENTS[0]!, { ...BASE_EVENTS[1]!, payload: { type: 'env_manager_log', message: 'cloning again' } }, ...BASE_EVENTS.slice(2), ev('user', { type: 'user', uuid: 'u3', timestamp: '2026-11-11T09:00:00Z', message: { role: 'user', content: 'One more thing' } }, '2026-11-11T09:00:00Z')];
 sessionList = [listEntry(CLOUD, 'anthropic_cloud', 'idle', '2026-11-11T09:00:00Z')];
 const r3 = emptyCloudResult();
 await syncClaudeCloud(ctx(), r3);
