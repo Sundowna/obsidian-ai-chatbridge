@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.63.2:** Files to save works the same for every provider: a file you allow again is saved at the next sync; a file only the session text holds is never left out; Claude Code and Codex cloud put deleted files back before a redraw ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.63.1:** **Files to save** - leave out file groups, endings or big files · **Redraw all notes** from their raw files after an update ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119)) · no false "(my edits)" copies after a chat is renamed or a pasted text was renamed
 - **0.63:** ChatGPT long pasted text saved as a searchable note, with its first 5 lines in the chat note ([#143](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/143)) · a file not saved yet is marked in the note and counted after the sync ([#141](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/141))
 - **0.62:** Claude Code projects (claude.ai/code): each project's conversation and its threads saved in `Code-Cloud/<project name>/` ([#138](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/138))
