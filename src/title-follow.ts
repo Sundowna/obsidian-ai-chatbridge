@@ -178,6 +178,10 @@ export async function followTitle(app: App, settings: Settings, entry: TitledEnt
 			entry.title = before;
 			return { md: from, from, error: 'no free name' };
 		}
+		// As the plugin left it, decided BEFORE the move: Obsidian may rewrite the note's own links
+		// while the files move ("Automatically update internal links"), and the note must still count
+		// as unedited after that (audit 2026-12-08, the pattern of issue #143).
+		const unedited = entry.noteHash !== undefined && entry.noteHash === noteHash(await app.vault.read(note));
 		for (const [file, oldPath, newPath] of plan.moves) {
 			await app.fileManager.renameFile(file, normalizePath(newPath));
 			moves++;
@@ -189,11 +193,8 @@ export async function followTitle(app: App, settings: Settings, entry: TitledEnt
 		if (moved instanceof TFile) {
 			const text = await app.vault.read(moved);
 			const next = relink(text, plan.moves);
-			if (next !== text) {
-				const unedited = entry.noteHash !== undefined && entry.noteHash === noteHash(text);
-				await app.vault.modify(moved, next);
-				if (unedited) entry.noteHash = noteHash(next);
-			}
+			if (next !== text) await app.vault.modify(moved, next);
+			if (unedited) entry.noteHash = noteHash(next);
 		}
 		return { md: entry.md, from };
 	} catch (e) {
