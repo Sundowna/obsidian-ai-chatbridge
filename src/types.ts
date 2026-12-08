@@ -93,6 +93,12 @@ export interface NoteState {
 	title?: string;
 	/** The "Redraw all notes" request (settings.redrawAll) this note was last drawn for (restore.ts). */
 	redrawn?: string;
+	/**
+	 * The file rules (their `rulesKey`) under which this chat's files were last judged, kept only
+	 * while those rules left a file out. Once the rules change, the next sync judges the chat's
+	 * files again without waiting for the chat to change (file-rules.ts `ruledAgain`).
+	 */
+	ruledUnder?: string;
 }
 
 /** What we remember per chat in data.json (no secrets). */
