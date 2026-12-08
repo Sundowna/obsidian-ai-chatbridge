@@ -37,6 +37,8 @@ import { archiveLog, emptyArchiveReport, newArchiveFolders, reconcileArchived, r
 import { addRenames, followTitles, renamedLog } from './title-follow';
 import { cutLongToolText, hasToolPlaceholders, toolFiles, unknownResultKinds } from './tool-content';
 import { pictureFormat } from './lumo/assets';
+import { redrawDue, redrawNote, redrawnLog } from './restore';
+import { isRuledMark, ruledMark, ruledOut, stillRuledOut, type FileRules } from './file-rules';
 
 /**
  * The chat's own files: downloadable ones, long pasted texts kept in its JSON (issue #64), and
@@ -77,6 +79,10 @@ export interface SyncResult {
 	/** Files not written because a byte-identical copy was already saved for that chat. */
 	filesDeduped: number;
 	filesSkipped: string[];
+	/** Files your file rules left out (file-rules.ts). */
+	filesRuledOut?: number;
+	/** Notes "Redraw all notes" changed (restore.ts). */
+	redrawnAll?: string[];
 	backfilledChats: number;
 	/** Chats whose chat-view files could not be read (ReadConversation not 200 JSON). */
 	viewNotRead: string[];
@@ -172,12 +178,23 @@ async function fetchFiles(
 	delayMs: number,
 	result: SyncResult,
 	fileIndex: Record<string, string>,
+	rules?: FileRules,
 ): Promise<Fetched[]> {
 	const out: Fetched[] = [];
+	/** Left out by your file rules: remembered, so it is not asked for again until the rules change. */
+	const leaveOut = (task: FileTask): void => {
+		fileIndex[task.fileUuid] = ruledMark(rules);
+		result.filesRuledOut = (result.filesRuledOut ?? 0) + 1;
+	};
 	for (const task of tasks) {
 		if (task.text !== undefined) {
 			// Text kept in the chat JSON (a "Pasted" card, issue #64): nothing to download.
 			out.push({ task, bytes: new TextEncoder().encode(task.text).buffer });
+			continue;
+		}
+		// What claude.ai says about the file (name, size, picture) is enough to leave it out unfetched.
+		if (ruledOut(rules, { name: task.name, sizeBytes: task.sizeBytes, isImage: task.isImage })) {
+			leaveOut(task);
 			continue;
 		}
 		await sleep(delayMs);
@@ -216,6 +233,11 @@ async function fetchFiles(
 		if (task.sizeBytes !== undefined && bytes.byteLength !== task.sizeBytes) {
 			result.filesSkipped.push(`${task.name} (size ${bytes.byteLength} ≠ ${task.sizeBytes})`);
 			fileIndex[task.fileUuid] = `${SKIPPED}size mismatch`; // don't download it again every run
+			continue;
+		}
+		// Its real size and bytes: a file of unknown size, or a picture without an ending.
+		if (ruledOut(rules, { name: task.name, sizeBytes: bytes.byteLength, isImage: task.isImage, bytes: new Uint8Array(bytes.slice(0, 16)) })) {
+			leaveOut(task);
 			continue;
 		}
 		out.push({ task, bytes });
@@ -272,6 +294,8 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 	const missingId = (id: string): boolean => {
 		const p = s.fileIndex[id];
 		if (p === undefined) return true;
+		// Left out by your file rules: looked at again once the rules change.
+		if (isRuledMark(p)) return !stillRuledOut(p, plugin.settings.fileRules);
 		if (p.startsWith(SKIPPED)) return false; // known to be gone on claude.ai
 		return !exists(p);
 	};
@@ -524,7 +548,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 
 			// Fetch all new files BEFORE writing anything, so a stop leaves no half-written chat.
 			const allFiles = mergeFiles(ownFiles(chat, s.pastedText), visible);
-			const fetched = s.downloadFiles ? await fetchFiles(api, allFiles.filter(isMissing), delayMs, result, s.fileIndex) : [];
+			const fetched = s.downloadFiles ? await fetchFiles(api, allFiles.filter(isMissing), delayMs, result, s.fileIndex, plugin.settings.fileRules) : [];
 
 			const stem = before ? stemOf(before.json) : freeStem(app, folder, baseName(chat.created_at, chat.name || item.name), item.uuid, rawFolder);
 			const jsonPath = before?.json ?? `${rawFolder}/${stem}.json`;
@@ -614,7 +638,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 					outputsChecked = item.updated_at;
 				}
 			}
-			const fetched = s.downloadFiles ? await fetchFiles(api, mergeFiles(ownFiles(chat, s.pastedText), visible).filter(isMissing), delayMs, result, s.fileIndex) : [];
+			const fetched = s.downloadFiles ? await fetchFiles(api, mergeFiles(ownFiles(chat, s.pastedText), visible).filter(isMissing), delayMs, result, s.fileIndex, plugin.settings.fileRules) : [];
 
 			const jsonPath = jsonOk ? entry.json : `${rawFolder}/${stem}.json`;
 			const mdPath = jsonOk || mdOk ? entry.md : `${folder}/${stem}.md`;
@@ -669,9 +693,18 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				}
 				const tasks = mergeFiles(ownFiles(chat, s.pastedText), visible).filter(isMissing);
 				if (tasks.length) {
-					const fetched = await fetchFiles(api, tasks, delayMs, result, s.fileIndex);
+					// Files your file rules left out before and allow now: the note gets their links too.
+					const allowedNow = tasks.filter((t) => isRuledMark(s.fileIndex[t.fileUuid])).map((t) => t.fileUuid);
+					const fetched = await fetchFiles(api, tasks, delayMs, result, s.fileIndex, plugin.settings.fileRules);
 					await saveFiles(fetched, folder, stem);
 					result.backfilledChats++;
+					if (allowedNow.some((id) => savedPath(id)) && exists(entry.md)) {
+						const md = withVersionInfo(transcriptFor(chat, item, entry.json, folder, savedFilesOf(folder, stem)), entry.versions, folder);
+						const note = await writeNote(app, entry.md, md, { policy: plugin.settings.editedNotes, lastHash: entry.noteHash, lastSynced: entry.synced, keep: ['unread'] });
+						recordEdit(result.edits, note, entry.md);
+						entry.noteHash = note.hash;
+						await plugin.saveSettings(); // right away: the new fingerprint must not be lost
+					}
 				}
 				const files = ownFiles(chat, s.pastedText).map((f) => f.fileUuid);
 				const quick = key ? { files, key } : undefined;
@@ -766,7 +799,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const stem = stemOf(entry.json);
 			let visible = savedFilesOf(folder, stem);
 			if (s.downloadFiles) {
-				const fetched = await fetchFiles(api, ownFiles(chat, s.pastedText).filter(isMissing), delayMs, result, s.fileIndex);
+				const fetched = await fetchFiles(api, ownFiles(chat, s.pastedText).filter(isMissing), delayMs, result, s.fileIndex, plugin.settings.fileRules);
 				await saveFiles(fetched, folder, stem);
 				visible = savedFilesOf(folder, stem);
 			}
@@ -808,7 +841,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const folder = dirOf(entry.md);
 			const stem = stemOf(entry.json);
 			// Widgets (held by the chat itself) and the files Claude sent.
-			if (s.downloadFiles) await saveFiles(await fetchFiles(api, ownFiles(chat, s.pastedText).filter((f) => (f.text !== undefined || f.sent) && isMissing(f)), delayMs, result, s.fileIndex), folder, stem);
+			if (s.downloadFiles) await saveFiles(await fetchFiles(api, ownFiles(chat, s.pastedText).filter((f) => (f.text !== undefined || f.sent) && isMissing(f)), delayMs, result, s.fileIndex, plugin.settings.fileRules), folder, stem);
 			const md = withVersionInfo(transcriptFor(chat, item, entry.json, folder, savedFilesOf(folder, stem)), entry.versions, folder);
 			const note = await writeNote(app, entry.md, md, { policy: plugin.settings.editedNotes, lastHash: entry.noteHash, lastSynced: entry.synced, keep: ['unread'] });
 			recordEdit(result.edits, note, entry.md);
@@ -819,6 +852,40 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			await plugin.saveSettings(); // right away: the new fingerprint must not be lost
 		}
 		if (unmarked) await plugin.saveSettings();
+
+		// 7e. "Redraw all notes" (issue #119): every saved note drawn again from its saved .json, with
+		//     no request. A chat written in this run is already drawn this way and is only marked.
+		const redraw = plugin.settings.redrawAll;
+		if (redraw) {
+			unmarked = 0;
+			for (const [k, item] of kept.entries()) {
+				const entry = s.index[item.uuid];
+				if (!redrawDue(entry, redraw) || entry!.archiveMove) continue;
+				const e = entry!;
+				if (k % 25 === 0) progress(`redrawing notes… ${k} of ${kept.length}`, k, kept.length);
+				if (!done.has(item.uuid) && exists(e.json) && exists(e.md)) {
+					const folder = dirOf(e.md);
+					const stem = stemOf(e.json);
+					const w = await redrawNote(app, e, (text) => transcriptFor(checkChat(JSON.parse(text), item.uuid), item, e.json, folder, savedFilesOf(folder, stem)), plugin.settings.editedNotes);
+					if (w) {
+						recordEdit(result.edits, w, e.md);
+						if (w.changed) {
+							(result.redrawnAll ??= []).push(stemOf(e.md));
+							e.redrawn = redraw;
+							unmarked = 0;
+							await plugin.saveSettings(); // right away: the new fingerprint must not be lost
+							continue;
+						}
+					}
+				}
+				e.redrawn = redraw;
+				if (++unmarked >= QUICK_SAVE_EVERY) {
+					unmarked = 0;
+					await plugin.saveSettings();
+				}
+			}
+			if (unmarked) await plugin.saveSettings();
+		}
 
 		// 8. Claude Code sessions run in the cloud (claude.ai/code), into the Code Cloud folder.
 		if (s.cloudSessions) {
@@ -865,6 +932,8 @@ function addCloud(r: SyncResult, c: CloudSyncResult): void {
 	r.edits.copies.push(...c.edits.copies);
 	r.edits.kept.push(...c.edits.kept);
 	r.filesSaved += c.filesSaved;
+	if (c.filesRuledOut) r.filesRuledOut = (r.filesRuledOut ?? 0) + c.filesRuledOut;
+	if (c.redrawnAll?.length) (r.redrawnAll ??= []).push(...c.redrawnAll);
 }
 
 async function writeLog(plugin: AIChatBridge, account: ClaudeAccount, r: SyncResult): Promise<void> {
@@ -880,6 +949,7 @@ async function writeLog(plugin: AIChatBridge, account: ClaudeAccount, r: SyncRes
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
 	if (r.redrawn.length) parts.push(`${r.redrawn.length} older notes redrawn with their pasted text: ${r.redrawn.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.toolsRedrawn?.length) parts.push(`${r.toolsRedrawn.length} older notes redrawn with the pictures and sources their tool steps showed: ${r.toolsRedrawn.map((w) => `[[${w}]]`).join(', ')}`);
+	if (r.redrawnAll?.length) parts.push(redrawnLog(r.redrawnAll));
 	if (r.toolsLeft) parts.push(`${r.toolsLeft} older notes get their pictures and sources in a later run`);
 	if (r.unknownToolKinds?.size) parts.push(`tool results of a kind the note does not show yet (kept in the raw file): ${[...r.unknownToolKinds].join(', ')}`);
 	parts.push(...renamedLog(r));
@@ -895,6 +965,7 @@ async function writeLog(plugin: AIChatBridge, account: ClaudeAccount, r: SyncRes
 	if (r.oddChats.length) parts.push(`could not read (will retry): ${r.oddChats.join(', ')}`);
 	if (r.viewNotRead.length) parts.push(`chat-view files not readable (will retry): ${r.viewNotRead.join(', ')}`);
 	if (r.filesSkipped.length) parts.push(`files not saved: ${r.filesSkipped.join(', ')}`);
+	if (r.filesRuledOut) parts.push(`${r.filesRuledOut} file${r.filesRuledOut === 1 ? '' : 's'} left out by your file rules`);
 	if (r.foldersCreated.length) parts.push(`new folders: ${r.foldersCreated.map((f) => f.split('/').slice(-2).join('/')).join(', ')}`);
 	if (r.otherPlatforms.size) parts.push(`to Code Cloud folder: platform ${[...r.otherPlatforms].join(', ')}`);
 	if (r.cloud && (r.cloud.written.length || r.cloud.restored.length)) parts.push(`incl. ${r.cloud.written.length + r.cloud.restored.length} Claude Code cloud sessions`);

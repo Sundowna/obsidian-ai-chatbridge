@@ -91,6 +91,8 @@ export interface NoteState {
 	noteHash?: string;
 	/** The chat's title at the provider when last seen; a new one renames the note (title-follow.ts). */
 	title?: string;
+	/** The "Redraw all notes" request (settings.redrawAll) this note was last drawn for (restore.ts). */
+	redrawn?: string;
 }
 
 /** What we remember per chat in data.json (no secrets). */

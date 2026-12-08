@@ -3,6 +3,7 @@
 // Like everywhere else, a session has one note: when it goes on, the note is rewritten and the
 // version before stays in the raw folder (see versions.ts).
 
+import { redrawDue, redrawNote } from '../restore';
 import { asNote } from '../prompt-box';
 import { TFile, type App } from 'obsidian';
 import { type ClaudeApi, StopError } from '../api';
@@ -46,6 +47,10 @@ export interface CloudSyncResult {
 	/** Saved sessions found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
 	filesSaved: number;
+	/** Files your file rules left out (file-rules.ts). */
+	filesRuledOut?: number;
+	/** Notes "Redraw all notes" changed (restore.ts). */
+	redrawnAll?: string[];
 	edits: EditedReport;
 }
 
@@ -240,12 +245,13 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 		const versions = addVersion(before, before ? await keepVersion(app, [jsonPath], before.updated, raw) : null);
 		await writeRaw(app, jsonPath, raw);
 		if (saveFiles) await fetchSentFiles(c, parsed);
-		const files = saveFiles ? await saveSessionFiles({ app, fs: NO_DISK }, parsed, folder, stem, before?.files) : { files: {}, saved: 0 };
+		const files = saveFiles ? await saveSessionFiles({ app, fs: NO_DISK, rules: c.settings.fileRules }, parsed, folder, stem, before?.files) : { files: {}, saved: 0, ruledOut: 0 };
 		r.filesSaved += files.saved;
+		r.filesRuledOut = (r.filesRuledOut ?? 0) + files.ruledOut;
 		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, session, parsed, folder, jsonPath, files.files), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(r.edits, note, mdPath);
 
-		index[session.id] = { updated: versionOf(session), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.title.trim() || undefined };
+		index[session.id] = { updated: versionOf(session), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.title.trim() || undefined, ...(c.settings.redrawAll ? { redrawn: c.settings.redrawAll } : {}) };
 		await c.save();
 		r.written.push(stem);
 		if (isUpdate) r.changedCount++;
@@ -285,5 +291,22 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 		index[session.id] = { ...entry, json: jsonPath, noteHash: hash };
 		await c.save();
 		r.restored.push((entry.md.split('/').pop() ?? '').replace(/\.md$/, ''));
+	}
+
+	// "Redraw all notes" (issue #119): every saved session's note drawn again from its saved .json.
+	const request = c.settings.redrawAll;
+	for (const session of request ? sessions : []) {
+		const entry = index[session.id];
+		if (!entry?.md || done.has(session.id) || !redrawDue(entry, request)) continue;
+		const w = await redrawNote(app, entry, (text) => {
+			const saved = parseCloudRaw(text);
+			const parsed = parseCloudSession(saved.session, saved.events, c.settings.desktop.toolPictures);
+			if (!parsed) throw new Error('nothing to draw');
+			return transcript(account, saved.session, parsed, dirOf(entry.md), entry.json, entry.files ?? {});
+		}, c.settings.editedNotes);
+		entry.redrawn = request;
+		if (w) recordEdit(r.edits, w, entry.md);
+		if (w?.changed) (r.redrawnAll ??= []).push((entry.md.split('/').pop() ?? '').replace(/\.md$/, ''));
+		await c.save();
 	}
 }

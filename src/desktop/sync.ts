@@ -3,6 +3,7 @@
 // Like the other providers, a session has one note: when it goes on, the note is rewritten and
 // a raw copy that no longer contains the earlier one is kept as a version (see versions.ts).
 
+import { redrawDue, redrawnLog, redrawWith } from '../restore';
 import { asNote } from '../prompt-box';
 import { localEntries, relinkMissing } from '../reindex';
 import { FileSystemAdapter, TFile } from 'obsidian';
@@ -51,6 +52,10 @@ export interface DesktopSyncResult {
 	relinked: number;
 	/** Pasted images and files Claude made, copied into the vault. */
 	filesSaved: number;
+	/** Files your file rules left out (file-rules.ts). */
+	filesRuledOut?: number;
+	/** Notes "Redraw all notes" changed (restore.ts). */
+	redrawnAll?: string[];
 	/** Sessions synced before files were saved, whose files were added now. */
 	filesBackfilled: number;
 	/** Notes you had edited whose session went on. */
@@ -139,7 +144,7 @@ export async function runDesktopSync(
 	const exists = (p: string | undefined): boolean => !!p && findFile(app, p) instanceof TFile;
 	const quietMs = Math.max(0, d.quietMinutes) * 60_000;
 	const adapter = app.vault.adapter;
-	const fileCtx: FileSaveContext | null = fs ? { app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined } : null;
+	const fileCtx: FileSaveContext | null = fs ? { app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined, rules: s.fileRules } : null;
 	/** Sessions synced before their files were saved (or since changed), whose files are due. */
 	const filesDue = (e: DesktopIndexEntry | undefined): boolean => d.saveFiles && !!e && e.filesChecked !== e.updated;
 	/** Saved files of an entry that are still in the vault. */
@@ -274,7 +279,7 @@ export async function runDesktopSync(
 					continue;
 				}
 				const known = bySource.get(key);
-				if (known && known.size === file.size && known.mtime === file.mtime && exists(known.md) && !filesDue(known)) {
+				if (known && known.size === file.size && known.mtime === file.mtime && exists(known.md) && !filesDue(known) && !redrawDue(known, s.redrawAll)) {
 					// The session file is the same, but the app may have renamed it in its own records.
 					const id = idBySource.get(key);
 					if (id) await follow(known, await appTitle(id), id);
@@ -329,7 +334,24 @@ export async function runDesktopSync(
 							entry.files = { ...entry.files, ...saved.files };
 							entry.filesChecked = entry.updated;
 							result.filesSaved += saved.saved;
+							result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
 							if (saved.saved) result.filesBackfilled++;
+						}
+						if (redrawDue(entry, s.redrawAll)) {
+							// "Redraw all notes" (issue #119): drawn again from the session file, as this version draws it,
+							// with the files this version saves from it (tool pictures, drawings): copied, never downloaded.
+							const folder = dirOf(entry.md);
+							if (d.saveFiles && fileCtx) {
+								const saved = await saveSessionFiles(fileCtx, session, folder, stemOf(entry.md), entry.files);
+								entry.files = { ...entry.files, ...saved.files };
+								result.filesSaved += saved.saved;
+								result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
+							}
+							const md = withVersionInfo(tagAccount(renderDesktopTranscript(session, { source: file.path, rawFileName: entry.raw && exists(entry.raw) ? rawLink(folder, entry.raw) : undefined, files: savedFiles(entry) }), owner.label), entry.versions, folder);
+							const w = await redrawWith(app, entry, md, s.editedNotes);
+							recordEdit(result.edits, w, entry.md);
+							if (w.changed) (result.redrawnAll ??= []).push(stemOf(entry.md));
+							entry.redrawn = s.redrawAll;
 						}
 						continue;
 					}
@@ -387,6 +409,7 @@ export async function runDesktopSync(
 				const saved = await saveSessionFiles(fileCtx, session, noteFolder, stem, before?.files);
 				files = saved.files;
 				result.filesSaved += saved.saved;
+				result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
 			}
 			const md = tagAccount(renderDesktopTranscript(session, { source: file.path, rawFileName: rawPath ? rawLink(noteFolder, rawPath) : undefined, files: new Map(Object.entries(files ?? {})) }), owner.label);
 			const note = await writeNote(app, mdPath, withVersionInfo(md, versions, noteFolder), { policy: s.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
@@ -394,7 +417,7 @@ export async function runDesktopSync(
 			conf.index[session.id] = {
 				updated: session.updated, size: file.size, mtime: file.mtime, source: file.path, md: mdPath, raw: rawPath, synced: new Date().toISOString(),
 				...(files ? { files: { ...before?.files, ...files }, filesChecked: session.updated } : {}),
-				versions, noteHash: note.hash, title: session.title.trim() || undefined,
+				versions, noteHash: note.hash, title: session.title.trim() || undefined, ...(s.redrawAll ? { redrawn: s.redrawAll } : {}),
 			};
 			await plugin.saveSettings();
 			result.written.push(stem);
@@ -411,12 +434,14 @@ export async function runDesktopSync(
 
 async function writeLog(plugin: AIChatBridge, r: DesktopSyncResult): Promise<void> {
 	// Quiet runs (nothing written, nothing wrong) leave no log line.
-	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.filesSaved && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.filesSaved && !r.filesRuledOut && !r.redrawnAll?.length && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`Desktop apps: ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
 	if (r.active) parts.push(`${r.active} still active (next run)`);
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
+	if (r.redrawnAll?.length) parts.push(redrawnLog(r.redrawnAll));
+	if (r.filesRuledOut) parts.push(`${r.filesRuledOut} file${r.filesRuledOut === 1 ? '' : 's'} left out by your file rules`);
 	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved${r.filesBackfilled ? ` (${r.filesBackfilled} older session${r.filesBackfilled === 1 ? '' : 's'})` : ''}`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));

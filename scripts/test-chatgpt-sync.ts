@@ -1000,6 +1000,46 @@ async function testQuickCheck() {
 		assert.equal(refetch.r.filesSaved, 1);
 		assert.equal((await pagesRead()).read, 0);
 
+		// F-file-rules: documents left out by your file rules are not fetched, and nothing is asked
+		// for again until the rules change; allowed again, the next sync saves the file.
+		const pdfPath = Object.values(h.settings.chatgpt[0]!.web.fileIndex)[0]!;
+		const pdfFolder = h.entries.get(pdfPath.slice(0, pdfPath.lastIndexOf('/')));
+		if (pdfFolder instanceof TFolder) pdfFolder.children = pdfFolder.children.filter((f) => f.path !== pdfPath);
+		h.entries.delete(pdfPath);
+		h.settings.fileRules = { skipGroups: ['documents'] };
+		const ruled = await pagesRead();
+		assert.equal(fileFetches, 2, 'file rules: a left-out document is not fetched');
+		assert.equal(ruled.r.filesRuledOut, 1, 'file rules: counted for the log');
+		assert.equal(ruled.r.pendingAssets, 0, 'file rules: not counted as a file still to come');
+		const ruledQuiet = await pagesRead();
+		assert.equal(ruledQuiet.read, 0, 'file rules: then quiet, raw pages not read');
+		assert.equal(fileFetches, 2);
+		delete h.settings.fileRules;
+		const allowed = await pagesRead();
+		assert.equal(fileFetches, 3, 'file rules: allowed again, fetched at the next sync');
+		assert.equal(allowed.r.filesSaved, 1);
+		assert(h.entries.has(Object.values(h.settings.chatgpt[0]!.web.fileIndex)[0]!), 'file rules: and saved');
+		assert.equal((await pagesRead()).read, 0);
+		console.log('PASS  file rules: ChatGPT leaves a document out, then saves it once allowed');
+
+		// F-redraw-all: a note drawn differently, as the plugin left it, is redrawn only when asked.
+		const drawnNow = h.read(entry().md);
+		const olderDrawing = drawnNow.replace('\n## ', '\nAn older plugin drew this line.\n\n## ');
+		h.contents.set(entry().md, bytes(olderDrawing));
+		entry().noteHash = noteHash(olderDrawing);
+		const unasked = await pagesRead();
+		assert.equal(unasked.read, 0, 'redraw: without the ask the chat is skipped');
+		assert.equal(h.read(entry().md), olderDrawing);
+		h.settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		const asked = await pagesRead();
+		assert.equal(asked.r.refreshedViews, 1, 'redraw: asked, the note is drawn again from its raw pages');
+		assert.equal(h.read(entry().md), drawnNow);
+		assert.equal(asked.r.edits.copies.length, 0, 'redraw: a note as the plugin left it needs no copy');
+		assert.equal(chatFetches, 1, 'redraw: nothing fetched');
+		assert.equal((await pagesRead()).read, 0, 'redraw: once per ask');
+		// The ask stays remembered (it is never cleared), so the chats stay quiet.
+		console.log('PASS  redraw: ChatGPT note drawn again from its raw pages when asked, once');
+
 		// A note you edited: same as before the shortcut, it is left alone and nothing is read.
 		const edited = h.read(entry().md) + '\nMy own line.\n';
 		h.contents.set(entry().md, bytes(edited));

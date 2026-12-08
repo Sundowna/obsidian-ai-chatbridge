@@ -3,7 +3,12 @@
 ## Unreleased
 
 ### Fixed
+- **Notes boxed by "Show your messages in a box" no longer count as edited by you** - when the plugin put your messages in boxes in your saved notes (0.59.1) and that pass was cut short, or a message held a line of only spaces, some notes looked edited afterwards. A later update of such a note then saved a "(my edits …)" copy you never needed. The boxes now keep those spaces, and the pass keeps each note's new fingerprint before it changes the note. Copies made before stay where they are and can be deleted
 - **No more "(my edits …)" copies of ChatGPT notes you never edited** - when 0.63 renamed older pasted text from `.txt` to `.md`, Obsidian updated the links in the chat notes, and the plugin then took those notes for edited by you and saved a "(my edits …)" copy of each. A note the plugin left as it was now stays unedited through that rename. Copies made before can be deleted; they hold nothing of yours ([#143](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/143))
+
+### Added
+- **Files to save** - a new section in **General** chooses which files a sync saves next to your notes, for every provider: switch off whole groups (pictures, documents, text and code, audio and video, archives, CAD and 3D models, other files), list extra file endings to leave out (`stl, mp4, zip`), and set a largest file size in MB. Everything is saved, as before, until you change it. claude.ai and ChatGPT say a file's size before it is downloaded, so a file over the limit is not fetched at all; a picture without a file ending is still known as a picture. Text the chat holds itself (pasted text, drawings) is always kept. A file left out is named in the note as not saved and counted in the log; allow it again and the next sync saves it (Gemini, AI Studio, Claude Code, Codex and Hermes: when the chat next changes) ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+- **Redraw all notes** - a new button in **General** and the command **Redraw all notes from their saved raw files**: every saved note is drawn again from its raw file at each provider's next sync, so chats saved by an older version show what this version shows (pictures, widgets, sources and the rest). A sync starts at once. Nothing is downloaded again; a note you edited follows **When an edited note gets an update**; the log names the notes that changed ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 
 ## 0.63.0 - 2026-12-05
 

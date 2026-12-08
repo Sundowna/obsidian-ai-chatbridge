@@ -68,7 +68,9 @@ export function boxPrompts(md: string): string {
 	for (const t of turns.reverse()) {
 		const text = lines.slice(t.first, t.last + 1);
 		const long = text.length > LONG_LINES || text.join('\n').length > LONG_CHARS;
-		const box = [long ? `> [!${PROMPT_CALLOUT}]- ${FOLD_TITLE}` : `> [!${PROMPT_CALLOUT}]`, ...text.map((l) => (l.trim() ? `> ${l}` : '>'))];
+		// A line of only spaces keeps them ("> " + the spaces), so unboxing gives the note back exactly
+		// and a fingerprint of the unboxed note still matches (seen in Brain 2026-12-08).
+		const box = [long ? `> [!${PROMPT_CALLOUT}]- ${FOLD_TITLE}` : `> [!${PROMPT_CALLOUT}]`, ...text.map((l) => (l ? `> ${l}` : '>'))];
 		lines.splice(t.first, text.length, ...box);
 	}
 	return lines.join('\n');

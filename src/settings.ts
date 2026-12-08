@@ -18,6 +18,7 @@ import type { MemorySettings } from './memory/types';
 import type { LastAll, LastRun } from './last-run';
 import type { EditedPolicy } from './versions';
 import type { PasteMode } from './files';
+import type { FileRules } from './file-rules';
 import type { NoteState } from './types';
 import type { ListCatalog } from './quick-list';
 
@@ -297,6 +298,10 @@ export interface Settings {
 	rawRoot: string;
 	/** A chat continues and you edited its note: keep your version as a copy, leave the note, or overwrite. */
 	editedNotes: EditedPolicy;
+	/** When "Redraw all notes" was last asked for: each provider's next sync draws every saved note again from its raw file (restore.ts). */
+	redrawAll?: string;
+	/** Which downloaded files are saved: groups and endings left out, largest size (see file-rules.ts). Missing = all. */
+	fileRules?: FileRules;
 	/** Your messages in a rounded box on the right, the heading above it too (see prompt-box.ts). */
 	promptBox: boolean;
 	/** What the saved notes were last brought in line with (undefined = never: notes saved before 0.59.1 have no boxes). */

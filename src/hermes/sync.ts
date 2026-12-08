@@ -3,6 +3,7 @@
 // Like every other provider, a session has one note: when it goes on, the note is rewritten and
 // the version before stays in the raw folder (see versions.ts). An unchanged one is never touched.
 
+import { redrawDue, redrawnLog, redrawWith } from '../restore';
 import { asNote } from '../prompt-box';
 import { FileSystemAdapter, TFile } from 'obsidian';
 import type AIChatBridge from '../main';
@@ -37,6 +38,10 @@ export interface HermesSyncResult {
 	empty: number;
 	/** Files Hermes showed in its answers, saved beside the notes. */
 	filesSaved: number;
+	/** Files your file rules left out (file-rules.ts). */
+	filesRuledOut?: number;
+	/** Notes "Redraw all notes" changed (restore.ts). */
+	redrawnAll?: string[];
 	written: string[];
 	restored: string[];
 	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
@@ -157,6 +162,8 @@ async function syncProfile(
 	const includeSubagents = plugin.settings.desktop.includeSubagents;
 
 	const candidates: { row: HermesSessionRow; isUpdate: boolean; restoreTo?: string }[] = [];
+	/** Unchanged sessions whose note "Redraw all notes" draws again. */
+	const redraws: HermesSessionRow[] = [];
 	let titled = false;
 	for (const row of rows) {
 		if (!row.messageRows) continue;
@@ -181,6 +188,7 @@ async function syncProfile(
 		if (entry && entry.rev === rev) {
 			if (exists(entry.md)) {
 				result.unchanged++;
+				if (redrawDue(entry, plugin.settings.redrawAll)) redraws.push(row);
 				continue;
 			}
 			// Transcript deleted from the vault: write it again under the same name, so links stay valid.
@@ -191,7 +199,32 @@ async function syncProfile(
 	}
 
 	if (titled) await plugin.saveSettings();
-	const messages = await loadMessages(db, messageCols, candidates.map((c) => c.row.id));
+	const messages = await loadMessages(db, messageCols, [...candidates, ...redraws.map((row) => ({ row }))].map((c) => c.row.id));
+	const dbPath = `${profile.path}/state.db`;
+	// "Redraw all notes" (issue #119): unchanged sessions' notes drawn again, as this version draws them.
+	for (const row of redraws) {
+		const entry = profile.index[row.id]!;
+		const session = buildSession(row, messages.get(row.id) ?? [], profile.label);
+		if (session) {
+			const folder = dirOf(entry.md);
+			// The files its answers show, from this computer, as a write saves them (copied, never downloaded).
+			const shown = fs && plugin.settings.desktop.saveFiles ? hermesFiles(session) : [];
+			if (fs && shown.length) {
+				const adapter = app.vault.adapter;
+				const saved = await saveSessionFiles({ app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined, rules: plugin.settings.fileRules }, { files: shown }, folder, (entry.md.split('/').pop() ?? '').replace(/\.md$/, ''), entry.files);
+				entry.files = { ...entry.files, ...saved.files };
+				result.filesSaved += saved.saved;
+				result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
+			}
+			const files = new Map(Object.entries(entry.files ?? {}).filter(([, p]) => exists(p)));
+			const md = withVersionInfo(renderHermesTranscript(session, dbPath, entry.json && exists(entry.json) ? rawLink(folder, entry.json) : undefined, files), entry.versions, folder);
+			const w = await redrawWith(app, entry, md, plugin.settings.editedNotes);
+			recordEdit(result.edits, w, entry.md);
+			if (w.changed) (result.redrawnAll ??= []).push((entry.md.split('/').pop() ?? '').replace(/\.md$/, ''));
+		}
+		entry.redrawn = plugin.settings.redrawAll;
+	}
+	if (redraws.length) await plugin.saveSettings();
 	const todo: Todo[] = [];
 	for (const c of candidates) {
 		const session = buildSession(c.row, messages.get(c.row.id) ?? [], profile.label);
@@ -208,7 +241,6 @@ async function syncProfile(
 	const now_ = todo.slice(0, Math.max(0, budget));
 	result.leftForLater += todo.length - now_.length;
 
-	const dbPath = `${profile.path}/state.db`;
 	for (const [i, { row, session, isUpdate, restoreTo }] of now_.entries()) {
 		progress(`Hermes ${profile.label}: ${i + 1} of ${now_.length}: ${session.title}`, i, now_.length);
 		const before = isUpdate || restoreTo ? profile.index[row.id] : undefined;
@@ -238,11 +270,12 @@ async function syncProfile(
 		// Files its answers show, from this computer (never from a Private folder).
 		const adapter = app.vault.adapter;
 		const shown = fs && plugin.settings.desktop.saveFiles ? hermesFiles(session) : [];
-		const saved = fs && shown.length ? await saveSessionFiles({ app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined }, { files: shown }, noteFolder, stem, before?.files) : { files: {}, saved: 0 };
+		const saved = fs && shown.length ? await saveSessionFiles({ app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined, rules: plugin.settings.fileRules }, { files: shown }, noteFolder, stem, before?.files) : { files: {}, saved: 0, ruledOut: 0 };
 		result.filesSaved += saved.saved;
+		result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
 		const note = await writeNote(app, path, withVersionInfo(renderHermesTranscript(session, dbPath, rawLink(noteFolder, jsonPath), new Map(Object.entries(saved.files))), versions, noteFolder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(result.edits, note, path);
-		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: session.title.trim() || undefined, ...(Object.keys(saved.files).length ? { files: saved.files } : {}) };
+		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: session.title.trim() || undefined, ...(Object.keys(saved.files).length ? { files: saved.files } : {}), ...(plugin.settings.redrawAll ? { redrawn: plugin.settings.redrawAll } : {}) };
 		await plugin.saveSettings();
 		result.written.push(stem);
 		if (isUpdate) result.changedCount++;
@@ -253,13 +286,15 @@ async function syncProfile(
 
 async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void> {
 	// A skipped profile alone is not worth a log line on every auto-sync; the Hermes tab lists it.
-	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.redrawnAll?.length && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`**Hermes:** ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
 	if (r.active) parts.push(`${r.active} still active (next run)`);
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved`);
+	if (r.redrawnAll?.length) parts.push(redrawnLog(r.redrawnAll));
+	if (r.filesRuledOut) parts.push(`${r.filesRuledOut} file${r.filesRuledOut === 1 ? '' : 's'} left out by your file rules`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
