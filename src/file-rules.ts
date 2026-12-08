@@ -96,6 +96,18 @@ export const isRuledMark = (p: string | undefined): boolean => !!p && p.startsWi
 /** Left out under the rules in force now (not to be fetched again yet). */
 export const stillRuledOut = (p: string | undefined, r: FileRules | undefined): boolean => isRuledMark(p) && p === ruledMark(r) && !noRules(r);
 
+/**
+ * A chat whose files the rules left out under other rules than today's: its files are judged
+ * again at this sync, whether or not the chat changed (the same for every provider).
+ */
+export const ruledAgain = (entry: { ruledUnder?: string } | undefined, r: FileRules | undefined): boolean => !!entry?.ruledUnder && entry.ruledUnder !== rulesKey(r);
+
+/** After a chat's files were judged: remember the rules only while they left something out. */
+export function noteRuled(entry: { ruledUnder?: string }, leftOut: number, r: FileRules | undefined): void {
+	if (leftOut > 0) entry.ruledUnder = rulesKey(r);
+	else delete entry.ruledUnder;
+}
+
 /** A short key of the rules: when it changes, files left out before are looked at again. */
 export function rulesKey(r: FileRules | undefined): string {
 	if (noRules(r)) return '';

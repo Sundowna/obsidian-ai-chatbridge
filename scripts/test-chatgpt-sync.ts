@@ -1208,6 +1208,68 @@ async function testQuickCheckSameResult() {
 	}
 }
 
+// F-redraw-all (2026-12-08, parity): a chat whose raw file is gone is fetched again by the restore
+// every sync does (FEATURES.md "deleted `.json` fetched again"), with or without the ask. The
+// redraw itself must add no request: the same sync with and without settings.redrawAll asks the same.
+async function testRedrawNoRawFile() {
+	const h = harness();
+	const connect = GptApi.connect;
+	let requests = 0;
+	GptApi.connect = async () => ({
+		inventoryKey: 'account:redraw-no-raw-test',
+		listPath: (offset: number, tpp: boolean, archived: boolean, pinned = false) => 'list:' + [offset, tpp, archived].join(':') + (pinned ? ':pinned' : ''),
+		projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+		chatPath: () => 'chat',
+		olderPath: () => 'older',
+		redact: (value: string) => value,
+		get: async (path: string) => {
+			if (path === 'list:0:false:true') return raw({ items: [{ id, title: 'Fixture', create_time: date, update_time: date, gizmo_id: null }], offset: 0, total: 1 });
+			if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+			if (path.startsWith('projects:')) return raw({ items: [] });
+			if (path === 'chat') { requests++; return raw(top); }
+			if (path === 'older') { requests++; return raw(older); }
+			throw new Error('Unexpected request ' + path);
+		},
+		sandboxBytes: async () => { requests++; return bytes('%PDF-1.7 fixture'); },
+	} as unknown as GptApi);
+	const g = h.settings.chatgpt[0]!.web;
+	const sync = async () => {
+		const r = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(r.stopped, undefined);
+		return r;
+	};
+	const dropRaw = () => {
+		const p = g.index[id]!.json;
+		const folder = h.entries.get(p.slice(0, p.lastIndexOf('/')));
+		if (folder instanceof TFolder) folder.children = folder.children.filter((f) => f.path !== p);
+		h.entries.delete(p);
+	};
+	/** Requests one sync makes for the chat whose raw file was just deleted. */
+	const withRawGone = async (ask?: string) => {
+		await sync();
+		await sync(); // settled: the quick check skips the chat
+		if (ask) h.settings.redrawAll = ask;
+		else delete h.settings.redrawAll;
+		dropRaw();
+		const before = requests;
+		const r = await sync();
+		return { r, requests: requests - before };
+	};
+	try {
+		assert.equal((await sync()).newCount, 1);
+		const plain = await withRawGone();
+		const asked = await withRawGone('2026-12-08T15:00:00.000Z');
+		assert(plain.requests > 0, 'redraw: ChatGPT, without the ask a deleted raw file is fetched again (restore)');
+		assert.equal(asked.requests, plain.requests, 'redraw: ChatGPT, a chat with no raw file left: the redraw makes no request for it');
+		assert.equal(asked.r.restored.length, plain.r.restored.length);
+		assert(h.entries.has(g.index[id]!.json), 'the raw file is back');
+		console.log('PASS  redraw: ChatGPT, a chat with no raw file left: the redraw makes no request for it');
+	} finally {
+		GptApi.connect = connect;
+		delete h.settings.redrawAll;
+	}
+}
+
 /** New quick-check keys are saved in batches, not once per chat; none is lost at the end of the run. */
 async function testQuickCheckSavedInBatches() {
 	const h = harness();
@@ -2294,6 +2356,7 @@ async function main() {
 	await testQuickCheck();
 	await testQuickCheckSameResult();
 	await testQuickCheckSavedInBatches();
+	await testRedrawNoRawFile();
 	await testArchiveRelativeLink();
 	await testLocalArchiveToggle();
 	await testArchivedPlacement();

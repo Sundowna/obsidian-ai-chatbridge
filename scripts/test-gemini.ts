@@ -1003,8 +1003,28 @@ async function redrawRulesSync() {
 		asked.length = 0;
 		const r4 = await runGeminiSync(plugin, account);
 		const endsSaved = [...files.keys()].filter((p) => p.includes('Ends picture') && p.endsWith('.png'));
-		expect('file rules: Gemini extra endings: a picture that would be saved as .png is left out by "png"', !endsSaved.length && r4.filesRuledOut === 1, JSON.stringify({ endsSaved, ruled: r4.filesRuledOut, asked }));
+		// The "Large picture" chat, left out under the rules before, is judged again under the new ones (parity, 2026-12-08): left out by "png" too.
+		expect('file rules: Gemini extra endings: a picture that would be saved as .png is left out by "png"', !endsSaved.length && r4.filesRuledOut === 2 && asked.includes(picOf.c_00000large!), JSON.stringify({ endsSaved, ruled: r4.filesRuledOut, asked }));
+
+		// F-file-rules (2026-12-08, parity): a picture left out by the rules is fetched at the next
+		// sync once the rules change, although the chat did not change; no chat request for it.
+		settings.fileRules = { skipGroups: ['pictures'] };
+		picOf.c_000000ruled = `${G}/gg/Ruled=s0`;
+		chats = [...chats, row('c_000000ruled', 'Ruled picture')];
+		asked.length = 0;
+		const r5 = await runGeminiSync(plugin, account);
+		const ruled = g.index.c_000000ruled!;
+		const rDir = `${dirOf(ruled.md)}/Attachments/${ruled.md.split('/').pop()!.replace(/\.md$/, '')}`;
+		const rEmbed = `![[${rDir}/Gemini picture 1-1.png]]`;
+		expect('file rules: Gemini set up: picture left out by the pictures group, not fetched, chat marked', !r5.stopped && !asked.length && !files.has(`${rDir}/Gemini picture 1-1.png`) && !!ruled.ruledUnder && !g.index.c_0000redraw!.ruledUnder, JSON.stringify({ asked, ruledUnder: ruled.ruledUnder, stopped: r5.stopped }));
 		delete settings.fileRules;
+		reads.length = 0;
+		asked.length = 0;
+		const r6 = await runGeminiSync(plugin, account);
+		expect('file rules: Gemini rules removed: the picture left out is saved at the next sync and the note embeds it, without a chat request', !r6.stopped && !reads.length && asked.includes(picOf.c_000000ruled) && files.has(`${rDir}/Gemini picture 1-1.png`) && (files.get(ruled.md) ?? '').includes(rEmbed) && !ruled.ruledUnder && r6.unchanged === chats.length, JSON.stringify({ reads, asked, unchanged: r6.unchanged, stopped: r6.stopped }));
+		asked.length = 0;
+		const r7 = await runGeminiSync(plugin, account);
+		expect('file rules: Gemini then quiet: nothing fetched again at the next sync', !r7.stopped && !reads.length && !asked.length && !r7.picturesSaved, JSON.stringify({ reads, asked, saved: r7.picturesSaved }));
 	} finally {
 		GeminiApi.connect = connect;
 		delete settings.redrawAll;
@@ -1052,6 +1072,16 @@ async function redrawRulesSync() {
 		const ruledNote = ruled ? files.get(ruled.md) ?? '' : '';
 		const ruledSaved = [...files.keys()].filter((p) => p.includes('Studio ruled') && p.includes('/Attachments/'));
 		expect('file rules: AI Studio picture left out by the pictures group is not saved, the note says so', !!ruled && !ruledSaved.length && s3.filesRuledOut === 1 && ruledNote.includes('*(Picture, not saved)*'), JSON.stringify({ ruledSaved, ruled: s3.filesRuledOut }));
+
+		// F-file-rules (2026-12-08, parity): rules removed, the prompt unchanged: its picture is saved
+		// from the raw file at the next sync (its bytes are in the prompt), no prompt request.
+		delete settings.fileRules;
+		sReads.length = 0;
+		const s4 = await runStudioSync(plugin, account);
+		const rDir = `${dirOf(ruled!.md)}/Attachments/${ruled!.md.split('/').pop()!.replace(/\.md$/, '')}`;
+		expect('file rules: AI Studio rules removed: the picture left out is saved at the next sync and the note embeds it, without a prompt request', !s4.stopped && !sReads.length && files.has(`${rDir}/AI Studio picture 1.png`) && (files.get(ruled!.md) ?? '').includes(`![[${rDir}/AI Studio picture 1.png]]`) && !ruled!.ruledUnder && s4.picturesSaved === 1, JSON.stringify({ sReads, saved: s4.picturesSaved, stopped: s4.stopped }));
+		const s5 = await runStudioSync(plugin, account);
+		expect('file rules: AI Studio then quiet: nothing saved again at the next sync', !s5.stopped && !sReads.length && !s5.picturesSaved && !e.ruledUnder, JSON.stringify({ sReads, saved: s5.picturesSaved }));
 	} finally {
 		StudioApi.connect = sConnect;
 		delete settings.redrawAll;

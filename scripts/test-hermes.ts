@@ -351,8 +351,16 @@ async function main() {
 		const r2 = await runHermesSync(plugin, undefined, undefined, node, NOW, disk as never);
 		const added = logText().split('\n').slice(lines - 1).join('\n');
 		expect('file rules: Hermes logs "1 file left out by your file rules" even when that is the only thing to report', r2.filesRuledOut === 1 && !r2.redrawnAll && !r2.written.length && added.includes('1 file left out by your file rules'), JSON.stringify({ ruled: r2.filesRuledOut, redrawn: r2.redrawnAll, added }));
-		delete settings.fileRules;
+		// F-file-rules (2026-12-08, parity): rules changed since they left a file out: judged again at the
+		// next sync, though the session did not change (as claude.ai, ChatGPT and Lumo do).
+		const remembered = !!g.ruledUnder;
 		delete settings.redrawAll;
+		delete settings.fileRules;
+		const r3 = await runHermesSync(plugin, undefined, undefined, node, NOW, disk as never);
+		expect('file rules: Hermes, allowed again, saved at the next sync although the session did not change', remembered && files.has(pic) && r3.filesSaved === 1 && !r3.filesRuledOut && picLinked(note()) && !g.ruledUnder && !r3.written.length && !r3.redrawnAll && r3.unchanged === 2, JSON.stringify({ remembered, saved: r3.filesSaved, ruled: r3.filesRuledOut, redrawn: r3.redrawnAll, ruledUnder: g.ruledUnder }));
+		const noteNow = note();
+		const r4 = await runHermesSync(plugin, undefined, undefined, node, NOW, disk as never);
+		expect('file rules: Hermes, allowed again, then quiet', r4.filesSaved === 0 && !r4.filesRuledOut && !r4.redrawnAll && !r4.written.length && r4.unchanged === 2 && note() === noteNow, JSON.stringify({ saved: r4.filesSaved, redrawn: r4.redrawnAll }));
 	}
 
 	// Fails gracefully: no reader, missing database, Private profile.

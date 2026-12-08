@@ -2,7 +2,7 @@
 // plus ones whose files were deleted from the vault. A chat has one note: when it continues,
 // the note is rewritten and the version before stays in the raw folder (see versions.ts).
 
-import { ruledOut, type FileRules } from '../file-rules';
+import { noteRuled, ruledAgain, ruledOut, type FileRules } from '../file-rules';
 import { safeFileName } from '../files';
 import { TFile, type App } from 'obsidian';
 import { withAccount } from '../accounts';
@@ -204,9 +204,10 @@ export async function saveChats(
 	result: GoogleSyncResult,
 	/**
 	 * `label`: what the chats are called in the safety stop; `fromRaw`: the note from its saved raw file;
-	 * `redraw`: the same with the pictures already saved in `dir` (for "Redraw all notes").
+	 * `redraw`: the same with the pictures already saved in `dir` (for "Redraw all notes");
+	 * `rawPictures`: the pictures a saved raw file names, judged again when the file rules change.
 	 */
-	o: { label: string; fromRaw: FromRaw; redraw?: (rawText: string, jsonLink: string, uuid: string, dir: string) => string; flag?: ChatFlag; pictures?: PictureSource },
+	o: { label: string; fromRaw: FromRaw; redraw?: (rawText: string, jsonLink: string, uuid: string, dir: string) => string; flag?: ChatFlag; pictures?: PictureSource; rawPictures?: (rawText: string, uuid: string) => readonly { url: string; name: string; text?: string }[] },
 ): Promise<void> {
 	const app = plugin.app;
 	const exists = (path: string): boolean => findFile(app, path) instanceof TFile;
@@ -281,22 +282,59 @@ export async function saveChats(
 		await ensureFolder(app, noteFolder);
 		const stem = before ? stemOf(before.md) : freeStem(app, folder, baseName(saved.createdAt, item.name), item.uuid, rawFolder);
 		const json = before?.json ?? `${rawFolder}/${stem}.json`;
+		const rules = plugin.settings.fileRules;
+		const ruledBefore = result.filesRuledOut ?? 0;
 		const md = before?.md ?? `${folder}/${stem}.md`;
 		// A recovery is the same version again, so there is no earlier one to keep.
 		const versions = addVersion(before, before && !isRecovery ? await keepVersion(app, [json], before.updated_at, saved.json) : null);
 		await writeRaw(app, json, saved.json);
-		const pictures = o.pictures && saved.pictures?.length ? await savePictures(app, saved.pictures, `${noteFolder}/Attachments/${stem}`, o.pictures, result, plugin.settings.fileRules) : undefined;
+		const pictures = o.pictures && saved.pictures?.length ? await savePictures(app, saved.pictures, `${noteFolder}/Attachments/${stem}`, o.pictures, result, rules) : undefined;
 		const note = await writeNote(app, md, withVersionInfo(saved.md(rawLink(noteFolder, json), pictures), versions, noteFolder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced, keep: isRecovery ? ['unread'] : [] });
 		recordEdit(result.edits, note, md);
 		// A pin taken away since the last version must not stay in the note as if you had added it.
 		if (o.flag) await setNoteFlag(app, md, o.flag.key, o.flag.of(item));
 		index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, title: item.name.trim() || undefined, ...(o.flag ? { flagged: o.flag.of(item) } : {}), ...(request ? { redrawn: request } : {}) };
+		// Pictures the rules left out: looked at again once the rules change, even if the chat does not.
+		noteRuled(index[item.uuid]!, (result.filesRuledOut ?? 0) - ruledBefore, rules);
 		await plugin.saveSettings();
 		if (isRecovery) result.restored.push(stem);
 		else {
 			result.written.push(stem);
 			if (isUpdate) result.changedCount++;
 			else result.newCount++;
+		}
+	}
+
+	// F-file-rules (2026-12-08, parity): a saved chat not fetched in this run whose pictures the
+	// rules left out under other rules than today's is judged again from its raw file (no chat
+	// request), the pictures now allowed are fetched and saved, and its note is drawn again.
+	// A chat whose pictures were all allowed has no mark and costs nothing here.
+	const rules = plugin.settings.fileRules;
+	if (o.pictures && o.rawPictures && o.redraw) {
+		const { pictures: fetchPic, rawPictures, redraw } = o;
+		const fetching = new Set(jobs.map((j) => j.item.uuid));
+		for (const item of items) {
+			const e = index[item.uuid];
+			if (!e || fetching.has(item.uuid) || !ruledAgain(e, rules)) continue;
+			const raw = findFile(app, e.json);
+			if (!(raw instanceof TFile) || !exists(e.md)) continue;
+			let list: readonly { url: string; name: string; text?: string }[];
+			try {
+				list = rawPictures(await app.vault.read(raw), item.uuid);
+			} catch {
+				continue; // an older or damaged raw file: judged when the chat changes
+			}
+			const noteFolder = dirOf(e.md);
+			const dir = `${noteFolder}/Attachments/${stemOf(e.md)}`;
+			const ruledBefore = result.filesRuledOut ?? 0;
+			const savedBefore = result.picturesSaved ?? 0;
+			await savePictures(app, list, dir, fetchPic, result, rules);
+			if ((result.picturesSaved ?? 0) > savedBefore) {
+				const w = await redrawNote(app, e, (text) => redraw(text, rawLink(noteFolder, e.json), item.uuid, dir), plugin.settings.editedNotes);
+				if (w) recordEdit(result.edits, w, e.md);
+			}
+			noteRuled(e, (result.filesRuledOut ?? 0) - ruledBefore, rules);
+			await plugin.saveSettings();
 		}
 	}
 }

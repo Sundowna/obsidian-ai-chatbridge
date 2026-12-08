@@ -21,7 +21,8 @@ import { isPrivatePath, nodeRequire, pickBackend, type Snapshot, type SqliteBack
 import { hermesFiles, renderHermesTranscript } from './render';
 import { nodeDesktopFs, type DesktopFs } from '../desktop/scan';
 import { saveSessionFiles } from '../desktop/session-save';
-import type { HermesMessageRow, HermesProfile, HermesSession, HermesSessionRow } from './types';
+import { noteRuled, ruledAgain } from '../file-rules';
+import type { HermesIndexEntry, HermesMessageRow, HermesProfile, HermesSession, HermesSessionRow } from './types';
 import { followTitle, noteRename, renamedLog } from '../title-follow';
 
 export interface HermesSyncResult {
@@ -160,6 +161,9 @@ async function syncProfile(
 	result.listed += rows.length;
 	const ignored = (profile.ignored ??= {});
 	const includeSubagents = plugin.settings.desktop.includeSubagents;
+	const rules = plugin.settings.fileRules;
+	/** Files the rules left out under other rules than today's: judged again now, though the session did not change. */
+	const rulesDue = (e: HermesIndexEntry): boolean => !!fs && plugin.settings.desktop.saveFiles && ruledAgain(e, rules);
 
 	const candidates: { row: HermesSessionRow; isUpdate: boolean; restoreTo?: string }[] = [];
 	/** Unchanged sessions whose note "Redraw all notes" draws again. */
@@ -188,7 +192,7 @@ async function syncProfile(
 		if (entry && entry.rev === rev) {
 			if (exists(entry.md)) {
 				result.unchanged++;
-				if (redrawDue(entry, plugin.settings.redrawAll)) redraws.push(row);
+				if (redrawDue(entry, plugin.settings.redrawAll) || rulesDue(entry)) redraws.push(row);
 				continue;
 			}
 			// Transcript deleted from the vault: write it again under the same name, so links stay valid.
@@ -204,6 +208,9 @@ async function syncProfile(
 	// "Redraw all notes" (issue #119): unchanged sessions' notes drawn again, as this version draws them.
 	for (const row of redraws) {
 		const entry = profile.index[row.id]!;
+		// Also when your file rules changed since they left a file out: its files are judged again and
+		// the note drawn again with them, as claude.ai, ChatGPT and Lumo do.
+		const redraw = redrawDue(entry, plugin.settings.redrawAll);
 		const session = buildSession(row, messages.get(row.id) ?? [], profile.label);
 		if (session) {
 			const folder = dirOf(entry.md);
@@ -215,14 +222,15 @@ async function syncProfile(
 				entry.files = { ...entry.files, ...saved.files };
 				result.filesSaved += saved.saved;
 				result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
-			}
+				noteRuled(entry, saved.ruledOut, rules);
+			} else if (fs && plugin.settings.desktop.saveFiles) noteRuled(entry, 0, rules);
 			const files = new Map(Object.entries(entry.files ?? {}).filter(([, p]) => exists(p)));
 			const md = withVersionInfo(renderHermesTranscript(session, dbPath, entry.json && exists(entry.json) ? rawLink(folder, entry.json) : undefined, files), entry.versions, folder);
 			const w = await redrawWith(app, entry, md, plugin.settings.editedNotes);
 			recordEdit(result.edits, w, entry.md);
-			if (w.changed) (result.redrawnAll ??= []).push((entry.md.split('/').pop() ?? '').replace(/\.md$/, ''));
+			if (w.changed && redraw) (result.redrawnAll ??= []).push((entry.md.split('/').pop() ?? '').replace(/\.md$/, ''));
 		}
-		entry.redrawn = plugin.settings.redrawAll;
+		if (redraw) entry.redrawn = plugin.settings.redrawAll;
 	}
 	if (redraws.length) await plugin.saveSettings();
 	const todo: Todo[] = [];
@@ -275,7 +283,10 @@ async function syncProfile(
 		result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
 		const note = await writeNote(app, path, withVersionInfo(renderHermesTranscript(session, dbPath, rawLink(noteFolder, jsonPath), new Map(Object.entries(saved.files))), versions, noteFolder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(result.edits, note, path);
-		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: session.title.trim() || undefined, ...(Object.keys(saved.files).length ? { files: saved.files } : {}), ...(plugin.settings.redrawAll ? { redrawn: plugin.settings.redrawAll } : {}) };
+		const wasRuled = before?.ruledUnder;
+		profile.index[row.id] = { rev: revisionOf(row), updated: session.updated, md: path, json: jsonPath, synced: new Date().toISOString(), versions, noteHash: note.hash, title: session.title.trim() || undefined, ...(Object.keys(saved.files).length ? { files: saved.files } : {}), ...(plugin.settings.redrawAll ? { redrawn: plugin.settings.redrawAll } : {}), ...(wasRuled ? { ruledUnder: wasRuled } : {}) };
+		// Files judged now: remember the rules only while they left something out (file-rules.ts).
+		if (fs && plugin.settings.desktop.saveFiles) noteRuled(profile.index[row.id]!, saved.ruledOut, rules);
 		await plugin.saveSettings();
 		result.written.push(stem);
 		if (isUpdate) result.changedCount++;

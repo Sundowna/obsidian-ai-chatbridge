@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Files to save works the same for every provider** - a file your rules left out is saved at the next sync once you allow it again, also when the chat did not change: now for Gemini, AI Studio, Claude Code, Codex and Hermes too, as already for claude.ai, ChatGPT and Lumo. Nothing is asked of the chat again ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+- **A file a coding session wrote is never left out by your file rules** when only the session's own text holds it (for example a file Claude Code wrote and you deleted since), like pasted text on claude.ai
+
+### Fixed
+- **Redraw all notes, Claude Code cloud and Codex cloud** - a saved file you deleted is put back before the note is redrawn, as the local sessions and Hermes already did
+
 ## 0.63.1 - 2026-12-08
 
 ### Fixed

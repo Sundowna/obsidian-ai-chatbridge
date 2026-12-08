@@ -66,6 +66,13 @@ export async function runStudioSync(plugin: AIChatBridge, account: GeminiAccount
 				const p = savedChat<StudioPrompt>(raw, uuid, 'messages');
 				return tagAccount(renderStudioTranscript(p, link, account.web.showReasoning !== false, savedPictures(plugin.app, studioPictures(p), dir)), account.label);
 			},
+			// File rules changed: the prompt's pictures judged again from its raw file, their bytes are in it.
+			rawPictures: (raw, uuid) => {
+				const p = savedChat<StudioPrompt>(raw, uuid, 'messages');
+				const pics = studioPictures(p);
+				for (const pic of pics) picturesOf.set(pic.url, { raw: p.raw, chunk: pic.chunk, type: pic.type });
+				return pics.map(({ url, name, text }) => ({ url, name, ...(text !== undefined ? { text } : {}) }));
+			},
 			...(account.web.downloadFiles !== false ? { pictures: async (key: string) => {
 				const pic = picturesOf.get(key);
 				const bytes = pic ? studioPictureBytes(pic.raw, pic.chunk) : null;
