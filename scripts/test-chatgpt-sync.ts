@@ -1534,6 +1534,59 @@ async function testChatgptPastes() {
 		const again = await runGptSync(old.plugin, old.settings.chatgpt[0]!);
 		assert.equal(again.pastesRenamed, 0, 'renamed only once');
 
+		// Obsidian rewrites links in notes when a file is renamed (seen in Brain 2026-12-08: 17 ChatGPT
+		// notes got "(my edits …)" copies at the first 0.63 sync). A note as the plugin left it, whose only
+		// change is that rewrite, is still unedited: no copy, the note is redrawn.
+		const linked = harness();
+		const lg = linked.settings.chatgpt[0]!.web;
+		lg.downloadFiles = true;
+		setUp(linked, chatWith('Pasted text(4).txt'), []);
+		await runGptSync(linked.plugin, linked.settings.chatgpt[0]!);
+		const fm = linked.plugin.app.fileManager as { renameFile: (f: TFile, to: string) => Promise<void> };
+		const plainRename = fm.renameFile;
+		const short = (path: string) => (path.split('/').pop() ?? path).replace(/\.md$/, '');
+		fm.renameFile = async (f: TFile, to: string) => {
+			const from = f.path;
+			await plainRename(f, to);
+			for (const [p, bytesOf] of [...linked.contents]) {
+				if (!p.endsWith('.md') || p === to) continue;
+				const text = new TextDecoder().decode(bytesOf);
+				const next = text.split(`[[${from}|`).join(`[[${short(to)}|`);
+				if (next !== text) linked.contents.set(p, new TextEncoder().encode(next).buffer as ArrayBuffer);
+			}
+		};
+		const lmd = lg.fileIndex[LIB_FILE]!;
+		const ltxt = lmd.replace(/\.md$/, '.txt');
+		const lnote = lg.index[id]!.md;
+		// As 0.62.0 left it: the paste as .txt, the note linking it as drawn, its fingerprint saved.
+		await plainRename(linked.entries.get(lmd) as TFile, ltxt);
+		lg.fileIndex[LIB_FILE] = ltxt;
+		const drawn062 = linked.read(lnote).split(`[[${lmd}|`).join(`[[${ltxt}|`);
+		linked.contents.set(lnote, new TextEncoder().encode(drawn062).buffer as ArrayBuffer);
+		lg.index[id]!.noteHash = noteHash(drawn062);
+		delete lg.index[id]!.viewHash;
+		linked.newBuild();
+		const relinked = await runGptSync(linked.plugin, linked.settings.chatgpt[0]!);
+		assert.equal(relinked.pastesRenamed, 1);
+		assert.equal(relinked.edits.copies.length, 0, 'issue #143: a link Obsidian rewrote is no edit of yours, no "(my edits)" copy');
+		assert(linked.read(lnote).replace(/^> ?/gm, '').includes(`> [!quote] [[${lmd}|Pasted text(4).txt]] (12 lines)`), 'and the note is redrawn with the quote');
+		// A note you really edited still gets its copy.
+		const edited = harness();
+		const eg = edited.settings.chatgpt[0]!.web;
+		eg.downloadFiles = true;
+		setUp(edited, chatWith('Pasted text(4).txt'), []);
+		await runGptSync(edited.plugin, edited.settings.chatgpt[0]!);
+		const emd = eg.fileIndex[LIB_FILE]!;
+		await edited.plugin.app.fileManager.renameFile(edited.entries.get(emd) as TFile, emd.replace(/\.md$/, '.txt'));
+		eg.fileIndex[LIB_FILE] = emd.replace(/\.md$/, '.txt');
+		const enote = eg.index[id]!.md;
+		const mine = edited.read(enote) + '\nMy own line.\n';
+		edited.contents.set(enote, new TextEncoder().encode(mine).buffer as ArrayBuffer);
+		delete eg.index[id]!.viewHash;
+		edited.newBuild();
+		const editedRun = await runGptSync(edited.plugin, edited.settings.chatgpt[0]!);
+		assert.equal(editedRun.edits.copies.length, 1, 'a note you edited still gets its copy');
+
 		// Download files off: the paste is only named.
 		const off = renderGptTranscript(chatWith('Pasted text(4).txt') as never, { jsonFileName: 'x.json' });
 		assert(off.includes('*Attachment: Pasted text(4).txt*'), 'without Download files the paste is only named');
@@ -1542,7 +1595,7 @@ async function testChatgptPastes() {
 		testHooks.requestUrl = null;
 		GptApi.connect = connect;
 	}
-	console.log('ChatGPT pastes passed (issue #143): saved as .md, quoted with a 5-line preview or all of it, older .txt pastes renamed once and not downloaded again.');
+	console.log('ChatGPT pastes passed (issue #143): saved as .md, quoted with a 5-line preview or all of it, older .txt pastes renamed once and not downloaded again, no "(my edits)" copy for a note whose only change is the link Obsidian rewrote.');
 }
 
 async function testLibraryFileSync() {

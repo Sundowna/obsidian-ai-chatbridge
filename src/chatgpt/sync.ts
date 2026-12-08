@@ -14,7 +14,7 @@ import { customProjectFolder, DEFAULT_RECENT, filterByProjects, nothingSelected,
 import { baseName, dailyNoteName, safeTitle, tagAccount, untagAccount } from '../naming';
 import { createNew, ensureFolder, findFile, freeFileName, freeStem } from '../vaultio';
 import { appendLog } from '../log';
-import { addVersion, editsLog, keepVersion, noEdits, recordEdit, setNoteFlag, withVersionInfo, writeNote, writeRaw, type EditedReport } from '../versions';
+import { addVersion, editsLog, keepVersion, noEdits, noteHash, recordEdit, setNoteFlag, wasEdited, withVersionInfo, writeNote, writeRaw, type EditedReport } from '../versions';
 import { cleanFolder, MIN_DELAY_SECONDS } from '../settings';
 import { KIND_FOLDER, numbered, safeFileName } from '../files';
 import type { IndexEntry, ListItem } from '../types';
@@ -212,16 +212,35 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	 * Pastes saved before issue #143 as "Pasted text(…).txt" become ".md" once (links follow),
 	 * so Obsidian search finds their text. A name already taken is left as it is.
 	 */
+	/** The chat's note reads as the plugin left it (its fingerprint, or as drawn when it has none). */
+	const noteAsLeft = async (e: IndexEntry | undefined): Promise<boolean> => {
+		if (!e || !exists(e.md)) return false;
+		const text = await app.vault.adapter.read(e.md);
+		if (e.noteHash) return !wasEdited(text, undefined, { lastHash: e.noteHash });
+		return !!e.viewHash && (e.view ?? e.md) === e.md && (await viewHash(text)) === e.viewHash;
+	};
 	const pastesToNotes = async (chat: GptChat): Promise<void> => {
+		const entry = g.index[chat.conversation_id];
+		// Obsidian rewrites the links to a renamed file in every note, the chat's own too. A note the
+		// plugin left as it was is still yours untouched after that, so it must not count as edited
+		// (seen in Brain 2026-12-08: 17 "(my edits …)" copies at the first 0.63 sync).
+		let asLeft: boolean | undefined;
+		let renamed = false;
 		for (const f of gptChatFiles(chat)) {
 			const path = f.paste ? g.fileIndex[f.fileUuid] : undefined;
 			if (!path || !/\.txt$/i.test(path)) continue;
 			const file = findFile(app, path);
 			const to = path.replace(/\.txt$/i, '.md');
 			if (!(file instanceof TFile) || findFile(app, to)) continue;
+			asLeft ??= await noteAsLeft(entry);
 			await app.fileManager.renameFile(file, to);
 			g.fileIndex[f.fileUuid] = to;
 			result.pastesRenamed++;
+			renamed = true;
+			await plugin.saveSettings();
+		}
+		if (renamed && asLeft && entry && exists(entry.md)) {
+			entry.noteHash = noteHash(await app.vault.adapter.read(entry.md));
 			await plugin.saveSettings();
 		}
 	};
