@@ -206,7 +206,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	/** `paths`: where the transcript and the main raw .json are (or will be). */
 	const transcript = async (chat: GptChat, item: ListItem, paths: { json: string; md: string }): Promise<string> => {
 		const filePaths = savedPaths(chat);
-		return tagAccount(renderGptTranscript(chat, { projectName: item.project?.name, jsonFileName: rawLink(paths.md.split('/').slice(0, -1).join('/'), paths.json), filePaths, showReasoning: g.showReasoning === true, pinned: isPinned(item.uuid), downloadFiles: g.downloadFiles, pasteTexts: await pasteTexts(chat, filePaths), pasteMode: g.pastedText ?? 'file' }), account.label);
+		return tagAccount(renderGptTranscript(chat, { projectName: item.project?.name, jsonFileName: rawLink(paths.md.split('/').slice(0, -1).join('/'), paths.json), filePaths, showReasoning: g.showReasoning === true, pinned: isPinned(item.uuid), downloadFiles: g.downloadFiles, ruledOut: new Set(gptChatFiles(chat).map((f) => f.fileUuid).filter((id) => isRuledMark(g.fileIndex[id]))), pasteTexts: await pasteTexts(chat, filePaths), pasteMode: g.pastedText ?? 'file' }), account.label);
 	};
 	/**
 	 * Pastes saved before issue #143 as "Pasted text(…).txt" become ".md" once (links follow),
