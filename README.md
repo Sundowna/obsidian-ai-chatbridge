@@ -17,7 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
-- **Next:** **Files to save** - leave out file groups, endings or big files · **Redraw all notes** from their raw files after an update ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+- **0.63.1:** **Files to save** - leave out file groups, endings or big files · **Redraw all notes** from their raw files after an update ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119)) · no false "(my edits)" copies after a chat is renamed or a pasted text was renamed
 - **0.63:** ChatGPT long pasted text saved as a searchable note, with its first 5 lines in the chat note ([#143](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/143)) · a file not saved yet is marked in the note and counted after the sync ([#141](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/141))
 - **0.62:** Claude Code projects (claude.ai/code): each project's conversation and its threads saved in `Code-Cloud/<project name>/` ([#138](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/138))
 - **0.61:** Gemini names the chat Google leaves out of the chat list ("Couldn't load conversation (1096)") and what to do · save a Gemini chat by its link ([#135](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/135))
