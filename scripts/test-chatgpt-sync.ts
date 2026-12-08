@@ -2507,7 +2507,9 @@ async function main() {
 		const notes = () => [...h.entries.keys()].filter((p) => p.endsWith('.md') && p.startsWith('Chats/')).sort();
 		const notesBefore = notes();
 		listDate = '2026-11-08T10:30:00Z';
-		topPayload = { ...top, update_time: 1794133800, messages: [...top.messages, message('message-newer', 'A later answer')] };
+		// Its answer before now carries an update time too: the raw file before holds something the new
+		// one does not, so it is kept (a chat that only grows keeps no earlier version).
+		topPayload = { ...top, update_time: 1794133800, messages: [{ ...top.messages[0]!, update_time: 1794133700 }, message('message-newer', 'A later answer')] };
 		// Stopped in the middle of keeping the earlier version, then run again: still exactly one version.
 		h.interrupt();
 		assert.match((await runGptSync(h.plugin, h.settings.chatgpt[0]!)).stopped ?? '', /simulated interruption/);
@@ -2535,6 +2537,18 @@ async function main() {
 		const quiet = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
 		assert.equal(quiet.changedCount + quiet.newCount + quiet.refreshedViews, 0);
 		assert.equal(h.entries.size, settledFiles, 'syncing again adds no files');
+
+		// The chat grows again and now comes in one answer, its older page's message included: it holds
+		// everything the files before held, so no earlier version is kept and the older part it no
+		// longer has goes to the trash (user decision 2026-12-08).
+		const olderPart = now.older![0]!;
+		listDate = '2026-11-09T10:30:00Z';
+		topPayload = { ...top, update_time: 1794220200, messages: [...olderPayload.messages, ...topPayload.messages, message('message-newest', 'The newest answer')], page_info: { has_previous_page: false } };
+		const grown = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(grown.changedCount, 1, grown.stopped);
+		assert.equal(web.index[id]!.versions?.length, 1, 'a chat that only grew keeps no new earlier version');
+		assert(!h.entries.has(olderPart), 'the older part the chat no longer has went to the trash');
+		assert(h.read(web.index[id]!.json).includes('Changed remote text') && h.read(web.index[id]!.md).includes('The newest answer'));
 		console.log('ChatGPT sync integration passed: listing and download 429 recovery, archive scope, project cursors, interrupted capture, file retry, citations, note refreshed in place, repair under the same names, and a continued chat as one note with its earlier version kept.');
 	} finally {
 		GptApi.connect = connect;

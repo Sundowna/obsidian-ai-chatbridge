@@ -1,4 +1,6 @@
 import { apiVersion, Notice, Platform, Plugin, setIcon } from 'obsidian';
+import { chatsOf, trimAll, trimLogLine } from './trim-versions';
+import { appendLog } from './log';
 import { ChatLinkModal } from './ui/gemini-link';
 import { errorLogAccounts, flushErrorLog, initErrorLog, pruneErrors } from './error-log';
 import { handoffNote, MIN_INTERVAL_MINUTES, type ChatgptAccount, type ClaudeAccount, type GeminiAccount, type LumoAccount, type Settings } from './settings';
@@ -1390,6 +1392,7 @@ export default class AIChatBridge extends Plugin {
 			return false;
 		}
 		this.paused.delete(key);
+		await this.trimVersions(target, label);
 		const archive = 'archive' in r ? r.archive : undefined;
 		if (trigger === 'manual' || r.written.length || r.restored.length || archive?.moved || archive?.skipped.length || archive?.failed.length) {
 			const active = 'active' in r && r.active ? t('main.result.stillActive', { count: r.active }) : '';
@@ -1406,6 +1409,25 @@ export default class AIChatBridge extends Plugin {
 			new Notice([counts, waitingFiles, archiveStatus, gone, others].filter(Boolean).join(' '), others ? 15_000 : undefined);
 		}
 		return true;
+	}
+
+	/**
+	 * After a part synced without trouble: its earlier versions that the newest raw file fully
+	 * holds go to Obsidian's trash (trim-versions.ts). A failure here never fails the sync.
+	 */
+	private async trimVersions(target: Target, label: string): Promise<void> {
+		if (target.kind === 'memory') return;
+		try {
+			const chats = target.kind === 'desktop' || target.kind === 'hermes' ? chatsOf(this.settings, target.kind) : chatsOf(this.settings, target.kind, target.account.id);
+			const now = new Date();
+			const r = await trimAll(this.app, chats, now, () => this.stopRequested);
+			if (!r.looked) return;
+			await this.saveSettings();
+			const line = trimLogLine(label, r, now);
+			if (line) await appendLog(this.app, this.settings.logPath, line, now);
+		} catch (e) {
+			console.error('AI ChatBridge: removing covered earlier versions failed', e instanceof Error ? e.message : e);
+		}
 	}
 
 	/** Where a run's result is filed, so the settings can show it (see last-run.ts). */
