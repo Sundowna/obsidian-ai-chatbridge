@@ -1217,16 +1217,19 @@
 }
 
 /* Your messages in a box (prompt-box.ts): a quiet rounded box on the right, three quarters wide,
-   no icon or title (a folded long message shows its "show" line). Same background as the page. */
-.callout[data-callout="prompt"] {
+   no icon or title (a folded long message shows its "show" line). Same background as the page.
+   Scoped to the reading view and the editor, so it wins over Obsidian's own callout rules
+   without forced rules (Obsidian's plugin review). */
+.markdown-rendered .callout[data-callout="prompt"],
+.markdown-source-view .callout[data-callout="prompt"] {
 	--callout-color: 128, 128, 128;
 	--callout-icon: none;
-	width: auto !important;
-	max-width: none !important;
-	margin-left: 25% !important;
-	margin-right: 0 !important;
+	width: auto;
+	max-width: none;
+	margin-left: 25%;
+	margin-right: 0;
 	padding: 10px 14px;
-	background: transparent !important;
+	background: transparent;
 	border: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
 	border-radius: 14px;
 	mix-blend-mode: normal;
@@ -1260,6 +1263,7 @@
 	text-align: right;
 }
 
-.is-mobile .callout[data-callout="prompt"] {
-	margin-left: 10% !important;
+.is-mobile .markdown-rendered .callout[data-callout="prompt"],
+.is-mobile .markdown-source-view .callout[data-callout="prompt"] {
+	margin-left: 10%;
 }
