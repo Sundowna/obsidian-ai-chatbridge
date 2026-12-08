@@ -616,6 +616,14 @@ async function fileTests(enc: CryptoKey, entry: LumoEntry) {
 		settings.redrawAll = '2026-12-08T14:00:00.000Z';
 		const gone = await run(catSrc(), catItem, more);
 		expect('redraw: Lumo, raw file deleted: nothing redrawn for that note', !gone.redrawnAll && files.has(e().json), JSON.stringify({ gone, reads }));
+		// F-redraw-all (2026-12-08, parity): that fetch is the restore of a deleted raw file every sync
+		// does; the same sync without the ask makes the same requests, so the redraw adds none.
+		const askedRequests = reads + fetched.length;
+		files.delete(e().json);
+		delete settings.redrawAll;
+		const plainGone = await run(catSrc(), catItem, more);
+		const plainRequests = reads + fetched.length;
+		expect('redraw: Lumo, a chat with no raw file left: the redraw makes no request for it', plainRequests > 0 && askedRequests === plainRequests && plainGone.restored.length === gone.restored.length && files.has(e().json), JSON.stringify({ askedRequests, plainRequests, asked: gone.restored, plain: plainGone.restored }));
 		files.set(e().json, rawText);
 		files.set(e().md, current);
 		e().noteHash = noteHash(current);

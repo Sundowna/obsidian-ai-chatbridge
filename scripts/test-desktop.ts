@@ -805,7 +805,9 @@ async function filesTest() {
 		s.fileRules = { maxMb: 10 / (1024 * 1024) };
 		const small = await runDesktopSync(p, undefined, fs, NOW);
 		const keptSmall = [...files.keys()].filter((x) => x.includes('/Artifacts/') || x.includes('/Attachments/')).map((x) => x.split('/').pop()).sort().join();
-		expect('file rules: files over the largest size left out, smaller ones saved', keptSmall === 'Image 1.png,data.zip' && small.filesRuledOut === 2, JSON.stringify({ keptSmall, ruled: small.filesRuledOut }));
+		// Gone.md is gone from disk and rebuilt from the session's own text: never left out, like pasted text
+		// on claude.ai (owner's decision 2026-12-08, parity). Only Report.md (read from disk) is too big.
+		expect('file rules: files over the largest size left out, smaller ones saved', keptSmall === 'Gone.md,Image 1.png,data.zip' && small.filesRuledOut === 1, JSON.stringify({ keptSmall, ruled: small.filesRuledOut }));
 		delete s.fileRules;
 		again();
 		const all = await runDesktopSync(p, undefined, fs, NOW);
@@ -816,6 +818,29 @@ async function filesTest() {
 		const stem = md.slice(md.lastIndexOf('/') + 1).replace(/\.md$/, '');
 		const later = await saveSessionFiles({ app: (p as { app: never }).app, fs, rules: { skipGroups: ['archives'] } }, parsed, folder, stem, entry.files);
 		expect('file rules: a file saved before the rules stays linked', !!zipBefore && later.files[zipBefore[0]] === zipBefore[1] && later.ruledOut === 0 && later.saved === 0, JSON.stringify({ zipBefore, later }));
+
+		// F-file-rules (2026-12-08, parity): a file only in the session text is never left out; one read from disk is judged.
+		const both = { files: parsed.files!.filter((f) => f.name === 'Gone.md' || f.name === 'Report.md') };
+		const textOnly = await saveSessionFiles({ app: (p as { app: never }).app, fs, rules: { skipGroups: ['text'] } }, both, folder, 'Text only', {});
+		const textOnlyNames = Object.values(textOnly.files).map((x) => x.split('/').pop()).join();
+		expect('file rules: a file only in the session text is never left out', both.files.length === 2 && textOnlyNames === 'Gone.md' && textOnly.saved === 1 && textOnly.ruledOut === 1, JSON.stringify(textOnly));
+		for (const x of Object.values(textOnly.files)) files.delete(x);
+
+		// F-file-rules (2026-12-08, parity): rules changed since they left a file out: judged again at the
+		// next sync, though the session did not change (as claude.ai, ChatGPT and Lumo do).
+		again();
+		s.fileRules = { skipGroups: ['archives'] };
+		const out1 = await runDesktopSync(p, undefined, fs, NOW);
+		const zipSaved = (): string | undefined => Object.values(entry.files ?? {}).find((x) => x.endsWith('data.zip') && files.has(x));
+		const zipLinked = (): boolean => /\[\[[^\]]*data\.zip/.test(text(md));
+		const out2 = await runDesktopSync(p, undefined, fs, NOW);
+		expect('file rules: Claude Code, left out and remembered, same rules stay quiet', out1.filesRuledOut === 1 && !zipSaved() && !!entry.ruledUnder && out2.unchanged === 1 && !out2.filesSaved && !out2.filesRuledOut, JSON.stringify({ out1, ruledUnder: entry.ruledUnder, out2 }));
+		delete s.fileRules;
+		const allowed = await runDesktopSync(p, undefined, fs, NOW);
+		expect('file rules: Claude Code, allowed again, saved at the next sync although the session did not change', allowed.filesSaved === 1 && !allowed.filesRuledOut && !!zipSaved() && zipLinked() && !entry.ruledUnder && !allowed.written.length && !allowed.redrawnAll && allowed.unchanged === 1, JSON.stringify({ allowed, zip: zipSaved(), ruledUnder: entry.ruledUnder }));
+		const noteNow = text(md);
+		const quiet = await runDesktopSync(p, undefined, fs, NOW);
+		expect('file rules: Claude Code, allowed again, then quiet', quiet.filesSaved === 0 && !quiet.filesRuledOut && quiet.unchanged === 1 && !quiet.written.length && text(md) === noteNow, JSON.stringify(quiet));
 	}
 
 	{
@@ -997,6 +1022,26 @@ async function codexFilesTest() {
 	const md = [...files.keys()].find((x) => x.endsWith('Extend the script.md'))!;
 	const t = unboxPrompts(text(md)); // about the files, so read without the prompt box
 	expect('codex files: links in your message and Files section', /📎 \[\[[^\]]*notes\.ahk\|notes\.ahk\]\]\nExtend the script/.test(t) && /!\[\[[^\]]*Image 1\.png\]\]/.test(t) && /### Artifacts[\s\S]*Plan\.md[\s\S]*Notes\.md/.test(t), t.slice(t.indexOf('## You')));
+
+	{
+		// F-file-rules (2026-12-08, parity): Codex local, rules changed since they left a file out: judged
+		// again at the next sync, though the session did not change (as claude.ai, ChatGPT and Lumo do).
+		const entry = s.chatgpt[0]!.desktop.index[TID2]!;
+		delete entry.files;
+		delete entry.filesChecked;
+		for (const x of [...files.keys()].filter((k) => k.includes('/Artifacts/') || k.includes('/Attachments/'))) files.delete(x);
+		s.fileRules = { skipEndings: 'ahk' };
+		const out1 = await runDesktopSync(p, undefined, fs, NOW);
+		const ahkSaved = (): string | undefined => Object.values(entry.files ?? {}).find((x) => x.endsWith('notes.ahk') && files.has(x));
+		const out2 = await runDesktopSync(p, undefined, fs, NOW);
+		expect('file rules: Codex, left out and remembered, same rules stay quiet', out1.filesRuledOut === 1 && out1.filesSaved === 3 && !ahkSaved() && !!entry.ruledUnder && out2.unchanged === 1 && !out2.filesSaved && !out2.filesRuledOut, JSON.stringify({ out1, ruledUnder: entry.ruledUnder, out2 }));
+		delete s.fileRules;
+		const allowed = await runDesktopSync(p, undefined, fs, NOW);
+		expect('file rules: Codex, allowed again, saved at the next sync although the session did not change', allowed.filesSaved === 1 && !allowed.filesRuledOut && !!ahkSaved() && text(ahkSaved()!) === 'F7::Send x' && /\[\[[^\]]*notes\.ahk/.test(text(md)) && !entry.ruledUnder && !allowed.written.length && allowed.unchanged === 1, JSON.stringify({ allowed, ahk: ahkSaved(), ruledUnder: entry.ruledUnder }));
+		const noteNow = text(md);
+		const quiet = await runDesktopSync(p, undefined, fs, NOW);
+		expect('file rules: Codex, allowed again, then quiet', quiet.filesSaved === 0 && !quiet.filesRuledOut && quiet.unchanged === 1 && !quiet.written.length && text(md) === noteNow, JSON.stringify(quiet));
+	}
 }
 
 /** Safety stops: many saved chats missing, and moves that must carry saved files along. */

@@ -3,7 +3,8 @@
 // Like everywhere else, a session has one note: when it goes on, the note is rewritten and the
 // version before stays in the raw folder (see versions.ts).
 
-import { redrawDue, redrawNote } from '../restore';
+import { redrawDue, redrawWith } from '../restore';
+import { noteRuled, ruledAgain } from '../file-rules';
 import { asNote } from '../prompt-box';
 import { TFile, type App } from 'obsidian';
 import { type ClaudeApi, StopError } from '../api';
@@ -166,10 +167,15 @@ function transcript(account: ClaudeAccount, session: CloudSession, parsed: Deskt
 	}), account.label);
 }
 
-/** Files Claude sent you, which the session itself does not hold: fetched by their ID. A refused one is left out and named in the note. */
-async function fetchSentFiles(c: CloudSyncContext, parsed: DesktopSession): Promise<void> {
+/**
+ * Files Claude sent you, which the session itself does not hold: fetched by their ID. A refused one is left out and named in the note.
+ * With `kept` (the session's saved files), a file whose saved copy is still in the vault is not fetched again.
+ */
+async function fetchSentFiles(c: CloudSyncContext, parsed: DesktopSession, kept?: Record<string, string>): Promise<void> {
 	for (const f of parsed.files ?? []) {
 		if (!f.fileUuid || f.base64 !== undefined || f.text !== undefined) continue;
+		const copy = kept?.[f.key];
+		if (copy && findFile(c.app, copy) instanceof TFile) continue;
 		await c.sleep(c.delayMs);
 		const r = await c.api.getSentFile(f.fileUuid);
 		if (r.status === 200 && r.bytes) f.bytes = r.bytes;
@@ -251,7 +257,9 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, session, parsed, folder, jsonPath, files.files), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(r.edits, note, mdPath);
 
-		index[session.id] = { updated: versionOf(session), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.title.trim() || undefined, ...(c.settings.redrawAll ? { redrawn: c.settings.redrawAll } : {}) };
+		const saved: CloudIndexEntry = { updated: versionOf(session), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.title.trim() || undefined, ...(c.settings.redrawAll ? { redrawn: c.settings.redrawAll } : {}) };
+		noteRuled(saved, files.ruledOut, c.settings.fileRules);
+		index[session.id] = saved;
 		await c.save();
 		r.written.push(stem);
 		if (isUpdate) r.changedCount++;
@@ -293,20 +301,48 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 		r.restored.push((entry.md.split('/').pop() ?? '').replace(/\.md$/, ''));
 	}
 
-	// "Redraw all notes" (issue #119): every saved session's note drawn again from its saved .json.
+	// "Redraw all notes" (issue #119): every saved session's note drawn again from its saved .json, its
+	// files copied first (a saved file you deleted comes back). And a session whose files your file
+	// rules left out under other rules than today's: its files judged again now, though it did not
+	// change, and its note drawn again when one is saved (the same for every provider, file-rules.ts).
+	// Both read the saved .json; only a sent file with no copy in the vault is fetched again.
 	const request = c.settings.redrawAll;
-	for (const session of request ? sessions : []) {
+	const rules = c.settings.fileRules;
+	for (const session of sessions) {
 		const entry = index[session.id];
-		if (!entry?.md || done.has(session.id) || !redrawDue(entry, request)) continue;
-		const w = await redrawNote(app, entry, (text) => {
-			const saved = parseCloudRaw(text);
-			const parsed = parseCloudSession(saved.session, saved.events, c.settings.desktop.toolPictures);
-			if (!parsed) throw new Error('nothing to draw');
-			return transcript(account, saved.session, parsed, dirOf(entry.md), entry.json, entry.files ?? {});
-		}, c.settings.editedNotes);
-		entry.redrawn = request;
-		if (w) recordEdit(r.edits, w, entry.md);
-		if (w?.changed) (r.redrawnAll ??= []).push((entry.md.split('/').pop() ?? '').replace(/\.md$/, ''));
+		if (!entry?.md || done.has(session.id)) continue;
+		const redraw = redrawDue(entry, request);
+		const rejudge = saveFiles && ruledAgain(entry, rules);
+		if (!redraw && !rejudge) continue;
+		const raw = entry.json ? findFile(app, entry.json) : null;
+		let saved: { session: CloudSession; parsed: DesktopSession } | null = null;
+		if (raw instanceof TFile) {
+			try {
+				const kept = parseCloudRaw(await app.vault.read(raw));
+				const parsed = parseCloudSession(kept.session, kept.events, c.settings.desktop.toolPictures);
+				if (parsed) saved = { session: kept.session, parsed };
+			} catch {
+				// unreadable saved file: nothing drawn
+			}
+		}
+		const folder = dirOf(entry.md);
+		let filesAdded = false;
+		if (saved && saveFiles) {
+			await fetchSentFiles(c, saved.parsed, entry.files);
+			const got = await saveSessionFiles({ app, fs: NO_DISK, rules }, saved.parsed, folder, stemOf(entry.md), entry.files);
+			entry.files = { ...entry.files, ...got.files };
+			r.filesSaved += got.saved;
+			r.filesRuledOut = (r.filesRuledOut ?? 0) + got.ruledOut;
+			noteRuled(entry, got.ruledOut, rules);
+			filesAdded = got.saved > 0;
+		}
+		if (saved && exists(entry.md) && (redraw || filesAdded)) {
+			const md = withVersionInfo(transcript(account, saved.session, saved.parsed, folder, entry.json, entry.files ?? {}), entry.versions, folder);
+			const w = await redrawWith(app, entry, md, c.settings.editedNotes);
+			recordEdit(r.edits, w, entry.md);
+			if (redraw && w.changed) (r.redrawnAll ??= []).push(stemOf(entry.md));
+		}
+		if (redraw) entry.redrawn = request;
 		await c.save();
 	}
 }

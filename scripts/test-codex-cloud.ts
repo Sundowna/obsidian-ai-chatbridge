@@ -358,6 +358,53 @@ expect('follow-up: kept version has only the first prompt', (files.get(keptRaw) 
 	delete s.redrawAll;
 }
 
+{
+	// F-file-rules (2026-12-08, parity): a picture Codex made that your rules left out is saved at the next
+	// sync once the rules change, though the task did not, as claude.ai, ChatGPT and Lumo do.
+	const PICS = '01a19b00-0000-7000-8000-00000000c1c1';
+	const PIC = 'iVBORw0KGgoA'.padEnd(400, 'A');
+	threads = [thread(DONE, T0 + 86400), thread(PICS, T0 + 99, { name: 'Draw a circle' })];
+	turnsOf[PICS] = [{ id: 'p1', rootTurnId: null, itemsView: 'full', status: 'completed', error: null, startedAt: T0 + 5, completedAt: T0 + 9, durationMs: 4000, items: [
+		{ type: 'userMessage', id: 'u', clientId: 'c', content: [{ type: 'text', text: 'Draw a circle', text_elements: [] }] },
+		{ type: 'imageGeneration', id: 'g', result: PIC, savedPath: '/workspace/gen/circle.png' },
+		{ type: 'agentMessage', id: 'a', text: 'Here: ![Circle](/workspace/gen/circle.png)', phase: 'final_answer' },
+	] }];
+	const pics = () => [...files.keys()].filter((p) => p.endsWith('/circle.png'));
+	s.fileRules = { skipGroups: ['pictures'] };
+	const rLeft = emptyCloudResult();
+	await syncCodexCloud(ctx(), rLeft);
+	const ep = account.web.codexCloudIndex![PICS]!;
+	const noteOf = () => files.get(ep.md) ?? '';
+	expect('file rules: Codex cloud, a made picture left out and its rules remembered', rLeft.newCount === 1 && rLeft.filesRuledOut === 1 && pics().length === 0 && !!ep.ruledUnder, JSON.stringify({ rLeft, ruledUnder: ep.ruledUnder }));
+	calls.length = 0;
+	const rSame = emptyCloudResult();
+	await syncCodexCloud(ctx(), rSame);
+	expect('file rules: Codex cloud, same rules: quiet', rSame.filesSaved === 0 && !rSame.filesRuledOut && pics().length === 0 && !calls.some((c) => c.method !== 'thread/list'), JSON.stringify(rSame));
+	s.fileRules = {};
+	calls.length = 0;
+	const rAgain = emptyCloudResult();
+	await syncCodexCloud(ctx(), rAgain);
+	expect('file rules: Codex cloud, allowed again, saved at the next sync although the task did not change', rAgain.filesSaved === 1 && rAgain.changedCount === 0 && pics().length === 1 && noteOf().includes(`![[${pics()[0]}]]`) && !calls.some((c) => c.method !== 'thread/list') && ep.ruledUnder === undefined, JSON.stringify({ rAgain, pics: pics(), ruledUnder: ep.ruledUnder, note: noteOf() }));
+	const noteNow = noteOf();
+	const rQuiet = emptyCloudResult();
+	await syncCodexCloud(ctx(), rQuiet);
+	expect('file rules: Codex cloud, then quiet', rQuiet.filesSaved === 0 && pics().length === 1 && noteOf() === noteNow && rQuiet.edits.copies.length === 0, JSON.stringify(rQuiet));
+	// F-redraw-all (2026-12-08, parity): the redraw copies the task's files first, as Claude Code local,
+	// Codex local and Hermes do: a saved picture you deleted is put back and linked.
+	const pic = pics()[0]!;
+	const picData = files.get(pic);
+	files.delete(pic);
+	s.redrawAll = '2026-12-08T14:00:00.000Z';
+	calls.length = 0;
+	const rf = emptyCloudResult();
+	await syncCodexCloud(ctx(), rf);
+	expect('redraw: Codex cloud puts a deleted saved file back first and links it', files.get(pic) === picData && rf.filesSaved === 1 && Object.values(ep.files ?? {}).includes(pic) && noteOf().includes(`![[${pic}]]`) && !calls.some((c) => c.method !== 'thread/list'), JSON.stringify({ pic, back: files.has(pic), filesSaved: rf.filesSaved, files: ep.files }));
+	delete s.redrawAll;
+	delete account.web.codexCloudIndex![PICS];
+	for (const p of [...files.keys()]) if (p.includes('Draw a circle')) files.delete(p);
+	threads = [thread(DONE, T0 + 86400)];
+}
+
 // Idle in the list, but the newest turn still runs: wait.
 turnsOf[DONE] = [t1, t2, { ...turn(T0 + 90000, 'One more thing', ''), status: 'inProgress' }];
 threads = [thread(DONE, T0 + 90000)];

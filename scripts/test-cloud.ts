@@ -140,7 +140,8 @@ const api = {
 };
 const SENT_OK = '77777777-7777-4777-8777-777777777777';
 const SENT_NO = '88888888-8888-4888-8888-888888888888';
-Object.assign(api, { getSentFile: async (id: string) => (id === SENT_OK ? { status: 200, bytes: new TextEncoder().encode('zip').buffer } : { status: 415, bytes: null }) });
+let sentFetches = 0;
+Object.assign(api, { getSentFile: async (id: string) => (sentFetches++, id === SENT_OK ? { status: 200, bytes: new TextEncoder().encode('zip').buffer } : { status: 415, bytes: null }) });
 const s = normalizeSettings({ orgId: 'aaaaaaaa-0000-4000-8000-000000000001', maxChatsPerRun: 0}).settings;
 const account = s.claude[0]!;
 expect('settings: cloud sessions on by default', account.web.cloudSessions === true);
@@ -183,6 +184,47 @@ expect('sync: never asks for the bridge session', !requested.some((p) => p.inclu
 	sessionList = kept;
 	delete account.web.cloudIndex![SENDER];
 	for (const p of [...files.keys()]) if (p.includes("Sender")) files.delete(p);
+}
+
+{
+	// F-file-rules (2026-12-08, parity): a sent file your rules left out is looked at again at the next
+	// sync once the rules change, though the session did not, as claude.ai, ChatGPT and Lumo do.
+	const RULED = 'cse_ruled';
+	eventsOf[RULED] = [
+		ev('user', { type: 'user', uuid: 'rf0', message: { role: 'user', content: 'Zip it' } }, '2026-11-10T13:00:05Z'),
+		ev('assistant', { type: 'assistant', uuid: 'rf1', timestamp: '2026-11-10T13:00:08Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'rf', name: 'SendUserFile', input: { files: ['/tmp/Sent.zip'] } }] } }, '2026-11-10T13:00:08Z'),
+		ev('user', { type: 'user', uuid: 'rf2', timestamp: '2026-11-10T13:00:09Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'rf', content: `1 file delivered to user.
+  /tmp/Sent.zip → file_uuid: ${SENT_OK}
+` }] } }, '2026-11-10T13:00:09Z'),
+	];
+	const kept = sessionList;
+	sessionList = [...kept, listEntry(RULED, 'anthropic_cloud', 'idle', '2026-11-10T13:00:09Z', 'Ruled')];
+	const zips = () => [...files.keys()].filter((p) => p.includes('Ruled') && p.endsWith('/Sent.zip'));
+	const noteOf = () => [...files.entries()].find(([p]) => p.endsWith('Ruled.md'))?.[1] ?? '';
+	s.fileRules = { skipGroups: ['archives'] };
+	const rLeft = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rLeft);
+	const er = account.web.cloudIndex![RULED]!;
+	expect('file rules: Claude Code cloud, an archive left out and its rules remembered', rLeft.newCount === 1 && rLeft.filesRuledOut === 1 && zips().length === 0 && noteOf().includes('Sent.zip *(not saved)*') && !!er.ruledUnder, JSON.stringify({ rLeft, ruledUnder: er.ruledUnder }));
+	sentFetches = 0;
+	requested.length = 0;
+	const rSame = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rSame);
+	expect('file rules: Claude Code cloud, same rules: quiet', rSame.filesSaved === 0 && !rSame.filesRuledOut && sentFetches === 0 && zips().length === 0 && !requested.some((p) => p.includes('/events')), JSON.stringify({ rSame, sentFetches }));
+	s.fileRules = {};
+	sentFetches = 0;
+	requested.length = 0;
+	const rAgain = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rAgain);
+	expect('file rules: Claude Code cloud, allowed again, saved at the next sync although the session did not change', rAgain.filesSaved === 1 && rAgain.changedCount === 0 && zips().length === 1 && /\[\[[^\]]*Sent\.zip\|Sent\.zip\]\]/.test(noteOf()) && !requested.some((p) => p.includes('/events')) && er.ruledUnder === undefined, JSON.stringify({ rAgain, zips: zips(), ruledUnder: er.ruledUnder, note: noteOf() }));
+	const noteNow = noteOf();
+	sentFetches = 0;
+	const rQuiet = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rQuiet);
+	expect('file rules: Claude Code cloud, then quiet', rQuiet.filesSaved === 0 && sentFetches === 0 && zips().length === 1 && noteOf() === noteNow && rQuiet.edits.copies.length === 0, JSON.stringify({ rQuiet, sentFetches }));
+	sessionList = kept;
+	delete account.web.cloudIndex![RULED];
+	for (const p of [...files.keys()]) if (p.includes('Ruled')) files.delete(p);
 }
 
 requested.length = 0;
@@ -239,17 +281,18 @@ expect('sync: unchanged file not copied again', [...files.keys()].filter((p) => 
 	const copy = [...files.keys()].find((p) => p.includes('(my edits') && files.get(p) === mine);
 	expect('redraw: Claude Code cloud, an edited note is redrawn, your version kept as a "(my edits" copy', files.get(md1) === current && !!copy && re.edits.copies.length === 1, JSON.stringify({ copy, copies: re.edits.copies }));
 	if (copy) files.delete(copy);
-	// Not promised for the cloud (FEATURES.md: desktop and Hermes only): a saved file that is missing is
-	// not put back by the redraw. Reported, not asserted.
-	const art = Object.values(e3.files ?? {})[0];
-	if (art && files.has(art)) {
-		const artText = files.get(art)!;
-		files.delete(art);
-		s.redrawAll = '2026-12-08T13:00:00.000Z';
-		await syncClaudeCloud(ctx(), emptyCloudResult());
-		console.log(`INFO  redraw: Claude Code cloud, a missing saved file is ${files.has(art) ? '' : 'NOT '}put back by the redraw`);
-		if (!files.has(art)) files.set(art, artText);
-	}
+	// F-redraw-all (2026-12-08, parity): the redraw copies the session's files first, as Claude Code
+	// local, Codex local and Hermes do: a saved file you deleted is put back and linked.
+	const art = Object.values(e3.files ?? {})[0] ?? '';
+	const artText = files.get(art);
+	files.delete(art);
+	s.redrawAll = '2026-12-08T13:00:00.000Z';
+	requested.length = 0;
+	const rf = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rf);
+	const artName = art.split('/').pop() ?? '';
+	expect('redraw: Claude Code cloud puts a deleted saved file back first and links it', !!art && files.get(art) === artText && rf.filesSaved === 1 && e3.files?.[Object.keys(e3.files)[0]!] === art && (files.get(md1) ?? '').includes(`[[${art}|${artName}]]`) && !requested.some((p) => p.includes('/events')), JSON.stringify({ art, back: files.has(art), filesSaved: rf.filesSaved, note: files.get(md1) }));
+	if (artText !== undefined && !files.has(art)) files.set(art, artText);
 	delete s.redrawAll;
 }
 

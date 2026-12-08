@@ -3,7 +3,8 @@
 // Like everywhere else, a task has one note: when it goes on, the note is rewritten and the
 // version before stays in the raw folder (see versions.ts).
 
-import { redrawDue, redrawNote } from '../restore';
+import { redrawDue, redrawWith } from '../restore';
+import { noteRuled, ruledAgain } from '../file-rules';
 import { asNote } from '../prompt-box';
 import { TFile, type App } from 'obsidian';
 import { StopError } from '../api';
@@ -205,7 +206,9 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 		const note = await writeNote(app, mdPath, withVersionInfo(transcript(account, task, parsed, folder, jsonPath, files.files), versions, folder), { policy: c.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced });
 		recordEdit(r.edits, note, mdPath);
 
-		index[task.id] = { updated: versionOf(task), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.session.title.trim() || undefined, ...(c.settings.redrawAll ? { redrawn: c.settings.redrawAll } : {}) };
+		const saved: CloudIndexEntry = { updated: versionOf(task), md: mdPath, json: jsonPath, synced: new Date().toISOString(), files: files.files, versions, noteHash: note.hash, title: parsed.session.title.trim() || undefined, ...(c.settings.redrawAll ? { redrawn: c.settings.redrawAll } : {}) };
+		noteRuled(saved, files.ruledOut, c.settings.fileRules);
+		index[task.id] = saved;
 		await c.save();
 		r.written.push(stem);
 		if (before) r.changedCount++;
@@ -247,20 +250,48 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 		r.restored.push(stemOf(entry.md));
 	}
 
-	// "Redraw all notes" (issue #119): every saved task's note drawn again from its saved .json.
+	// "Redraw all notes" (issue #119): every saved task's note drawn again from its saved .json, its
+	// files copied first (a saved file you deleted comes back). And a task whose files your file rules
+	// left out under other rules than today's: its files judged again now, though it did not change,
+	// and its note drawn again when one is saved (the same for every provider, file-rules.ts). The
+	// task's files are held in its saved .json, so nothing is asked of Codex.
 	const request = c.settings.redrawAll;
-	for (const task of request ? tasks : []) {
+	const rules = c.settings.fileRules;
+	const saveFiles = c.settings.desktop.saveFiles;
+	for (const task of tasks) {
 		const entry = index[task.id];
-		if (!entry?.md || done.has(task.id) || !redrawDue(entry, request)) continue;
-		const w = await redrawNote(app, entry, (text) => {
-			const kept = parseCodexRaw(text);
-			const parsed = parseCodexTask(kept.task, kept.details);
-			if (!parsed) throw new Error('nothing to draw');
-			return transcript(account, kept.task, parsed, dirOf(entry.md), entry.json, entry.files ?? {});
-		}, c.settings.editedNotes);
-		entry.redrawn = request;
-		if (w) recordEdit(r.edits, w, entry.md);
-		if (w?.changed) (r.redrawnAll ??= []).push(stemOf(entry.md));
+		if (!entry?.md || done.has(task.id)) continue;
+		const redraw = redrawDue(entry, request);
+		const rejudge = saveFiles && ruledAgain(entry, rules);
+		if (!redraw && !rejudge) continue;
+		const raw = entry.json ? findFile(app, entry.json) : null;
+		let saved: { task: CodexTask; parsed: CodexCloudTranscript } | null = null;
+		if (raw instanceof TFile) {
+			try {
+				const kept = parseCodexRaw(await app.vault.read(raw));
+				const parsed = parseCodexTask(kept.task, kept.details);
+				if (parsed) saved = { task: kept.task, parsed };
+			} catch {
+				// unreadable saved file: nothing drawn
+			}
+		}
+		const folder = dirOf(entry.md);
+		let filesAdded = false;
+		if (saved && saveFiles) {
+			const got = await saveSessionFiles({ app, fs: NO_DISK, rules }, saved.parsed.session, folder, stemOf(entry.md), entry.files);
+			entry.files = { ...entry.files, ...got.files };
+			r.filesSaved += got.saved;
+			r.filesRuledOut = (r.filesRuledOut ?? 0) + got.ruledOut;
+			noteRuled(entry, got.ruledOut, rules);
+			filesAdded = got.saved > 0;
+		}
+		if (saved && exists(entry.md) && (redraw || filesAdded)) {
+			const md = withVersionInfo(transcript(account, saved.task, saved.parsed, folder, entry.json, entry.files ?? {}), entry.versions, folder);
+			const w = await redrawWith(app, entry, md, c.settings.editedNotes);
+			recordEdit(r.edits, w, entry.md);
+			if (redraw && w.changed) (r.redrawnAll ??= []).push(stemOf(entry.md));
+		}
+		if (redraw) entry.redrawn = request;
 		await c.save();
 	}
 }

@@ -62,17 +62,20 @@ function scratch(ctx: FileSaveContext, path: string): boolean {
 	return sameOrUnder(path, claudeHome(ctx.fs)) || inTempFolder(path);
 }
 
-/** The file's bytes: from disk (its latest version), else what the session itself holds. */
-async function bytesOf(ctx: FileSaveContext, f: SessionFile): Promise<ArrayBuffer | null> {
+/**
+ * The file's bytes: from disk (its latest version), else what the session itself holds.
+ * `fromText`: they are the session's own text (a file it wrote, gone from disk or never there).
+ */
+async function bytesOf(ctx: FileSaveContext, f: SessionFile): Promise<{ bytes: ArrayBuffer; fromText: boolean } | null> {
 	if (f.source) {
 		const st = await ctx.fs.stat(f.source);
 		if (st && st.size > MAX_BYTES) return null;
 		const b = st ? await ctx.fs.readBytes(f.source) : null;
-		if (b) return toBuffer(b);
+		if (b) return { bytes: toBuffer(b), fromText: false };
 	}
-	if (f.bytes) return f.bytes;
-	if (f.base64) return fromBase64(f.base64);
-	if (f.text !== undefined) return toBuffer(new TextEncoder().encode(f.text));
+	if (f.bytes) return { bytes: f.bytes, fromText: false };
+	if (f.base64) return { bytes: fromBase64(f.base64), fromText: false };
+	if (f.text !== undefined) return { bytes: toBuffer(new TextEncoder().encode(f.text)), fromText: true };
 	return null;
 }
 
@@ -95,24 +98,26 @@ export async function saveSessionFiles(
 			continue;
 		}
 		if (f.source && !f.explicit && scratch(ctx, f.source)) continue;
-		// Your file rules, except for text the session holds itself (a drawing, a file written in full there).
+		// Your file rules judge what is read from disk or held as bytes, never the session's own text
+		// (a drawing, a file written in full there, even when the file on disk is gone since): like
+		// pasted text on claude.ai, it is always saved.
 		// A file left out that was saved before stays linked: the rules stop new copies, they never unlink.
-		const judged = !!ctx.rules && !(f.text !== undefined && !f.source && !f.bytes && !f.base64);
 		const leaveOut = (): void => {
 			const kept = previous[f.key] ? findFile(app, previous[f.key]!) : null;
 			if (kept instanceof TFile) out.files[f.key] = kept.path;
 			else out.ruledOut++;
 		};
-		if (judged && f.source) {
+		if (ctx.rules && f.source) {
 			const st = await ctx.fs.stat(f.source);
-			if (ruledOut(ctx.rules, { name: f.name, ...(st ? { sizeBytes: st.size } : {}) })) {
+			if (st && ruledOut(ctx.rules, { name: f.name, sizeBytes: st.size })) {
 				leaveOut();
 				continue;
 			}
 		}
-		const bytes = await bytesOf(ctx, f);
-		if (!bytes) continue;
-		if (judged && ruledOut(ctx.rules, { name: f.name, sizeBytes: bytes.byteLength, bytes: new Uint8Array(bytes.slice(0, 16)) })) {
+		const got = await bytesOf(ctx, f);
+		if (!got) continue;
+		const { bytes } = got;
+		if (ctx.rules && !got.fromText && ruledOut(ctx.rules, { name: f.name, sizeBytes: bytes.byteLength, bytes: new Uint8Array(bytes.slice(0, 16)) })) {
 			leaveOut();
 			continue;
 		}

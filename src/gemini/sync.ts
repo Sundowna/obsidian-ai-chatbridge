@@ -146,7 +146,8 @@ export async function runGeminiSync(plugin: AIChatBridge, account: GeminiAccount
 			redraw: (raw, link, uuid, dir) => {
 				const chat = savedChat<GeminiChat>(raw, uuid, 'turns');
 				return tagAccount(renderGeminiTranscript(chat, link, g.showReasoning !== false, savedPictures(plugin.app, chatPictures(chat), dir)), account.label);
-			}, flag: { key: 'pinned', of: (item) => byId.get(item.uuid)?.pinned === true }, ...(g.downloadFiles !== false ? { pictures: (url: string) => a.picture(url) } : {}) });
+			}, rawPictures: (raw, uuid) => chatPictures(savedChat<GeminiChat>(raw, uuid, 'turns')),
+			flag: { key: 'pinned', of: (item) => byId.get(item.uuid)?.pinned === true }, ...(g.downloadFiles !== false ? { pictures: (url: string) => a.picture(url) } : {}) });
 	} catch (e) {
 		const paused = pausedBy(e, g, result);
 		// Browser link: the browser is closed, not paired or not logged in. Skipped, not an error.

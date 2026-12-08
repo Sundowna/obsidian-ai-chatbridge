@@ -17,6 +17,7 @@ import { dirOf, masterRaw, mirrorRaw, rawBase, rawLink } from '../raw-folders';
 import { addVersion, editsLog, keepVersion, noEdits, noteHash, recordEdit, withVersionInfo, writeNote, writeRaw, type EditedReport } from '../versions';
 import { parseClaudeSession } from './claude-code';
 import { saveSessionFiles, type FileSaveContext } from './session-save';
+import { noteRuled, ruledAgain } from '../file-rules';
 import { codexTitles, parseCodexSession } from './codex';
 import { findLatestJson } from './leveldb';
 import { renderDesktopTranscript, sessionFolderName } from './render';
@@ -147,6 +148,8 @@ export async function runDesktopSync(
 	const fileCtx: FileSaveContext | null = fs ? { app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined, rules: s.fileRules } : null;
 	/** Sessions synced before their files were saved (or since changed), whose files are due. */
 	const filesDue = (e: DesktopIndexEntry | undefined): boolean => d.saveFiles && !!e && e.filesChecked !== e.updated;
+	/** Files the rules left out under other rules than today's: judged again now, though the session did not change. */
+	const rulesDue = (e: DesktopIndexEntry | undefined): boolean => d.saveFiles && !!fileCtx && ruledAgain(e, s.fileRules);
 	/** Saved files of an entry that are still in the vault. */
 	const savedFiles = (e: DesktopIndexEntry | undefined) => new Map(Object.entries(e?.files ?? {}).filter(([, p]) => exists(p)));
 
@@ -279,7 +282,7 @@ export async function runDesktopSync(
 					continue;
 				}
 				const known = bySource.get(key);
-				if (known && known.size === file.size && known.mtime === file.mtime && exists(known.md) && !filesDue(known) && !redrawDue(known, s.redrawAll)) {
+				if (known && known.size === file.size && known.mtime === file.mtime && exists(known.md) && !filesDue(known) && !redrawDue(known, s.redrawAll) && !rulesDue(known)) {
 					// The session file is the same, but the app may have renamed it in its own records.
 					const id = idBySource.get(key);
 					if (id) await follow(known, await appTitle(id), id);
@@ -336,22 +339,27 @@ export async function runDesktopSync(
 							result.filesSaved += saved.saved;
 							result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
 							if (saved.saved) result.filesBackfilled++;
+							noteRuled(entry, saved.ruledOut, s.fileRules);
 						}
-						if (redrawDue(entry, s.redrawAll)) {
+						const redraw = redrawDue(entry, s.redrawAll);
+						if (redraw || rulesDue(entry)) {
 							// "Redraw all notes" (issue #119): drawn again from the session file, as this version draws it,
 							// with the files this version saves from it (tool pictures, drawings): copied, never downloaded.
+							// The same when your file rules changed since they left a file out: its files are judged
+							// again and the note drawn again with them, as claude.ai, ChatGPT and Lumo do.
 							const folder = dirOf(entry.md);
 							if (d.saveFiles && fileCtx) {
 								const saved = await saveSessionFiles(fileCtx, session, folder, stemOf(entry.md), entry.files);
 								entry.files = { ...entry.files, ...saved.files };
 								result.filesSaved += saved.saved;
 								result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
+								noteRuled(entry, saved.ruledOut, s.fileRules);
 							}
 							const md = withVersionInfo(tagAccount(renderDesktopTranscript(session, { source: file.path, rawFileName: entry.raw && exists(entry.raw) ? rawLink(folder, entry.raw) : undefined, files: savedFiles(entry) }), owner.label), entry.versions, folder);
 							const w = await redrawWith(app, entry, md, s.editedNotes);
 							recordEdit(result.edits, w, entry.md);
-							if (w.changed) (result.redrawnAll ??= []).push(stemOf(entry.md));
-							entry.redrawn = s.redrawAll;
+							if (w.changed && redraw) (result.redrawnAll ??= []).push(stemOf(entry.md));
+							if (redraw) entry.redrawn = s.redrawAll;
 						}
 						continue;
 					}
@@ -405,9 +413,11 @@ export async function runDesktopSync(
 				await writeRaw(app, rawPath, text);
 			}
 			let files: Record<string, string> | undefined;
+			let leftOut: number | undefined;
 			if (d.saveFiles && fileCtx) {
 				const saved = await saveSessionFiles(fileCtx, session, noteFolder, stem, before?.files);
 				files = saved.files;
+				leftOut = saved.ruledOut;
 				result.filesSaved += saved.saved;
 				result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
 			}
@@ -418,7 +428,10 @@ export async function runDesktopSync(
 				updated: session.updated, size: file.size, mtime: file.mtime, source: file.path, md: mdPath, raw: rawPath, synced: new Date().toISOString(),
 				...(files ? { files: { ...before?.files, ...files }, filesChecked: session.updated } : {}),
 				versions, noteHash: note.hash, title: session.title.trim() || undefined, ...(s.redrawAll ? { redrawn: s.redrawAll } : {}),
+				...(before?.ruledUnder ? { ruledUnder: before.ruledUnder } : {}),
 			};
+			// Files judged now: remember the rules only while they left something out (file-rules.ts).
+			if (leftOut !== undefined) noteRuled(conf.index[session.id]!, leftOut, s.fileRules);
 			await plugin.saveSettings();
 			result.written.push(stem);
 			if (isUpdate) result.changedCount++;
