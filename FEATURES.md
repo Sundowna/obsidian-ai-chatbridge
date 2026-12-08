@@ -114,6 +114,7 @@ Every selected or active state needs a visible signal in light and dark theme.
 
 **Shell**
 - [ ] Tabs: Overview, Claude, ChatGPT, Lumo, Gemini, Hermes, Memory, General, Error logs (section 14); each with icon; active tab has `is-active` and `aria-selected="true"`; hover style
+- [ ] Obsidian's settings search (Obsidian 1.13+) [code: ui/settings-tab.ts `getSettingDefinitions`, i18n `settingTexts`] (Obsidian's plugin review of 0.63.1; user decision 2026-12-08: keep the page as it is): searching any setting name or heading of this page, in the interface language or in English, finds "AI ChatBridge" and opens this page (not scrolled to the row). On 1.13+ the page is drawn inside the one row Obsidian makes for it, looking as before; older versions draw it as before — `npm run test:settings-search`
 - [ ] Current tab, selected account per provider, selected surface and open Advanced sections survive a redraw; scroll position kept on redraw, reset to top on tab change
 - [ ] Closing settings forgets in-memory project lists (Lumo)
 
