@@ -122,7 +122,8 @@ async function savePictures(app: App, list: readonly { url: string; name: string
 			continue;
 		}
 		const got = await fetch(url);
-		if (got && ruledOut(rules, { name, isImage: true, sizeBytes: got.bytes.byteLength })) {
+		// Judged with the ending it is saved with, so "png" in the extra endings leaves it out (audit 2026-12-08).
+		if (got && ruledOut(rules, { name: `${name}.${PICTURE_ENDING[got.type] ?? 'png'}`, isImage: true, sizeBytes: got.bytes.byteLength })) {
 			leaveOut();
 			continue;
 		}
