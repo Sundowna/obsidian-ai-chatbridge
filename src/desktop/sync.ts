@@ -338,8 +338,15 @@ export async function runDesktopSync(
 							if (saved.saved) result.filesBackfilled++;
 						}
 						if (redrawDue(entry, s.redrawAll)) {
-							// "Redraw all notes" (issue #119): drawn again from the session file, as this version draws it.
+							// "Redraw all notes" (issue #119): drawn again from the session file, as this version draws it,
+							// with the files this version saves from it (tool pictures, drawings): copied, never downloaded.
 							const folder = dirOf(entry.md);
+							if (d.saveFiles && fileCtx) {
+								const saved = await saveSessionFiles(fileCtx, session, folder, stemOf(entry.md), entry.files);
+								entry.files = { ...entry.files, ...saved.files };
+								result.filesSaved += saved.saved;
+								result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
+							}
 							const md = withVersionInfo(tagAccount(renderDesktopTranscript(session, { source: file.path, rawFileName: entry.raw && exists(entry.raw) ? rawLink(folder, entry.raw) : undefined, files: savedFiles(entry) }), owner.label), entry.versions, folder);
 							const w = await redrawWith(app, entry, md, s.editedNotes);
 							recordEdit(result.edits, w, entry.md);

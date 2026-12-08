@@ -207,6 +207,15 @@ async function syncProfile(
 		const session = buildSession(row, messages.get(row.id) ?? [], profile.label);
 		if (session) {
 			const folder = dirOf(entry.md);
+			// The files its answers show, from this computer, as a write saves them (copied, never downloaded).
+			const shown = fs && plugin.settings.desktop.saveFiles ? hermesFiles(session) : [];
+			if (fs && shown.length) {
+				const adapter = app.vault.adapter;
+				const saved = await saveSessionFiles({ app, fs, vaultBase: adapter instanceof FileSystemAdapter ? adapter.getBasePath() : undefined, rules: plugin.settings.fileRules }, { files: shown }, folder, (entry.md.split('/').pop() ?? '').replace(/\.md$/, ''), entry.files);
+				entry.files = { ...entry.files, ...saved.files };
+				result.filesSaved += saved.saved;
+				result.filesRuledOut = (result.filesRuledOut ?? 0) + saved.ruledOut;
+			}
 			const files = new Map(Object.entries(entry.files ?? {}).filter(([, p]) => exists(p)));
 			const md = withVersionInfo(renderHermesTranscript(session, dbPath, entry.json && exists(entry.json) ? rawLink(folder, entry.json) : undefined, files), entry.versions, folder);
 			const w = await redrawWith(app, entry, md, plugin.settings.editedNotes);

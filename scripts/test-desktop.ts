@@ -831,6 +831,13 @@ async function filesTest() {
 		expect('redraw: Claude Code note drawn again, files still linked', text(md) === drawn && rr.redrawnAll?.length === 1 && entry.redrawn === s.redrawAll && rr.unchanged === 1, JSON.stringify({ redrawn: rr.redrawnAll, same: text(md) === drawn }));
 		const again = await runDesktopSync(p, undefined, fs, NOW);
 		expect('redraw: Claude Code, once per ask', !again.redrawnAll && again.unchanged === 1);
+		// A file the note shows but that is not in the vault (a tool picture an older version never
+		// saved): the redraw copies it from the session first, so the note shows it, not "not saved".
+		const report = Object.values(entry.files ?? {}).find((x) => x.endsWith('/Report.md'))!;
+		files.delete(report);
+		s.redrawAll = '2026-12-08T11:00:00.000Z';
+		const withFiles = await runDesktopSync(p, undefined, fs, NOW);
+		expect('redraw: Claude Code copies the session files first, the note links them', files.has(report) && withFiles.filesSaved === 1 && text(md) === drawn, JSON.stringify({ saved: withFiles.filesSaved, back: files.has(report) }));
 		delete s.redrawAll;
 	}
 
