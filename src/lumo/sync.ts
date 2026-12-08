@@ -2,13 +2,14 @@
 // (readable text, no keys) plus a Markdown transcript. A chat has one note: when it continues,
 // the note is rewritten and the version before stays in the raw folder (see versions.ts).
 
+import { rulesKey, ruledOut } from '../file-rules';
 import { TFile } from 'obsidian';
 import { withAccount } from '../accounts';
 import { StopError } from '../api';
 import { appendLog } from '../log';
 import { MassMissingError } from '../missing-guard';
 import { relinkMissing, webEntries } from '../reindex';
-import { restoreNote, savedChat, type FromRaw } from '../restore';
+import { redrawDue, redrawNote, redrawnLog, restoreNote, savedChat, type FromRaw } from '../restore';
 import { keepFlags } from '../gemini/save';
 import type AIChatBridge from '../main';
 import { baseName, dailyNoteName, tagAccount } from '../naming';
@@ -51,6 +52,10 @@ export interface LumoSyncResult {
 	filesSaved: number;
 	/** Files that could not be saved, with the reason. */
 	filesSkipped: string[];
+	/** Files your file rules left out (file-rules.ts). */
+	filesRuledOut?: number;
+	/** Notes "Redraw all notes" changed (restore.ts). */
+	redrawnAll?: string[];
 	/** Chats saved earlier that now got their files. */
 	backfilledChats: number;
 	/** Notes whose starred mark was brought up to date without fetching the chat. */
@@ -145,6 +150,11 @@ export async function saveLumoChats(
 	});
 	const noteOf = (chat: LumoChat, link: string): string => tagAccount(renderLumoTranscript(chat, link, linksFor(chat.id), g.showReasoning !== false), account.label);
 
+	// Checked for files: at this version, or at this version under the file rules in force now
+	// ("<time>#<rules>" when the rules left a file out; other rules = checked once more).
+	const filesDone = (known: { outputsChecked?: string; updated_at: string }): boolean =>
+		known.outputsChecked === known.updated_at || known.outputsChecked === `${known.updated_at}#${rulesKey(s.fileRules)}`;
+
 	// Renamed in Lumo since: the note and its files take the new name (title-follow.ts).
 	const titles = await followTitles(app, plugin.settings, items.map((it) => ({ id: it.uuid, title: it.name })), (id) => g.index[id], result);
 	if (titles.changed) await plugin.saveSettings();
@@ -180,7 +190,7 @@ export async function saveLumoChats(
 		const known = g.index[item.uuid];
 		if (!known || fetching.has(item.uuid)) continue;
 		// Checked already: only a saved file of its that was deleted brings it back.
-		if (known.outputsChecked === known.updated_at) {
+		if (filesDone(known)) {
 			if (fileDeleted(known.md)) backfills.push({ item, isUpdate: true });
 			continue;
 		}
@@ -202,6 +212,29 @@ export async function saveLumoChats(
 	const backfilling = new Set(backfills.map((b) => b.item.uuid));
 	result.unchanged = items.length - todo.length - recoveries.length - rebuilt - backfills.length;
 	const jobs = newestFirst([...todo, ...recoveries, ...backfills]);
+	// "Redraw all notes" (issue #119): every saved note not fetched in this run drawn again from its raw file.
+	const request = s.redrawAll;
+	if (request) {
+		const fetchingNow = new Set(jobs.map((j) => j.item.uuid));
+		let unsaved = 0;
+		for (const item of items) {
+			const known = g.index[item.uuid];
+			if (!redrawDue(known, request) || fetchingNow.has(item.uuid)) continue;
+			const e = known!;
+			const w = await redrawNote(app, e, (raw) => fromRaw(raw, rawLink(dirOf(e.md), e.json), item.uuid), s.editedNotes);
+			e.redrawn = request;
+			if (w) recordEdit(result.edits, w, e.md);
+			if (w?.changed) {
+				(result.redrawnAll ??= []).push(stemOf(e.md));
+				unsaved = 0;
+				await plugin.saveSettings();
+			} else if (++unsaved >= 50) {
+				unsaved = 0;
+				await plugin.saveSettings();
+			}
+		}
+		if (unsaved) await plugin.saveSettings();
+	}
 	const batch = s.maxChatsPerRun > 0 ? jobs.slice(0, s.maxChatsPerRun) : jobs;
 	result.leftForLater = jobs.length - batch.length;
 	if (starred) result.flagChanges = await keepFlags(plugin, items, g.index, new Set(jobs.map((j) => j.item.uuid)), { key: 'starred', of: starred });
@@ -229,7 +262,13 @@ export async function saveLumoChats(
 		let gotFiles = 0;
 		if (downloads) {
 			const got = await downloads.collect(item, chat, (key) => savedPath(key) !== undefined);
+			let leftOut = 0;
 			for (const f of got.files) {
+				// Lumo's files come encrypted, so they are judged once read: by name, real size and bytes.
+				if (!f.fromText && ruledOut(s.fileRules, { name: f.name, sizeBytes: f.bytes.byteLength, bytes: new Uint8Array(f.bytes.slice(0, 16)) })) {
+					leftOut++;
+					continue;
+				}
 				const dir = `${folder}/${KIND_FOLDER[f.kind]}/${stem}`;
 				await ensureFolder(app, dir);
 				const path = `${dir}/${freeFileName(app, dir, safeFileName(f.name), numbered)}`;
@@ -239,8 +278,9 @@ export async function saveLumoChats(
 			}
 			result.filesSaved += gotFiles;
 			result.filesSkipped.push(...got.skipped);
-			// A file that could not be read is tried again next run.
-			if (!got.skipped.length) filesChecked = item.updated_at;
+			result.filesRuledOut = (result.filesRuledOut ?? 0) + leftOut;
+			// A file that could not be read is tried again next run; one the rules left out once they change.
+			if (!got.skipped.length) filesChecked = leftOut ? `${item.updated_at}#${rulesKey(s.fileRules)}` : item.updated_at;
 		}
 
 		const raw = JSON.stringify(chat, null, '\t');
@@ -251,7 +291,7 @@ export async function saveLumoChats(
 		recordEdit(result.edits, note, md);
 		// A star taken away since the last version must not stay in the note as if you had added it.
 		if (starred) await setNoteFlag(app, md, 'starred', starred(item));
-		g.index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, title: item.name.trim() || undefined, ...(filesChecked ? { outputsChecked: filesChecked } : {}), ...(starred ? { flagged: starred(item) } : {}) };
+		g.index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, title: item.name.trim() || undefined, ...(filesChecked ? { outputsChecked: filesChecked } : {}), ...(starred ? { flagged: starred(item) } : {}), ...(s.redrawAll ? { redrawn: s.redrawAll } : {}) };
 		await plugin.saveSettings();
 		if (isBackfill) {
 			if (gotFiles) result.backfilledChats++;
@@ -354,6 +394,8 @@ export async function writeLog(plugin: AIChatBridge, account: LumoAccount, r: Lu
 	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved`);
 	if (r.backfilledChats) parts.push(`files added to ${r.backfilledChats} chat${r.backfilledChats === 1 ? '' : 's'} saved earlier`);
 	if (r.flagChanges) parts.push(`starred updated on ${r.flagChanges} note${r.flagChanges === 1 ? '' : 's'}`);
+	if (r.redrawnAll?.length) parts.push(redrawnLog(r.redrawnAll));
+	if (r.filesRuledOut) parts.push(`${r.filesRuledOut} file${r.filesRuledOut === 1 ? '' : 's'} left out by your file rules`);
 	if (r.filesSkipped.length) parts.push(`files skipped: ${r.filesSkipped.slice(0, 10).join('; ')}${r.filesSkipped.length > 10 ? ` +${r.filesSkipped.length - 10} more` : ''}`);
 	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));

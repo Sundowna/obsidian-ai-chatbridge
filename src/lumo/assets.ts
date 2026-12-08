@@ -142,6 +142,8 @@ export interface LumoFile {
 	kind: FileKind;
 	name: string;
 	bytes: ArrayBuffer;
+	/** Written from the chat's own text (an artifact Lumo has no file for): never left out by the file rules. */
+	fromText?: true;
 }
 
 const toBuffer = (u: Uint8Array<ArrayBuffer>): ArrayBuffer => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
@@ -236,7 +238,7 @@ export async function collectFiles(entry: LumoEntry, chat: LumoChat, o: CollectO
 	// made is still unread: it may be that artifact, and would then be saved twice.
 	for (const a of unreadGenerated ? [] : artifacts) {
 		if (savedArtifacts.has(a.id)) continue;
-		out.files.push({ keys: [artifactKey(chat.id, a.id)], kind: 'artifact', name: artifactFileName(a), bytes: utf8(a.content) });
+		out.files.push({ keys: [artifactKey(chat.id, a.id)], kind: 'artifact', name: artifactFileName(a), bytes: utf8(a.content), fromText: true });
 	}
 	return out;
 }

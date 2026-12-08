@@ -27,6 +27,7 @@ import { gptChatFiles } from '../src/chatgpt/files';
 import { cleanMarkers, renderGptTranscript } from '../src/chatgpt/transcript';
 import { describePage, fallbackCookie, findAccessToken } from '../src/chatgpt/token';
 import { cookiePairs, cookieText, googleCookies } from '../src/cookies';
+import { cleanFileRules, fileGroup, noRules, parseEndings, ruledMark, ruledOut, stillRuledOut } from '../src/file-rules';
 import { TRAP_TEXT, trapChecks } from './note-text-cases';
 import { baseRoot, chatFolders, mirrorRaw, projectRawDefault, projectRoots, rawLink, rawMoves } from '../src/raw-folders';
 
@@ -516,6 +517,20 @@ expect('chat view: odd answer gives no files', visibleFiles({ nope: 1 }).length 
 	], roots, (p) => !p.startsWith('80 Archive/'));
 	const to = Object.fromEntries(moves.map((m) => [m.from, m.to]));
 	expect('master raw: move plan into the archive', to[`${base}/Recent/a.json`] === `80 Archive/raw/${base}/Recent/a.json` && to['10 Projects/Brain/b.json'] === '80 Archive/raw/10 Projects/Brain/b.json' && moves.length === 2, JSON.stringify(moves));
+}
+
+{
+	// F-file-rules: which files a sync saves (file-rules.ts).
+	const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	expect('file rules: no rules = every file saved', ruledOut(undefined, { name: 'model.stl', sizeBytes: 9e9 }) === null && ruledOut({}, { name: 'x.zip' }) === null && noRules({ skipGroups: [], skipEndings: ' , ', maxMb: 0 }));
+	expect('file rules: groups by ending', fileGroup({ name: 'a.STL' }) === 'cad' && fileGroup({ name: 'b.docx' }) === 'documents' && fileGroup({ name: 'c.py' }) === 'text' && fileGroup({ name: 'd.mov' }) === 'media' && fileGroup({ name: 'e.7z' }) === 'archives' && fileGroup({ name: 'f.webp' }) === 'pictures' && fileGroup({ name: 'g.xyz' }) === 'other');
+	expect('file rules: a picture without an ending is told by its type or its bytes', fileGroup({ name: 'file-abc', isImage: true }) === 'pictures' && fileGroup({ name: 'file-abc', mime: 'image/jpeg' }) === 'pictures' && fileGroup({ name: 'file-abc', bytes: png }) === 'pictures' && fileGroup({ name: 'file-abc' }) === 'other');
+	expect('file rules: a left-out group', ruledOut({ skipGroups: ['cad'] }, { name: 'part.step' }) !== null && ruledOut({ skipGroups: ['cad'] }, { name: 'shot.png' }) === null);
+	expect('file rules: endings as typed (commas, dots, capitals)', [...parseEndings('stl, .MP4  zip;*.dwg bad/one')].join(',') === 'stl,mp4,zip,dwg' && ruledOut({ skipEndings: '.MP4' }, { name: 'clip.mp4' }) !== null);
+	expect('file rules: largest size, unknown size passes until known', ruledOut({ maxMb: 1 }, { name: 'a.png', sizeBytes: 2 * 1024 * 1024 }) !== null && ruledOut({ maxMb: 1 }, { name: 'a.png', sizeBytes: 1024 }) === null && ruledOut({ maxMb: 1 }, { name: 'a.png' }) === null);
+	const r = { skipGroups: ['media' as const] };
+	expect('file rules: a left-out mark stays only while the rules stay', stillRuledOut(ruledMark(r), r) && !stillRuledOut(ruledMark(r), { skipGroups: ['cad'] }) && !stillRuledOut(ruledMark(r), undefined) && ruledMark(r).startsWith('skipped: '));
+	expect('file rules: odd saved settings are cleaned', JSON.stringify(cleanFileRules({ skipGroups: ['cad', 'nope', 'cad'], skipEndings: 5, maxMb: -1 })) === JSON.stringify({ skipGroups: ['cad'] }) && JSON.stringify(cleanFileRules(null)) === '{}');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll passed');

@@ -10,7 +10,9 @@ import { OddChats, readOrSkip } from '../odd-chats';
 import { endCooldown, heldByCooldown, pausedBy } from '../cooldown-run';
 import { cleanFolder, MIN_DELAY_SECONDS, type GeminiAccount } from '../settings';
 import { masterRaw, mirrorRaw, rawBase } from '../raw-folders';
-import { emptyResult, failureText, fileGone, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, writeLog, type GoogleSyncResult } from '../gemini/save';
+import { savedChat } from '../restore';
+import type { StudioPrompt } from '../gemini/types';
+import { emptyResult, failureText, fileGone, savedPictures, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, writeLog, type GoogleSyncResult } from '../gemini/save';
 import { renderStudioTranscript, studioPictures } from '../gemini/transcript';
 import { pastedSession } from '../cookies';
 import { MassMissingError } from '../missing-guard';
@@ -60,6 +62,10 @@ export async function runStudioSync(plugin: AIChatBridge, account: GeminiAccount
 			return { createdAt: created, json: JSON.stringify(p, null, '\t'), md: (name, saved) => tagAccount(renderStudioTranscript(p, name, account.web.showReasoning !== false, saved), account.label), pictures: pics.map(({ url, name, text }) => ({ url, name, ...(text !== undefined ? { text } : {}) })) };
 		}, progress, result, {
 			label: 'AI Studio prompts', fromRaw: studioFromRaw(account.label, account.web.showReasoning !== false),
+			redraw: (raw, link, uuid, dir) => {
+				const p = savedChat<StudioPrompt>(raw, uuid, 'messages');
+				return tagAccount(renderStudioTranscript(p, link, account.web.showReasoning !== false, savedPictures(plugin.app, studioPictures(p), dir)), account.label);
+			},
 			...(account.web.downloadFiles !== false ? { pictures: async (key: string) => {
 				const pic = picturesOf.get(key);
 				const bytes = pic ? studioPictureBytes(pic.raw, pic.chunk) : null;

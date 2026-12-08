@@ -2,12 +2,13 @@
 // plus ones whose files were deleted from the vault. A chat has one note: when it continues,
 // the note is rewritten and the version before stays in the raw folder (see versions.ts).
 
+import { ruledOut, type FileRules } from '../file-rules';
 import { safeFileName } from '../files';
 import { TFile, type App } from 'obsidian';
 import { withAccount } from '../accounts';
 import { appendLog } from '../log';
 import { relinkMissing, webEntries } from '../reindex';
-import { restoreNote, savedChat, type FromRaw } from '../restore';
+import { redrawDue, redrawNote, redrawnLog, restoreNote, savedChat, type FromRaw } from '../restore';
 import type AIChatBridge from '../main';
 import { baseName, dailyNoteName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
@@ -44,6 +45,10 @@ export interface GoogleSyncResult {
 	/** Pictures the AI made, saved beside their chat this run, and those that could not be fetched (their link stays). */
 	picturesSaved?: number;
 	picturesSkipped?: number;
+	/** Pictures your file rules left out (file-rules.ts). */
+	filesRuledOut?: number;
+	/** Notes "Redraw all notes" changed (restore.ts). */
+	redrawnAll?: string[];
 	/** Google refused a later page of the chat list: where the list stopped, for the log (#130). */
 	listCut?: string;
 	/** Only the recent part of the list was read; the rest was known (quick-list.ts). */
@@ -73,12 +78,26 @@ export type PictureSource = (url: string) => Promise<{ bytes: ArrayBuffer; type:
 
 const PICTURE_ENDING: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 
+/** The pictures of `list` already saved in `dir`, by their address: the note's links, without a request. */
+export function savedPictures(app: App, list: readonly { url: string; name: string; text?: string }[], dir: string): Map<string, string> {
+	const where = new Map<string, string>();
+	for (const { url, name, text } of list) {
+		const paths = text !== undefined ? [`${dir}/${safeFileName(name)}`] : [...new Set(Object.values(PICTURE_ENDING))].map((e) => `${dir}/${name}.${e}`);
+		const have = paths.find((path) => findFile(app, path) instanceof TFile);
+		if (have) where.set(url, have);
+	}
+	return where;
+}
+
 /**
  * Saves a chat's pictures to <note folder>/Attachments/<stem>/ and says where each is. A picture
  * saved before (same name, any ending) is kept and not fetched again; one that cannot be fetched
  * is counted and keeps its link in the note.
  */
-async function savePictures(app: App, list: readonly { url: string; name: string; text?: string }[], dir: string, fetch: PictureSource, result: GoogleSyncResult): Promise<Map<string, string>> {
+async function savePictures(app: App, list: readonly { url: string; name: string; text?: string }[], dir: string, fetch: PictureSource, result: GoogleSyncResult, rules?: FileRules): Promise<Map<string, string>> {
+	const leaveOut = (): void => {
+		result.filesRuledOut = (result.filesRuledOut ?? 0) + 1;
+	};
 	const where = new Map<string, string>();
 	for (const { url, name, text } of list) {
 		if (text !== undefined) {
@@ -97,7 +116,16 @@ async function savePictures(app: App, list: readonly { url: string; name: string
 			where.set(url, have);
 			continue;
 		}
+		// Your file rules: pictures left out are not fetched; the note keeps its link, as for one not available.
+		if (ruledOut(rules, { name, isImage: true })) {
+			leaveOut();
+			continue;
+		}
 		const got = await fetch(url);
+		if (got && ruledOut(rules, { name, isImage: true, sizeBytes: got.bytes.byteLength })) {
+			leaveOut();
+			continue;
+		}
 		if (!got) {
 			result.picturesSkipped = (result.picturesSkipped ?? 0) + 1;
 			continue;
@@ -173,8 +201,11 @@ export async function saveChats(
 	read: (item: ListItem) => Promise<Saved | null>,
 	progress: ProgressFn,
 	result: GoogleSyncResult,
-	/** `label`: what the chats are called in the safety stop; `fromRaw`: the note from its saved raw file. */
-	o: { label: string; fromRaw: FromRaw; flag?: ChatFlag; pictures?: PictureSource },
+	/**
+	 * `label`: what the chats are called in the safety stop; `fromRaw`: the note from its saved raw file;
+	 * `redraw`: the same with the pictures already saved in `dir` (for "Redraw all notes").
+	 */
+	o: { label: string; fromRaw: FromRaw; redraw?: (rawText: string, jsonLink: string, uuid: string, dir: string) => string; flag?: ChatFlag; pictures?: PictureSource },
 ): Promise<void> {
 	const app = plugin.app;
 	const exists = (path: string): boolean => findFile(app, path) instanceof TFile;
@@ -205,6 +236,31 @@ export async function saveChats(
 	}
 	result.unchanged = items.length - todo.length - recoveries.length - rebuilt;
 	const jobs = newestFirst([...todo, ...recoveries]);
+	// "Redraw all notes" (issue #119): every saved note not fetched in this run drawn again from its raw file.
+	const request = plugin.settings.redrawAll;
+	if (request && o.redraw) {
+		const redraw = o.redraw;
+		const fetching = new Set(jobs.map((j) => j.item.uuid));
+		let unsaved = 0;
+		for (const item of items) {
+			const known = index[item.uuid];
+			if (!redrawDue(known, request) || fetching.has(item.uuid)) continue;
+			const e = known!;
+			const noteFolder = dirOf(e.md);
+			const w = await redrawNote(app, e, (raw) => redraw(raw, rawLink(noteFolder, e.json), item.uuid, `${noteFolder}/Attachments/${stemOf(e.md)}`), plugin.settings.editedNotes);
+			e.redrawn = request;
+			if (w) recordEdit(result.edits, w, e.md);
+			if (w?.changed) {
+				(result.redrawnAll ??= []).push(stemOf(e.md));
+				unsaved = 0;
+				await plugin.saveSettings();
+			} else if (++unsaved >= 50) {
+				unsaved = 0;
+				await plugin.saveSettings();
+			}
+		}
+		if (unsaved) await plugin.saveSettings();
+	}
 	const max = plugin.settings.maxChatsPerRun;
 	const batch = max > 0 ? jobs.slice(0, max) : jobs;
 	result.leftForLater = jobs.length - batch.length;
@@ -228,12 +284,12 @@ export async function saveChats(
 		// A recovery is the same version again, so there is no earlier one to keep.
 		const versions = addVersion(before, before && !isRecovery ? await keepVersion(app, [json], before.updated_at, saved.json) : null);
 		await writeRaw(app, json, saved.json);
-		const pictures = o.pictures && saved.pictures?.length ? await savePictures(app, saved.pictures, `${noteFolder}/Attachments/${stem}`, o.pictures, result) : undefined;
+		const pictures = o.pictures && saved.pictures?.length ? await savePictures(app, saved.pictures, `${noteFolder}/Attachments/${stem}`, o.pictures, result, plugin.settings.fileRules) : undefined;
 		const note = await writeNote(app, md, withVersionInfo(saved.md(rawLink(noteFolder, json), pictures), versions, noteFolder), { policy: plugin.settings.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced, keep: isRecovery ? ['unread'] : [] });
 		recordEdit(result.edits, note, md);
 		// A pin taken away since the last version must not stay in the note as if you had added it.
 		if (o.flag) await setNoteFlag(app, md, o.flag.key, o.flag.of(item));
-		index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, title: item.name.trim() || undefined, ...(o.flag ? { flagged: o.flag.of(item) } : {}) };
+		index[item.uuid] = { updated_at: item.updated_at, json, md, synced: new Date().toISOString(), versions, noteHash: note.hash, title: item.name.trim() || undefined, ...(o.flag ? { flagged: o.flag.of(item) } : {}), ...(request ? { redrawn: request } : {}) };
 		await plugin.saveSettings();
 		if (isRecovery) result.restored.push(stem);
 		else {
@@ -261,6 +317,8 @@ export async function writeLog(plugin: AIChatBridge, site: string, account: Gemi
 	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
 	if (r.picturesSaved) parts.push(`${r.picturesSaved} picture${r.picturesSaved === 1 ? '' : 's'} saved`);
+	if (r.redrawnAll?.length) parts.push(redrawnLog(r.redrawnAll));
+	if (r.filesRuledOut) parts.push(`${r.filesRuledOut} picture${r.filesRuledOut === 1 ? '' : 's'} left out by your file rules`);
 	if (r.picturesSkipped) parts.push(`${r.picturesSkipped} picture${r.picturesSkipped === 1 ? '' : 's'} not available (linked instead)`);
 	if (r.failed.length) parts.push(`could not read: ${r.failed.slice(0, 10).join(', ')}`);
 	if (r.listCut) parts.push(r.listCut);

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Files to save** - a new section in **General** chooses which files a sync saves next to your notes, for every provider: switch off whole groups (pictures, documents, text and code, audio and video, archives, CAD and 3D models, other files), list extra file endings to leave out (`stl, mp4, zip`), and set a largest file size in MB. Everything is saved, as before, until you change it. claude.ai and ChatGPT say a file's size before it is downloaded, so a file over the limit is not fetched at all; a picture without a file ending is still known as a picture. Text the chat holds itself (pasted text, drawings) is always kept. A file left out is named in the note as not saved and counted in the log; allow it again and the next sync saves it (Gemini, AI Studio, Claude Code, Codex and Hermes: when the chat next changes) ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+- **Redraw all notes** - a new button in **General** and the command **Redraw all notes from their saved raw files**: every saved note is drawn again from its raw file at each provider's next sync, so chats saved by an older version show what this version shows (pictures, widgets, sources and the rest). A sync starts at once. Nothing is downloaded again; a note you edited follows **When an edited note gets an update**; the log names the notes that changed ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
+
 ## 0.63.0 - 2026-12-05
 
 ### Changed

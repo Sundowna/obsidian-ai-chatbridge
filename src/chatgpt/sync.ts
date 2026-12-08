@@ -28,6 +28,8 @@ import { gptChatFiles, type GptFileTask } from './files';
 import { automaticRetryDeadline, fingerprint, GptRateLimitError, retryAsset, type Capture } from './recovery';
 import { accountInventory, compareRevision, completeInventoryJob, DEFAULT_OVERLAP_MINUTES, scanInventory, type ScanStats } from './inventory';
 import { renderGptTranscript } from './transcript';
+import { isRuledMark, ruledMark, ruledOut, stillRuledOut } from '../file-rules';
+import { redrawDue, redrawnLog } from '../restore';
 import { buildStamp, checkKey, fileStamps, QUICK_SAVE_EVERY } from '../quick-check';
 import { chatFolders, masterRaw, rawLink } from '../raw-folders';
 import type { GptChat, GptListItem, GptProject } from './types';
@@ -67,6 +69,10 @@ export interface GptSyncResult {
 	filesSaved: number;
 	filesDeduped: number;
 	filesSkipped: string[];
+	/** Files your file rules left out (file-rules.ts). */
+	filesRuledOut?: number;
+	/** Codex cloud notes "Redraw all notes" changed (restore.ts); ChatGPT's own count as refreshed views. */
+	redrawnAll?: string[];
 	/** Pastes saved earlier as .txt, renamed to .md (issue #143). */
 	pastesRenamed: number;
 	backfilledChats: number;
@@ -174,6 +180,8 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	const missingId = (id: string): boolean => {
 		const p = g.fileIndex[id];
 		if (p === undefined) return true;
+		// Left out by your file rules: looked at again once the rules change.
+		if (isRuledMark(p)) return !stillRuledOut(p, s.fileRules);
 		if (p.startsWith(SKIPPED)) return true;
 		return !exists(p);
 	};
@@ -261,8 +269,20 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 	const backfill = async (a: GptApi, chat: GptChat, folder: string, stem: string): Promise<void> => {
 		await pastesToNotes(chat);
 		if (!g.downloadFiles) return;
+		/** Left out by your file rules: remembered, so it is not asked for again until the rules change. */
+		const leaveOut = (id: string): void => {
+			g.fileIndex[id] = ruledMark(s.fileRules);
+			result.filesRuledOut = (result.filesRuledOut ?? 0) + 1;
+			delete retries[id];
+			pendingAssets.delete(id);
+		};
 		for (const task of gptChatFiles(chat).filter(isMissing)) {
 			const id = task.fileUuid;
+			// A long paste is text you wrote: never left out. Others by what chatgpt.com says of them.
+			if (!task.paste && ruledOut(s.fileRules, { name: task.name, sizeBytes: task.sizeBytes, isImage: task.isImage })) {
+				leaveOut(id);
+				continue;
+			}
 			pendingAssets.add(id);
 			if (remainingAttempts <= 0 || (retries[id]?.nextAttempt ?? 0) > Date.now()) continue;
 			remainingAttempts--;
@@ -271,6 +291,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 				const { bytes, expected } = await fetchFile(a, chat.conversation_id, task);
 				if (!bytes) failure = 'download unavailable';
 				else if (expected !== undefined && bytes.byteLength !== expected && !(task.isImage && isImageBytes(bytes))) failure = 'size mismatch';
+				else if (!task.paste && ruledOut(s.fileRules, { name: task.name, sizeBytes: bytes.byteLength, isImage: task.isImage, bytes: new Uint8Array(bytes.slice(0, 16)) })) leaveOut(id);
 				else {
 					const existing = await sameContent(bytes, folder, stem);
 					if (existing) {
@@ -560,7 +581,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			recordEdit(result.edits, note, entry.md);
 			// An unpin since the last version must not stay in the note as if you had added it (as Claude's starred).
 			await setNoteFlag(app, entry.md, 'pinned', isPinned(item.uuid));
-			g.index[item.uuid] = { ...entry, view: entry.md, viewHash: await viewHash(view), noteHash: note.hash, title: item.name.trim() || undefined, archiveObservation };
+			g.index[item.uuid] = { ...entry, view: entry.md, viewHash: await viewHash(view), noteHash: note.hash, title: item.name.trim() || undefined, archiveObservation, ...(s.redrawAll ? { redrawn: s.redrawAll } : {}) };
 			if (!before && catalogIds.has(item.uuid)) counts.saved++;
 			delete pending[item.uuid];
 			await plugin.saveSettings();
@@ -613,6 +634,8 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 				// Pinned or not: a pin or unpin in ChatGPT redraws that note.
 				isPinned(item.uuid),
 				Intl.DateTimeFormat().resolvedOptions().timeZone,
+				// "Redraw all notes" asked for: every chat is checked fully once more.
+				s.redrawAll ?? '',
 			]);
 		};
 		/** A missing file whose next download try is not due yet: backfill would only count it as pending. */
@@ -691,6 +714,12 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			let entry = g.index[item.uuid];
 			if (!entry || entry.archiveMove || done.has(item.uuid) || entry.updated_at !== item.updated_at) continue;
 			requestChat = { item, position: `saved chat ${k + 1} of ${kept.length}` };
+			if (redrawDue(entry, s.redrawAll)) {
+				// "Redraw all notes" (issue #119): the note is compared with how it is drawn now and,
+				// if it differs, drawn again from its raw pages (your edits follow the usual setting).
+				delete entry.viewHash;
+				entry.redrawn = s.redrawAll;
+			}
 			if (await quickDone(item, entry)) continue; // its raw pages are not read (quick-check.ts)
 			let chat = await readSaved(item, entry);
 			if (!chat) {
@@ -783,6 +812,8 @@ function addCodexCloud(r: GptSyncResult, c: CloudSyncResult): void {
 	r.restored.push(...c.restored);
 	addRenames(r, c);
 	r.relinked += c.relinked;
+	if (c.filesRuledOut) r.filesRuledOut = (r.filesRuledOut ?? 0) + c.filesRuledOut;
+	if (c.redrawnAll?.length) (r.redrawnAll ??= []).push(...c.redrawnAll);
 	r.edits.copies.push(...c.edits.copies);
 	r.edits.kept.push(...c.edits.kept);
 }
@@ -805,6 +836,8 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	if (r.refreshedViews) parts.push(`${r.refreshedViews} refreshed transcripts`);
 	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));
+	if (r.redrawnAll?.length) parts.push(redrawnLog(r.redrawnAll));
+	if (r.filesRuledOut) parts.push(`${r.filesRuledOut} file${r.filesRuledOut === 1 ? '' : 's'} left out by your file rules`);
 	if (r.filesSkipped.length) parts.push(`${r.filesSkipped.length} asset attempts failed: ${r.filesSkipped.slice(0, 10).join(', ')}`);
 	if (r.oddChats.length) parts.push(`could not read (will retry): ${r.oddChats.join(', ')}`);
 	if (r.deletedChats.length) parts.push(`deleted on chatgpt.com, skipped (saved copy kept): ${r.deletedChats.join(', ')}`);

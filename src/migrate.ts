@@ -8,6 +8,7 @@ import type { DesktopAppSettings, DesktopSettings } from './desktop/types';
 import { onlySelected } from './project-catalog';
 import type { HermesSettings } from './hermes/types';
 import { dedupeLabels } from './hermes/profiles';
+import { cleanFileRules } from './file-rules';
 import {
 	DEFAULT_ACCOUNT_ID, DEFAULT_ACCOUNT_LABEL, DEFAULT_CLAUDE_WEB, DEFAULT_DESKTOP, DEFAULT_GEMINI, DEFAULT_GPT, DEFAULT_HERMES, DEFAULT_LUMO, DEFAULT_MEMORY, DEFAULT_REMOTE, DEFAULT_HANDOFF, DEFAULT_STUDIO, DEFAULT_SETTINGS, desktopApp,
 	type ChatgptAccount, type ClaudeAccount, type GeminiAccount, type ClaudeWebSettings, type GptSettings, type LumoAccount, type Settings,
@@ -186,6 +187,8 @@ export function normalizeSettings(loaded: unknown): { settings: Settings; migrat
 			editedNotes: EDITED_POLICIES.includes(saved.editedNotes as EditedPolicy) ? (saved.editedNotes as EditedPolicy) : DEFAULT_SETTINGS.editedNotes,
 			promptBox: saved.promptBox ?? DEFAULT_SETTINGS.promptBox,
 			promptBoxNotes: saved.promptBoxNotes,
+			...(saved.fileRules ? { fileRules: cleanFileRules(saved.fileRules) } : {}),
+			...(typeof saved.redrawAll === 'string' ? { redrawAll: saved.redrawAll } : {}),
 			claude: hydratedClaude,
 			chatgpt: chatgpt.map(hydrateGpt),
 			lumo: saved.lumo?.length ? saved.lumo.map(hydrateLumo) : firstLumo(hydratedClaude[0]!.web.chatFolder),

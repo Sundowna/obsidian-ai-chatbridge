@@ -21,6 +21,7 @@ import { ShapeError } from '../src/schema';
 import { lookupParts, readWrite } from './fake-vault';
 import { noteHash } from '../src/versions';
 import { restoreSavedChats, separateSavedChats } from '../src/archive-local';
+import { isRuledMark } from '../src/file-rules';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -456,6 +457,57 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	await rawReads();
 	const viewsRead = views;
 	expect('quick: once read, the chat is quiet again', (await rawReads()).read === 0 && views === viewsRead);
+
+	{
+		// F-file-rules: groups, endings and a largest size leave downloads out (issue #119, Pascal's idea).
+		const fetchesBefore = fileFetches;
+		settings.fileRules = { skipGroups: ['text'] };
+		files.delete(account.web.fileIndex[FILE]!);
+		const left = await rawReads();
+		expect('file rules: a text file is left out, not fetched, and the log says so', fileFetches === fetchesBefore && left.r.filesRuledOut === 1 && isRuledMark(account.web.fileIndex[FILE]) && (files.get('log.md') ?? '').includes('1 file left out by your file rules'), JSON.stringify({ fetched: fileFetches - fetchesBefore, ruled: left.r.filesRuledOut, mark: account.web.fileIndex[FILE] }));
+		const quiet = await rawReads();
+		expect('file rules: then quiet, nothing asked for again', quiet.read === 0 && fileFetches === fetchesBefore && !quiet.r.filesRuledOut, JSON.stringify({ read: quiet.read, fetched: fileFetches - fetchesBefore }));
+		settings.fileRules = { skipEndings: 'pdf, .TXT' };
+		const byEnding = await rawReads();
+		expect('file rules: changed rules look at it again; a listed ending leaves it out', byEnding.read === 1 && fileFetches === fetchesBefore && byEnding.r.filesRuledOut === 1, JSON.stringify({ read: byEnding.read, ruled: byEnding.r.filesRuledOut }));
+		settings.fileRules = { maxMb: 0.000001 };
+		const bySize = await rawReads();
+		expect('file rules: a file over the largest size is left out unfetched (size from claude.ai)', fileFetches === fetchesBefore && bySize.r.filesRuledOut === 1, JSON.stringify({ fetched: fileFetches - fetchesBefore, ruled: bySize.r.filesRuledOut }));
+		delete settings.fileRules;
+		const allowed = await rawReads();
+		const path = account.web.fileIndex[FILE]!;
+		const note = files.get(account.web.index[CHAT]!.md) ?? '';
+		expect('file rules: allowed again, the next sync saves it and the note links it', fileFetches === fetchesBefore + 1 && files.has(path) && !isRuledMark(path) && note.includes(`[[${path}`), JSON.stringify({ fetched: fileFetches - fetchesBefore, path, note: note.split('\n').filter((l) => l.includes('notes')) }));
+		expect('file rules: and then quiet again', (await rawReads()).read === 0);
+	}
+
+	{
+		// F-redraw-all: "Redraw all notes" draws every saved note again from its raw file, no request.
+		const e = account.web.index[CHAT]!;
+		const current = files.get(e.md)!;
+		// A note drawn by an older plugin (it wrote "## Human"), as the plugin left it (fingerprint matches).
+		const older = current.replace(/## You/g, '## Human');
+		files.set(e.md, older);
+		e.noteHash = noteHash(older);
+		const bodiesBefore = bodyRequests;
+		const quiet = await runSync(plugin, account);
+		expect('redraw: without the ask, an unchanged chat keeps its older note', files.get(e.md) === older && !quiet.redrawnAll);
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		const r = await runSync(plugin, account);
+		expect('redraw: asked, the note is drawn again from its raw file, nothing fetched', files.get(e.md) === current && r.redrawnAll?.length === 1 && bodyRequests === bodiesBefore && e.redrawn === settings.redrawAll, JSON.stringify({ redrawn: r.redrawnAll, bodies: bodyRequests - bodiesBefore }));
+		expect('redraw: the log says so', (files.get('log.md') ?? '').includes('1 note redrawn from its raw file'));
+		const again = await runSync(plugin, account);
+		expect('redraw: done once per ask', !again.redrawnAll && files.get(e.md) === current);
+		// A note you edited follows "When an edited note gets an update" (default: your version kept as a copy).
+		const mine = current.replace('First question', 'First question (my note)').replace(/## You/g, '## Human');
+		files.set(e.md, mine);
+		settings.redrawAll = '2026-12-08T11:00:00.000Z';
+		const edited = await runSync(plugin, account);
+		const copy = [...files.keys()].find((p) => p.includes('(my edits') && files.get(p) === mine);
+		expect('redraw: an edited note is redrawn, your version kept as a copy', files.get(e.md) === current && !!copy && edited.edits.copies.length === 1, JSON.stringify({ copy, copies: edited.edits.copies }));
+		if (copy) files.delete(copy);
+		delete settings.redrawAll;
+	}
 
 	// Issue #46: on some account plans claude.ai answers ReadConversation with 403
 	// "blocked_by_org_tier". The chat is still saved (without chat-view files), the sync goes on,

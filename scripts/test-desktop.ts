@@ -30,6 +30,8 @@ import { newestFirst } from '../src/select';
 import { tagAccount, untagAccount } from '../src/naming';
 import { refreshEntries, type IndexedPaths } from '../src/reindex';
 import { massMissing } from '../src/missing-guard';
+import { noteHash } from '../src/versions';
+import { saveSessionFiles } from '../src/desktop/session-save';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -786,6 +788,51 @@ async function filesTest() {
 	expect('files: backfilled for an older sync', r2.filesSaved === 4 && r2.filesBackfilled === 1 && text(md) === before, JSON.stringify(r2));
 	const r3 = await runDesktopSync(p, undefined, fs, NOW);
 	expect('files: only once', r3.filesSaved === 0 && r3.unchanged === 1, JSON.stringify(r3));
+
+	{
+		// F-file-rules: archives left out, and a largest size; text the session holds itself is always kept.
+		const again = (): void => {
+			delete entry.files;
+			delete entry.filesChecked;
+			for (const x of [...files.keys()].filter((k) => k.includes('/Artifacts/') || k.includes('/Attachments/'))) files.delete(x);
+		};
+		again();
+		s.fileRules = { skipGroups: ['archives'] };
+		const ruled = await runDesktopSync(p, undefined, fs, NOW);
+		const kept = [...files.keys()].filter((x) => x.includes('/Artifacts/') || x.includes('/Attachments/'));
+		expect('file rules: Claude Code leaves the ZIP out, saves the rest', ruled.filesSaved === 3 && ruled.filesRuledOut === 1 && !kept.some((x) => x.endsWith('data.zip')), JSON.stringify({ saved: ruled.filesSaved, ruled: ruled.filesRuledOut, kept }));
+		again();
+		s.fileRules = { maxMb: 10 / (1024 * 1024) };
+		const small = await runDesktopSync(p, undefined, fs, NOW);
+		const keptSmall = [...files.keys()].filter((x) => x.includes('/Artifacts/') || x.includes('/Attachments/')).map((x) => x.split('/').pop()).sort().join();
+		expect('file rules: files over the largest size left out, smaller ones saved', keptSmall === 'Image 1.png,data.zip' && small.filesRuledOut === 2, JSON.stringify({ keptSmall, ruled: small.filesRuledOut }));
+		delete s.fileRules;
+		again();
+		const all = await runDesktopSync(p, undefined, fs, NOW);
+		expect('file rules: no rules, every file saved as before', all.filesSaved === 4 && !all.filesRuledOut, JSON.stringify(all));
+		// Rules set later: a file saved before stays linked (no new copy, never unlinked).
+		const zipBefore = Object.entries(entry.files ?? {}).find(([, x]) => x.endsWith('data.zip'));
+		const folder = md.slice(0, md.lastIndexOf('/'));
+		const stem = md.slice(md.lastIndexOf('/') + 1).replace(/\.md$/, '');
+		const later = await saveSessionFiles({ app: (p as { app: never }).app, fs, rules: { skipGroups: ['archives'] } }, parsed, folder, stem, entry.files);
+		expect('file rules: a file saved before the rules stays linked', !!zipBefore && later.files[zipBefore[0]] === zipBefore[1] && later.ruledOut === 0 && later.saved === 0, JSON.stringify({ zipBefore, later }));
+	}
+
+	{
+		// F-redraw-all: an unchanged session's note drawn again from the session file, with its saved files.
+		const drawn = text(md);
+		const older = drawn.replace(/## You/g, '## Human');
+		files.set(md, older);
+		entry.noteHash = noteHash(older);
+		const quiet = await runDesktopSync(p, undefined, fs, NOW);
+		expect('redraw: without the ask, an unchanged session keeps its older note', text(md) === older && !quiet.redrawnAll);
+		s.redrawAll = '2026-12-08T10:00:00.000Z';
+		const rr = await runDesktopSync(p, undefined, fs, NOW);
+		expect('redraw: Claude Code note drawn again, files still linked', text(md) === drawn && rr.redrawnAll?.length === 1 && entry.redrawn === s.redrawAll && rr.unchanged === 1, JSON.stringify({ redrawn: rr.redrawnAll, same: text(md) === drawn }));
+		const again = await runDesktopSync(p, undefined, fs, NOW);
+		expect('redraw: Claude Code, once per ask', !again.redrawnAll && again.unchanged === 1);
+		delete s.redrawAll;
+	}
 
 	// Widgets drawn in the chat (issue #119): saved from the session, shown where they were drawn.
 	const SID3 = 'aaaaaaaa-2222-3333-4444-555555555555';

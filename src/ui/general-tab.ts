@@ -12,6 +12,7 @@ import type { EditedPolicy } from '../versions';
 import { remoteSection } from './remote-section';
 import { computersSection } from './computers-section';
 import { handoffSection } from './handoff-section';
+import { fileRulesSection } from './file-rules-section';
 import { t } from '../i18n';
 
 export function generalTab(ctx: PanelContext, el: HTMLElement): void {
@@ -96,6 +97,8 @@ export function generalTab(ctx: PanelContext, el: HTMLElement): void {
 				void plugin.applyPromptBoxToNotes();
 			}),
 		);
+
+	fileRulesSection(ctx, el);
 
 	new Setting(el).setName(t('settings.general.raw.heading')).setHeading();
 	const raw = el.createDiv();
@@ -192,6 +195,17 @@ export function generalTab(ctx: PanelContext, el: HTMLElement): void {
 			}),
 		);
 	reindex.descEl.toggleClass('ccs-result', !!last);
+	const asked = s.redrawAll;
+	new Setting(el)
+		.setName(t('settings.general.index.redraw.name'))
+		.setDesc(t('settings.general.index.redraw.desc') + (asked ? ` ${t('settings.general.index.redraw.asked', { time: new Date(asked).toLocaleString() })}` : ''))
+		.addButton((b) =>
+			b.setButtonText(t('settings.general.index.redraw.button')).onClick(async () => {
+				b.setDisabled(true);
+				await plugin.redrawAllNotes();
+				ctx.refresh();
+			}),
+		);
 	new Setting(el)
 		.setName(t('settings.general.index.merge.name'))
 		.setDesc(t('settings.general.index.merge.desc'))

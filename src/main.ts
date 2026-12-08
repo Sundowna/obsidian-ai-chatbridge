@@ -337,6 +337,12 @@ export default class AIChatBridge extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'redraw-all-notes',
+			name: t('main.command.redrawAll'),
+			callback: () => void this.redrawAllNotes(),
+		});
+
+		this.addCommand({
 			id: 'merge-chat-copies',
 			name: t('main.command.mergeCopies'),
 			callback: () => this.openMergePreview(),
@@ -915,6 +921,19 @@ export default class AIChatBridge extends Plugin {
 		this.lastReindex = { ...r, at: Date.now() };
 		new Notice(reindexText(r), 10_000);
 		return r;
+	}
+
+	/**
+	 * "Redraw all notes" (Pascal's idea in issue #119): remembers when it was asked for, so each
+	 * provider's next sync draws every saved note again from its raw file (restore.ts), then
+	 * starts a sync (or asks the computer, on a device that does not sync itself).
+	 */
+	async redrawAllNotes(): Promise<void> {
+		this.settings.redrawAll = new Date().toISOString();
+		await this.saveSettings();
+		new Notice(t('main.notice.redrawAsked'), 10_000);
+		if (this.remote.role === 'requester') void this.remote.ask();
+		else if (!this.running) void this.syncAll('manual');
 	}
 
 	/** What the Sync button says while nothing runs. */

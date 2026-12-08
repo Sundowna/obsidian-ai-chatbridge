@@ -8,7 +8,8 @@ import { promptFileId, readPrompt, readPromptList, studioPictureBytes } from '..
 import { normalizeSettings } from '../src/migrate';
 import { ShapeError } from '../src/schema';
 import { fakeEl, Setting, TextComponent, TFile } from 'obsidian';
-import { emptyResult, fileGone, geminiFromRaw, googleAccountId, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, writeLog, type Saved } from '../src/gemini/save';
+import { emptyResult, fileGone, geminiFromRaw, googleAccountId, SAME_GOOGLE_LOGIN, sameGoogleLogin, savedPictures, saveChats, studioFromRaw, writeLog, type Saved } from '../src/gemini/save';
+import { savedChat } from '../src/restore';
 import type { GeminiChat, StudioPrompt } from '../src/gemini/types';
 import { MassMissingError } from '../src/missing-guard';
 import { tagAccount } from '../src/naming';
@@ -854,6 +855,37 @@ async function geminiPictures() {
 	const r2 = emptyResult();
 	await saveChats(plugin, [later], index, 'G/Chat', 'Raw/G', read, () => undefined, r2, { label: 'Gemini chats', fromRaw: geminiFromRaw('Main'), pictures: fetchPic });
 	expect('pictures: next time a saved one is not fetched again, the missing one is', asked.join() === `${G}/rd-gg/Two=s1408` && files.has(`${dir}/Gemini picture 2-1.jpg`) && r2.picturesSaved === 1, asked.join());
+	{
+		// F-redraw-all: an unchanged chat's note drawn again from its raw file keeps the pictures saved beside it.
+		const e = index.c_9!;
+		files.set(e.json, JSON.stringify(chat));
+		const drawn = files.get(e.md)!;
+		const older = drawn.replace(/!\[\[[^\]]*\]\]/g, '(picture)');
+		files.set(e.md, older);
+		e.noteHash = noteHash(older);
+		const redraw = (raw: string, link: string, uuid: string, picDir: string) => {
+			const c = savedChat<GeminiChat>(raw, uuid, 'turns');
+			return tagAccount(renderGeminiTranscript(c, link, true, savedPictures(plugin.app, chatPictures(c), picDir)), 'Main');
+		};
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		asked.length = 0;
+		const rr = emptyResult();
+		await saveChats(plugin, [later], index, 'G/Chat', 'Raw/G', read, () => undefined, rr, { label: 'Gemini chats', fromRaw: geminiFromRaw('Main'), redraw, pictures: fetchPic });
+		const now = files.get(e.md) ?? '';
+		expect('redraw: Gemini note drawn again from its raw file, its saved pictures still shown, nothing fetched', !asked.length && rr.redrawnAll?.length === 1 && now.includes(`![[${dir}/Gemini picture 1-1.png]]`) && now.includes(`![[${dir}/Gemini picture 2-1.jpg]]`) && e.redrawn === settings.redrawAll, JSON.stringify({ asked, redrawn: rr.redrawnAll }));
+		const again = emptyResult();
+		await saveChats(plugin, [later], index, 'G/Chat', 'Raw/G', read, () => undefined, again, { label: 'Gemini chats', fromRaw: geminiFromRaw('Main'), redraw, pictures: fetchPic });
+		expect('redraw: Gemini, once per ask', !again.redrawnAll);
+		delete settings.redrawAll;
+		// F-file-rules: pictures left out are not fetched; the note keeps their links.
+		settings.fileRules = { skipGroups: ['pictures'] };
+		files.delete(`${dir}/Gemini picture 2-1.jpg`);
+		asked.length = 0;
+		const ruled = emptyResult();
+		await saveChats(plugin, [{ ...later, updated_at: '2026-03-02T12:00:00.000Z' }], index, 'G/Chat', 'Raw/G', read, () => undefined, ruled, { label: 'Gemini chats', fromRaw: geminiFromRaw('Main'), redraw, pictures: async (url: string) => (asked.push(url), null) });
+		expect('file rules: Gemini pictures left out are not fetched, the note keeps the link', !asked.length && ruled.filesRuledOut === 1 && (files.get(e.md) ?? '').includes(`[view](<${G}/rd-gg/Two=s1408>)`), JSON.stringify({ asked, ruled: ruled.filesRuledOut }));
+		delete settings.fileRules;
+	}
 	asked.length = 0;
 	const r3 = emptyResult();
 	await saveChats(plugin, [{ ...later, updated_at: '2026-03-03T10:00:00.000Z' }], index, 'G/Chat', 'Raw/G', read, () => undefined, r3, { label: 'Gemini chats', fromRaw: geminiFromRaw('Main') });

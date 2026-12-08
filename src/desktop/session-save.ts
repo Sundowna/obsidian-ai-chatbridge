@@ -8,6 +8,7 @@ import { createNew, ensureFolder, findFile, freeFileName } from '../vaultio';
 import type { SessionFile } from './session-files';
 import { claudeHome, sameOrUnder, type DesktopFs } from './scan';
 import type { DesktopSession } from './types';
+import { ruledOut, type FileRules } from '../file-rules';
 
 /** Bigger files are left where they are (videos, datasets). */
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -17,12 +18,16 @@ export interface FileSaveContext {
 	fs: DesktopFs;
 	/** The vault's folder on disk: files already inside it are linked, not copied. */
 	vaultBase?: string;
+	/** Your file rules: which files are left out (file-rules.ts). */
+	rules?: FileRules;
 }
 
 export interface FileSaveResult {
 	/** File key -> vault path, for the transcript and the index. */
 	files: Record<string, string>;
 	saved: number;
+	/** Files your file rules left out. */
+	ruledOut: number;
 }
 
 function equalBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
@@ -79,7 +84,7 @@ export async function saveSessionFiles(
 	previous: Record<string, string> = {},
 ): Promise<FileSaveResult> {
 	const { app } = ctx;
-	const out: FileSaveResult = { files: {}, saved: 0 };
+	const out: FileSaveResult = { files: {}, saved: 0, ruledOut: 0 };
 	const base = ctx.vaultBase ? slashes(ctx.vaultBase) : undefined;
 	for (const f of session.files ?? []) {
 		if (f.source && base && sameOrUnder(f.source, base)) {
@@ -90,8 +95,27 @@ export async function saveSessionFiles(
 			continue;
 		}
 		if (f.source && !f.explicit && scratch(ctx, f.source)) continue;
+		// Your file rules, except for text the session holds itself (a drawing, a file written in full there).
+		// A file left out that was saved before stays linked: the rules stop new copies, they never unlink.
+		const judged = !!ctx.rules && !(f.text !== undefined && !f.source && !f.bytes && !f.base64);
+		const leaveOut = (): void => {
+			const kept = previous[f.key] ? findFile(app, previous[f.key]!) : null;
+			if (kept instanceof TFile) out.files[f.key] = kept.path;
+			else out.ruledOut++;
+		};
+		if (judged && f.source) {
+			const st = await ctx.fs.stat(f.source);
+			if (ruledOut(ctx.rules, { name: f.name, ...(st ? { sizeBytes: st.size } : {}) })) {
+				leaveOut();
+				continue;
+			}
+		}
 		const bytes = await bytesOf(ctx, f);
 		if (!bytes) continue;
+		if (judged && ruledOut(ctx.rules, { name: f.name, sizeBytes: bytes.byteLength, bytes: new Uint8Array(bytes.slice(0, 16)) })) {
+			leaveOut();
+			continue;
+		}
 		// Saved before (an earlier version of this session) and unchanged: link that copy.
 		const old = previous[f.key] ? findFile(app, previous[f.key]!) : null;
 		if (old instanceof TFile && old.stat.size === bytes.byteLength && equalBytes(await app.vault.readBinary(old), bytes)) {
