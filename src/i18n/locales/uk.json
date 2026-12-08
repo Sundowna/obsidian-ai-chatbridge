@@ -791,6 +791,7 @@
 	"settings.remote.status.askedBy": "{{status}} (запит від пристрою {{device}})",
 	"settings.remote.status.waiting": "Запитано {{when}}. Очікування, доки комп'ютер отримає запит.",
 	"settings.tab.errors": "Журнали помилок",
+	"settings.search.desc": "Збереження ваших чатів зі ШІ в цьому сховищі: облікові записи, теки, файли та синхронізація",
 	"settings.tab.general": "Загальні",
 	"settings.tab.memory": "Пам'ять",
 	"settings.tab.overview": "Огляд",

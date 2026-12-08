@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (angefragt von {{device}})",
 	"settings.remote.status.waiting": "Angefragt {{when}}. Warte darauf, dass der Computer die Anfrage abholt.",
 	"settings.tab.errors": "Fehlerprotokolle",
+	"settings.search.desc": "Ihre KI-Chats in diesem Vault speichern: Konten, Ordner, Dateien und Synchronisierung",
 	"settings.tab.general": "Allgemein",
 	"settings.tab.memory": "Gedächtnis",
 	"settings.tab.overview": "Übersicht",

@@ -680,6 +680,7 @@
 	"settings.remote.status.askedBy": "{{status}}（{{device}} が依頼）",
 	"settings.remote.status.waiting": "{{when}} に依頼しました。パソコンが依頼を受け取るのを待っています。",
 	"settings.tab.errors": "エラーログ",
+	"settings.search.desc": "AI チャットをこの保管庫に保存：アカウント、フォルダー、ファイル、同期",
 	"settings.tab.general": "一般",
 	"settings.tab.memory": "メモリ",
 	"settings.tab.overview": "概要",

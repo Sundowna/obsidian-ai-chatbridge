@@ -680,6 +680,7 @@
 	"settings.remote.status.askedBy": "{{status}}（由 {{device}} 請求）",
 	"settings.remote.status.waiting": "已於 {{when}} 請求。正在等待電腦接收請求。",
 	"settings.tab.errors": "錯誤記錄",
+	"settings.search.desc": "將您的 AI 對話儲存到此儲存庫：帳號、資料夾、檔案與同步",
 	"settings.tab.general": "一般",
 	"settings.tab.memory": "記憶",
 	"settings.tab.overview": "總覽",

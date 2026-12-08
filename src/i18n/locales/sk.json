@@ -791,6 +791,7 @@
 	"settings.remote.status.askedBy": "{{status}} (požiadalo: {{device}})",
 	"settings.remote.status.waiting": "Požiadané {{when}}. Čaká sa, kým počítač požiadavku prevezme.",
 	"settings.tab.errors": "Denníky chýb",
+	"settings.search.desc": "Ukladanie vašich AI chatov do tohto trezoru: účty, priečinky, súbory a synchronizácia",
 	"settings.tab.general": "Všeobecné",
 	"settings.tab.memory": "Pamäť",
 	"settings.tab.overview": "Prehľad",

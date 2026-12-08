@@ -791,6 +791,7 @@
 	"settings.remote.status.askedBy": "{{status}} (prośba od: {{device}})",
 	"settings.remote.status.waiting": "Poproszono {{when}}. Czekanie, aż komputer odbierze prośbę.",
 	"settings.tab.errors": "Dzienniki błędów",
+	"settings.search.desc": "Zapisywanie czatów AI w tym sejfie: konta, foldery, pliki i synchronizacja",
 	"settings.tab.general": "Ogólne",
 	"settings.tab.memory": "Pamięć",
 	"settings.tab.overview": "Przegląd",

@@ -110,3 +110,19 @@ export function textFragment(key: TextKey, parts: Record<string, Node | string |
 	appendText(fragment, key, parts);
 	return fragment;
 }
+
+/** Keys of the settings' row names and headings (Obsidian's settings search, settings-tab.ts). */
+const SETTING_TEXT = /^(settings|handoff)\..+\.(name|heading)$/;
+
+/**
+ * Every setting name and heading of the settings page, in the interface language and in
+ * English, each once: the search terms Obsidian 1.13+ finds the plugin's settings by.
+ */
+export function settingTexts(): string[] {
+	const out = new Set<string>();
+	for (const key of Object.keys(english)) {
+		if (!SETTING_TEXT.test(key)) continue;
+		for (const text of [lookup(key), english[key]]) if (text && !text.includes('{{')) out.add(text);
+	}
+	return [...out];
+}

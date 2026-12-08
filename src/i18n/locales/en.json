@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (asked by {{device}})",
 	"settings.remote.status.waiting": "Asked {{when}}. Waiting for the computer to pick the request up.",
 	"settings.tab.errors": "Error logs",
+	"settings.search.desc": "Saving your AI chats in this vault: accounts, folders, files and sync",
 	"settings.tab.general": "General",
 	"settings.tab.memory": "Memory",
 	"settings.tab.overview": "Overview",
