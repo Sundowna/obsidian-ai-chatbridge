@@ -334,6 +334,36 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		expect('title follow: note, raw file, earlier version and saved-files folder renamed', !r?.error && entry.md === `C/${ns}.md` && entry.json === `C/${ns}.json` && entry.versions[0]!.files[0] === `C/${ns} (version 2026-11-06 1100).json` && files.has(`C/Artifacts/${ns}/plan.png`) && !files.has(`C/${stem}.md`), [...files.keys()].join(' | '));
 		expect('title follow: the note links them under the new names (wiki and markdown links)', text.includes(`[[${ns}.json]]`) && text.includes(`[[${ns} (version 2026-11-06 1100).json]]`) && text.includes(`![[Artifacts/${ns}/plan.png]]`) && text.includes(`(Artifacts/${encodeURI(ns)}/guide.md)`) && !text.includes('Plan the vault'), text);
 		expect('title follow: the relinked note still counts as written by the plugin', entry.noteHash === noteHash(text));
+		{
+			// Audit 2026-12-08 (the #143 pattern): Obsidian with "Automatically update internal links" on
+			// rewrites the links in the note itself while renameFile moves the files. The note the plugin
+			// left as it was must still count as unedited afterwards, or the next update saves a
+			// "(my edits …)" copy of it.
+			const stem2 = '2026-11-07 Garden plan';
+			const ns2 = '2026-11-07 Garden roadmap';
+			const note2 = `---\nraw: "[[${stem2}.json]]"\n---\n![[Artifacts/${stem2}/bed.png]]\n[list](Artifacts/${encodeURI(stem2)}/list.md)\n`;
+			files.set(`C/${stem2}.md`, note2);
+			files.set(`C/${stem2}.json`, '{}');
+			folders.add(`C/Artifacts/${stem2}`);
+			files.set(`C/Artifacts/${stem2}/bed.png`, 'png');
+			files.set(`C/Artifacts/${stem2}/list.md`, 'list');
+			const linkUpdating = {
+				...(app as object),
+				fileManager: {
+					renameFile: async (f: { path: string }, to: string) => {
+						const from = f.path;
+						moveTree(from, to);
+						const a = from.slice(2), b = to.slice(2);
+						for (const [k, v] of [...files]) if (k.endsWith('.md')) files.set(k, v.split(a).join(b).split(encodeURI(a)).join(encodeURI(b)));
+					},
+				},
+			} as never;
+			const e2 = { md: `C/${stem2}.md`, json: `C/${stem2}.json`, versions: [], noteHash: noteHash(note2), title: 'Garden plan' };
+			const r2 = await followTitle(linkUpdating, s, e2, 'Garden roadmap', 'def');
+			const text2 = files.get(`C/${ns2}.md`) ?? '';
+			expect('title follow: links already rewritten by Obsidian, the note still counts as written by the plugin', !r2?.error && text2.includes(`![[Artifacts/${ns2}/bed.png]]`) && e2.noteHash === noteHash(text2), JSON.stringify({ text2, error: r2?.error }));
+			for (const k of [...files.keys()]) if (k.includes('Garden')) files.delete(k);
+		}
 		// A name taken by another file: the chat's id is added, as for a new chat.
 		files.set(`C/2026-11-06 Taken.md`, 'someone else');
 		const t = await followTitle(app, s, entry, 'Taken', 'abcdef123456');

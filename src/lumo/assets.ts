@@ -231,7 +231,9 @@ export async function collectFiles(entry: LumoEntry, chat: LumoChat, o: CollectO
 			keys.push(artifactKey(chat.id, art.artifactId));
 			savedArtifacts.add(art.artifactId);
 		} else if (!isAttached) keys.push(extraKey(chat.id, asset.AssetTag));
-		out.files.push({ keys, kind: fromLumo ? 'artifact' : 'attachment', name, bytes });
+		// An artifact written in the chat is text the chat holds itself: never left out by your file
+		// rules, also when Lumo keeps a file of it (audit 2026-12-08).
+		out.files.push({ keys, kind: fromLumo ? 'artifact' : 'attachment', name, bytes, ...(art?.artifactId ? { fromText: true as const } : {}) });
 	}
 
 	// Artifacts Lumo has no file for: their text is in the chat itself. Not while a file Lumo

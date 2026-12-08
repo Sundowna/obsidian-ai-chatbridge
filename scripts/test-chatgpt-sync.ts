@@ -1598,6 +1598,100 @@ async function testChatgptPastes() {
 	console.log('ChatGPT pastes passed (issue #143): saved as .md, quoted with a 5-line preview or all of it, older .txt pastes renamed once and not downloaded again, no "(my edits)" copy for a note whose only change is the link Obsidian rewrote.');
 }
 
+// F-file-rules (audit 2026-12-08): the check after the download (real size, first bytes) and the
+// long-paste exemption. A picture without an ending and of unknown size/type must be fetched, then is
+// known by its PNG bytes and left out; a file of unknown size is left out once its real size is
+// over the limit; a long paste is saved even when its group and ending are left out.
+async function testFileRulesAfterDownload() {
+	const PHOTO = 'file_00000000cccc8210ad8d881a71cbbd2c';
+	const BIG = 'file_00000000dddd8210ad8d881a71cbbd2c';
+	const link = (f: string) => `https://chatgpt.com/backend-api/estuary/content?id=${f}&ts=1&p=fs&cid=1&sig=abc&v=0`;
+	const png = new Uint8Array(64);
+	png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	const big = new Uint8Array(4096).fill(0x41); // 4 KB of plain bytes, over a 0.001 MB (~1 KB) limit
+	const pasted = Array.from({ length: 8 }, (_, i) => `Pasted line ${i + 1}`).join('\n') + '\n';
+	const chat = {
+		conversation_id: id, title: 'Rules', create_time: 1793955600, update_time: 1793955600, gizmo_id: null,
+		messages: [{
+			id: 'message-user', author: { role: 'user' }, content: { content_type: 'text', parts: ['Three files.'] },
+			metadata: { attachments: [
+				{ id: PHOTO, name: 'photo' },
+				{ id: BIG, name: 'blob' },
+				{ id: LIB_FILE, is_big_paste: true, library_file_id: 'libfile_a1ccd46a034c8191ad570fbdf773da5a', mime_type: 'text/plain', name: 'Pasted text(4).txt', size: pasted.length, source: 'local' },
+			] },
+		}, message('message-answer', 'Read them.')],
+		page_info: { has_previous_page: false },
+	};
+	const asked: string[] = [];
+	const binary = (b: Uint8Array): Answer => ({ ...answerOf(200, { 'content-disposition': 'attachment; filename="x"' }, ''), arrayBuffer: b.slice().buffer as ArrayBuffer });
+	testHooks.requestUrl = async (r) => {
+		asked.push(r.url);
+		const path = new URL(r.url).pathname;
+		for (const f of [PHOTO, BIG]) {
+			if (path === `/backend-api/files/download/${f}`) return answerOf(200, { 'content-type': 'application/json' }, JSON.stringify({ status: 'success', download_url: link(f), file_size_bytes: null }));
+		}
+		if (path === `/backend-api/files/download/${LIB_FILE}`) return answerOf(200, { 'content-type': 'application/json' }, JSON.stringify({ status: 'success', download_url: LIB_LINK, file_size_bytes: pasted.length }));
+		if (r.url === link(PHOTO)) return binary(png);
+		if (r.url === link(BIG)) return binary(big);
+		if (r.url === LIB_LINK) return answerOf(200, { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': 'inline; filename="Pasted text(4).txt"' }, pasted);
+		throw new Error('Unexpected request ' + r.url);
+	};
+	const connect = GptApi.connect;
+	GptApi.connect = async () => Object.assign(signedInApi(), {
+		inventoryKey: 'account:file-rules-test',
+		listPath: (offset: number, tpp: boolean, archived: boolean, pinned = false) => 'list:' + [offset, tpp, archived].join(':') + (pinned ? ':pinned' : ''),
+		projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+		chatPath: () => 'chat',
+		get: async (path: string) => {
+			if (path === 'list:0:false:true') return raw({ items: [{ id, title: 'Rules', create_time: date, update_time: date, gizmo_id: null }], offset: 0, total: 1 });
+			if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+			if (path.startsWith('projects:')) return raw({ items: [] });
+			if (path === 'chat') return raw(chat);
+			throw new Error('Unexpected request ' + path);
+		},
+	});
+	const h = harness();
+	const g = h.settings.chatgpt[0]!.web;
+	g.downloadFiles = true;
+	try {
+		h.settings.fileRules = { skipGroups: ['pictures', 'text'], skipEndings: 'txt, md', maxMb: 0.001 };
+		const r = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(r.stopped, undefined, r.stopped);
+		// 1. The picture without an ending: fetched (nothing told it apart before), known by its bytes, not saved.
+		assert(asked.includes(link(PHOTO)), 'file rules: ChatGPT fetches a picture it cannot tell apart before the download');
+		assert.match(g.fileIndex[PHOTO] ?? '', /^skipped: file rules /, 'file rules: ChatGPT knows a picture without an ending by its PNG bytes and leaves it out');
+		assert(![...h.entries.keys()].some((p) => /\/photo$/.test(p)), 'file rules: ChatGPT does not save the left-out picture');
+		// 2. Size unknown before the download, over the limit after it.
+		assert(asked.includes(link(BIG)), 'file rules: ChatGPT fetches a file of unknown size');
+		assert.match(g.fileIndex[BIG] ?? '', /^skipped: file rules /, 'file rules: ChatGPT leaves a file out once its real size is over the limit');
+		assert(![...h.entries.keys()].some((p) => /\/blob$/.test(p)), 'file rules: ChatGPT does not save the too-large file');
+		assert.equal(r.filesRuledOut, 2, 'file rules: ChatGPT counts both files left out after the download');
+		assert.equal(r.pendingAssets, 0, 'file rules: ChatGPT does not count left-out files as still to come');
+		// 3. The long paste: text you wrote, saved although "text" and ".txt, .md" are left out.
+		const pastePath = g.fileIndex[LIB_FILE] ?? '';
+		assert.match(pastePath, /\/Pasted text\(4\)\.md$/, 'file rules: ChatGPT still saves a long paste whose group and ending are left out');
+		assert.equal(h.read(pastePath), pasted, 'file rules: ChatGPT saves the paste with its text');
+		assert.equal(r.filesSaved, 1, 'file rules: ChatGPT saves only the paste');
+		// 4. The note says a file the rules left out is not saved, never "will retry" (audit 2026-12-08).
+		const noteLines = h.read(g.index[id]!.md).split('\n').filter((l) => /photo|blob/.test(l));
+		assert.deepEqual(noteLines, ['> *Attachment: photo – not saved*', '> *Attachment: blob – not saved*'], 'file rules: ChatGPT note says "not saved" for a left-out file, not "will retry": ' + JSON.stringify(noteLines));
+		// Not fetched again under the same rules; allowed again, both are saved.
+		const before = asked.length;
+		h.newBuild();
+		await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert(!asked.slice(before).some((u) => u === link(PHOTO) || u === link(BIG)), 'file rules: ChatGPT does not fetch left-out files again under the same rules');
+		delete h.settings.fileRules;
+		const allowed = await runGptSync(h.plugin, h.settings.chatgpt[0]!);
+		assert.equal(allowed.filesSaved, 2, 'file rules: ChatGPT saves both once the rules allow them');
+		assert(h.entries.has(g.fileIndex[PHOTO]!) && h.entries.has(g.fileIndex[BIG]!), 'file rules: ChatGPT files saved where the index says');
+	} finally {
+		delete h.settings.fileRules;
+		testHooks.requestUrl = null;
+		GptApi.connect = connect;
+	}
+	console.log('PASS  file rules: ChatGPT judges a file again after the download (picture by its bytes, real size) and never leaves out a long paste');
+}
+
 async function testLibraryFileSync() {
 	const h = harness();
 	const g = h.settings.chatgpt[0]!.web;
@@ -2192,6 +2286,7 @@ async function main() {
 	await testProviderRename();
 	await testLibraryFileSync();
 	await testChatgptPastes();
+	await testFileRulesAfterDownload();
 	await testRefusedDownloadAndGoneFile();
 	await testDeletedChatSkipped();
 	await testResizedPhotoSaved();

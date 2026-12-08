@@ -15,6 +15,7 @@ import { lookupParts, readWrite } from './fake-vault';
 import { cloudShown } from '../src/cloud/codex-cloud';
 import { renderDesktopTranscript } from '../src/desktop/render';
 import { TRAP_TEXT, trapChecks } from './note-text-cases';
+import { noteHash } from '../src/versions';
 
 (globalThis as { window?: unknown }).window ??= globalThis;
 
@@ -318,6 +319,44 @@ expect('follow-up: one note, rewritten, both prompts in order', r3.changedCount 
 const keptRaw = e3.versions?.[0]?.files[0] ?? '';
 expect('follow-up: version before kept and named in the note', files.has(keptRaw) && keptRaw.includes('(version ') && (files.get(md1) ?? '').includes('earlier_versions: 1'), keptRaw);
 expect('follow-up: kept version has only the first prompt', (files.get(keptRaw) ?? '').includes('fix the README heading') && !(files.get(keptRaw) ?? '').includes('Also add a licence'));
+{
+	// F-redraw-all (audit 2026-12-08): "Redraw all notes" draws every saved note again from its raw file, no request.
+	const current = files.get(md1)!;
+	const older = current.replace(/## You/g, '## Human');
+	files.set(md1, older);
+	e3.noteHash = noteHash(older);
+	const quiet = emptyCloudResult();
+	await syncCodexCloud(ctx(), quiet);
+	expect('redraw: Codex cloud, without the ask an unchanged note keeps its older text', files.get(md1) === older && !quiet.redrawnAll, JSON.stringify(quiet.redrawnAll));
+	s.redrawAll = '2026-12-08T10:00:00.000Z';
+	calls.length = 0;
+	const rr = emptyCloudResult();
+	await syncCodexCloud(ctx(), rr);
+	expect('redraw: Codex cloud, asked, the note is drawn again from its raw file, no turns fetched', files.get(md1) === current && rr.redrawnAll?.length === 1 && e3.redrawn === s.redrawAll && !calls.some((c) => c.method === 'thread/turns/list'), JSON.stringify({ redrawn: rr.redrawnAll, same: files.get(md1) === current, entry: e3.redrawn, calls: calls.map((c) => c.method) }));
+	const again = emptyCloudResult();
+	await syncCodexCloud(ctx(), again);
+	expect('redraw: Codex cloud, done once per ask', !again.redrawnAll && files.get(md1) === current, JSON.stringify(again.redrawnAll));
+	// "unread: false" ticked by you survives the redraw.
+	const read = older.replace('unread: true', 'unread: false');
+	files.set(md1, read);
+	e3.noteHash = noteHash(read);
+	s.redrawAll = '2026-12-08T11:00:00.000Z';
+	const ru = emptyCloudResult();
+	await syncCodexCloud(ctx(), ru);
+	expect('redraw: Codex cloud keeps unread: false', read.includes('unread: false') && files.get(md1) === current.replace('unread: true', 'unread: false') && ru.redrawnAll?.length === 1, JSON.stringify({ redrawn: ru.redrawnAll, note: files.get(md1) }));
+	files.set(md1, current);
+	e3.noteHash = noteHash(current);
+	// A note you edited follows "When an edited note gets an update" (default: your version kept as a copy).
+	const mine = current.replace('fix the README heading', 'fix the README heading (my note)').replace(/## You/g, '## Human');
+	files.set(md1, mine);
+	s.redrawAll = '2026-12-08T12:00:00.000Z';
+	const re = emptyCloudResult();
+	await syncCodexCloud(ctx(), re);
+	const copy = [...files.keys()].find((p) => p.includes('(my edits') && files.get(p) === mine);
+	expect('redraw: Codex cloud, an edited note is redrawn, your version kept as a "(my edits" copy', files.get(md1) === current && !!copy && re.edits.copies.length === 1, JSON.stringify({ copy, copies: re.edits.copies }));
+	if (copy) files.delete(copy);
+	delete s.redrawAll;
+}
 
 // Idle in the list, but the newest turn still runs: wait.
 turnsOf[DONE] = [t1, t2, { ...turn(T0 + 90000, 'One more thing', ''), status: 'inProgress' }];

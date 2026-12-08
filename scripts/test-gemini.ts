@@ -24,6 +24,8 @@ import { chatIdFromLink, GeminiApi, geminiChatUrl } from '../src/gemini/api';
 import { cutLog, linkedItem, noteBlocks } from '../src/gemini/list-block';
 import type { ListCut } from '../src/gemini/api';
 import { runGeminiSync } from '../src/gemini/sync';
+import { runStudioSync } from '../src/studio/sync';
+import { dirOf } from '../src/raw-folders';
 import type AIChatBridge from '../src/main';
 import { addLinkedChat, ChatLinkModal, geminiBlockRows, geminiLinkRow } from '../src/ui/gemini-link';
 import type { PanelContext } from '../src/ui/fields';
@@ -921,6 +923,142 @@ function studioCode() {
 	expect('AI Studio code: a picture not saved says so', renderStudioTranscript(p, 'x.json').includes('*(Picture, not saved)*'));
 }
 
+/**
+ * F-redraw-all and F-file-rules (audit 2026-12-08) through the real runGeminiSync and runStudioSync
+ * on a fake vault, so the `redraw` and `pictures` options those two pass to saveChats are what is
+ * tested, not a copy of them.
+ */
+async function redrawRulesSync() {
+	const { settings } = normalizeSettings({ claude: [], gemini: [{ id: 'g1', label: 'Home', web: { folder: 'R/Chat' }, studio: { folder: 'R/Studio' } }] });
+	settings.delaySeconds = 0;
+	const account = settings.gemini[0]!;
+	const g = account.web;
+	const st = account.studio;
+	const { files, vault } = fakeVault();
+	const plugin = { app: { vault, secretStorage: { getSecret: () => null }, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile: async () => undefined } }, settings, saveSettings: async () => undefined } as unknown as AIChatBridge;
+	const G = 'https://lh3.googleusercontent.com';
+	const P0 = 'http://googleusercontent.com/image_generation_content/0';
+	const drawTurn = (rid: string, sec: number, url: string) => {
+		const t = turn(rid, sec, 'Draw', 'x');
+		const made: unknown[] = ['rc_aaa', [`Here: ${P0}`]];
+		made[12] = [];
+		(made[12] as unknown[])[7] = [[[[null, null, null, [null, 1, 'n.png', url]], [P0]]]];
+		(t[3] as unknown[][])[0] = [made];
+		return t;
+	};
+	const pngBytes = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).buffer;
+	const row = (uuid: string, name: string) => ({ uuid, name, created_at: '2026-11-01T10:00:00.000Z', updated_at: '2026-11-01T10:00:00.000Z', pinned: false });
+	let chats = [row('c_0000redraw', 'Redraw me')];
+	const picOf: Record<string, string> = { c_0000redraw: `${G}/gg/Redraw=s0`, c_00000large: `${G}/gg/Large=s0`, c_000000ends: `${G}/gg/Ends=s0` };
+	const reads: string[] = [];
+	const asked: string[] = [];
+	const connect = GeminiApi.connect;
+	GeminiApi.connect = async () => ({
+		accountId: async () => '',
+		get listCuts() { return []; },
+		listChats: async (_w: unknown, _p: unknown, settled?: (page: unknown[], pinned: boolean) => boolean) => {
+			settled?.([], true);
+			settled?.(chats, false);
+			return chats;
+		},
+		chatTurns: async (id: string) => (reads.push(id), [drawTurn('r1', 1767225600, picOf[id]!)]),
+		picture: async (url: string) => (asked.push(url), { bytes: pngBytes(), type: 'image/png' }),
+		close: () => undefined,
+	} as unknown as GeminiApi);
+	const log = () => files.get(settings.logPath) ?? '';
+	try {
+		// F-redraw-all (audit 2026-12-08): Gemini, through the redraw function gemini/sync.ts passes.
+		const r0 = await runGeminiSync(plugin, account);
+		const e = g.index.c_0000redraw!;
+		const dir = `${dirOf(e.md)}/Attachments/${e.md.split('/').pop()!.replace(/\.md$/, '')}`;
+		const embed = `![[${dir}/Gemini picture 1-1.png]]`;
+		expect('redraw (real sync): set up: Gemini chat saved with its picture', !r0.stopped && r0.newCount === 1 && files.has(`${dir}/Gemini picture 1-1.png`) && (files.get(e.md) ?? '').includes(embed), `${r0.stopped ?? ''} ${[...files.keys()].join(' | ')}`);
+		const older = (files.get(e.md) ?? '').split(embed).join('(picture)');
+		files.set(e.md, older);
+		e.noteHash = noteHash(older);
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		reads.length = 0;
+		asked.length = 0;
+		const r1 = await runGeminiSync(plugin, account);
+		expect('redraw: Gemini (real sync) note drawn again from its raw file, saved picture embedded, nothing fetched', !r1.stopped && !reads.length && !asked.length && r1.redrawnAll?.length === 1 && (files.get(e.md) ?? '').includes(embed) && e.redrawn === settings.redrawAll, JSON.stringify({ reads, asked, redrawn: r1.redrawnAll, stopped: r1.stopped }));
+		const r2 = await runGeminiSync(plugin, account);
+		expect('redraw: Gemini (real sync), once per ask', !r2.redrawnAll && !reads.length && !asked.length);
+		delete settings.redrawAll;
+
+		// F-file-rules (audit 2026-12-08): a picture larger than the largest size is fetched (its size is only known then), then not saved.
+		settings.fileRules = { maxMb: 0.000001 };
+		chats = [...chats, row('c_00000large', 'Large picture')];
+		asked.length = 0;
+		const r3 = await runGeminiSync(plugin, account);
+		const big = g.index.c_00000large;
+		const bigNote = big ? files.get(big.md) ?? '' : '';
+		const bigSaved = [...files.keys()].filter((p) => p.includes('Large picture') && p.includes('/Attachments/'));
+		expect('file rules: Gemini largest size: the picture is fetched, then not saved; the note keeps its web link', asked.join() === picOf.c_00000large && !bigSaved.length && r3.filesRuledOut === 1 && bigNote.includes(`[view](<${picOf.c_00000large}>)`), JSON.stringify({ asked, bigSaved, ruled: r3.filesRuledOut }));
+		expect('file rules: Gemini largest size: the log says how many pictures the rules left out', log().includes('1 picture left out by your file rules'), log().split('\n').slice(-2).join(' / '));
+
+		// F-file-rules (audit 2026-12-08): an extra ending ("png") leaves a picture saved as .png out.
+		// The picture is judged by its name without ending, so the ending must come from its type or bytes.
+		settings.fileRules = { skipEndings: 'png' };
+		chats = [...chats, row('c_000000ends', 'Ends picture')];
+		asked.length = 0;
+		const r4 = await runGeminiSync(plugin, account);
+		const endsSaved = [...files.keys()].filter((p) => p.includes('Ends picture') && p.endsWith('.png'));
+		expect('file rules: Gemini extra endings: a picture that would be saved as .png is left out by "png"', !endsSaved.length && r4.filesRuledOut === 1, JSON.stringify({ endsSaved, ruled: r4.filesRuledOut, asked }));
+		delete settings.fileRules;
+	} finally {
+		GeminiApi.connect = connect;
+		delete settings.redrawAll;
+		delete settings.fileRules;
+	}
+
+	// AI Studio, through runStudioSync: a prompt whose code drew a picture (its bytes are in the prompt).
+	const png = Buffer.from(new Uint8Array(pngBytes())).toString('base64');
+	const chunk = (fields: Record<number, unknown>) => { const c: unknown[] = new Array(33).fill(null); for (const [k, v] of Object.entries(fields)) c[Number(k)] = v; return c; };
+	const promptOf = (id: string, title: string) => {
+		const rows = [chunk({ 0: 'Plot it', 8: 'user' }), chunk({ 8: 'model', 12: ['image/png', png] }), chunk({ 0: 'Done.', 8: 'model' })];
+		return readPrompt([[id, null, null, [null, null, 'gemini-4'], [title, null, null, null, [['1788164186', 0]]], null, null, null, null, null, null, null, null, [rows]]], id);
+	};
+	let prompts = [{ uuid: 'prompts/redraw-studio-0001', name: 'Studio plot', created_at: '2026-11-02T10:00:00.000Z', updated_at: '2026-11-02T10:00:00.000Z' }];
+	const sReads: string[] = [];
+	const sConnect = StudioApi.connect;
+	StudioApi.connect = async () => ({
+		listPrompts: async (_w: unknown, _p: unknown, settled?: (page: ListItem[]) => boolean) => (settled?.(prompts), prompts),
+		prompt: async (id: string) => (sReads.push(id), promptOf(id, prompts.find((p) => p.uuid === id)!.name)),
+		close: () => undefined,
+	} as unknown as StudioApi);
+	try {
+		const s0 = await runStudioSync(plugin, account);
+		const e = st.index['prompts/redraw-studio-0001']!;
+		const dir = `${dirOf(e.md)}/Attachments/${e.md.split('/').pop()!.replace(/\.md$/, '')}`;
+		const embed = `![[${dir}/AI Studio picture 1.png]]`;
+		expect('redraw (real sync): set up: AI Studio prompt saved with its picture', !s0.stopped && s0.newCount === 1 && files.has(`${dir}/AI Studio picture 1.png`) && (files.get(e.md) ?? '').includes(embed), `${s0.stopped ?? ''} ${[...files.keys()].filter((p) => p.startsWith('R/Studio')).join(' | ')}`);
+		// F-redraw-all (audit 2026-12-08): AI Studio, through the redraw function studio/sync.ts passes.
+		const older = (files.get(e.md) ?? '').split(embed).join('(picture)');
+		files.set(e.md, older);
+		e.noteHash = noteHash(older);
+		settings.redrawAll = '2026-12-08T11:00:00.000Z';
+		sReads.length = 0;
+		const s1 = await runStudioSync(plugin, account);
+		expect('redraw: AI Studio note drawn again from its raw file, saved picture embedded, nothing fetched', !s1.stopped && !sReads.length && s1.redrawnAll?.length === 1 && (files.get(e.md) ?? '').includes(embed) && e.redrawn === settings.redrawAll, JSON.stringify({ sReads, redrawn: s1.redrawnAll, stopped: s1.stopped }));
+		const s2 = await runStudioSync(plugin, account);
+		expect('redraw: AI Studio, once per ask', !s2.redrawnAll && !sReads.length);
+		delete settings.redrawAll;
+
+		// F-file-rules (audit 2026-12-08): AI Studio pictures left out by the "pictures" group.
+		settings.fileRules = { skipGroups: ['pictures'] };
+		prompts = [...prompts, { uuid: 'prompts/ruled-studio-0002', name: 'Studio ruled', created_at: '2026-11-03T10:00:00.000Z', updated_at: '2026-11-03T10:00:00.000Z' }];
+		const s3 = await runStudioSync(plugin, account);
+		const ruled = st.index['prompts/ruled-studio-0002'];
+		const ruledNote = ruled ? files.get(ruled.md) ?? '' : '';
+		const ruledSaved = [...files.keys()].filter((p) => p.includes('Studio ruled') && p.includes('/Attachments/'));
+		expect('file rules: AI Studio picture left out by the pictures group is not saved, the note says so', !!ruled && !ruledSaved.length && s3.filesRuledOut === 1 && ruledNote.includes('*(Picture, not saved)*'), JSON.stringify({ ruledSaved, ruled: s3.filesRuledOut }));
+	} finally {
+		StudioApi.connect = sConnect;
+		delete settings.redrawAll;
+		delete settings.fileRules;
+	}
+}
+
 async function main() {
 	// --- batchexecute framing --------------------------------------------------
 	const list = [null, 'next-token', [['c_238ce75d1feb162e', 'Website review', null, null, null, at(1788451602)], ['c_421ec87547ddea3f', '', null, null, null, at(1788426966)]]];
@@ -1082,6 +1220,7 @@ async function main() {
 	textAsWritten();
 	await geminiPictures();
 	studioCode();
+	await redrawRulesSync();
 
 	console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 	if (failures) process.exit(1);

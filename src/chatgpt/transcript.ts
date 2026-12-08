@@ -130,6 +130,7 @@ function pasteLines(name: string, path: string, text: string, mode: PasteMode): 
 interface PieceOptions {
 	showReasoning: boolean;
 	downloading: boolean;
+	ruledOut: Set<string>;
 	pasteTexts: Map<string, string>;
 	pasteMode: PasteMode;
 }
@@ -209,7 +210,8 @@ function pieces(m: GptMessage, chatId: string, filePaths: Map<string, string>, o
 				else if (path) out.push({ kind: 'text', md: IMAGE_EXT.test(path) ? `![[${path}]]` : `📎 [[${path}|${a.name ?? 'file'}]]` });
 				// Issue #141: a file the sync downloads but has not saved yet (refused, waiting for its retry)
 				// says so, so the note does not look complete while the file is missing.
-				else if (a.name) out.push({ kind: 'text', md: downloading && isFileId(a.id) ? `*Attachment: ${a.name} – ${NOT_SAVED_YET}*` : `*Attachment: ${a.name}*` });
+				// A file your file rules left out is not retried: "not saved", as with Download files off (audit 2026-12-08).
+				else if (a.name) out.push({ kind: 'text', md: o.ruledOut.has(a.id) ? `*Attachment: ${a.name} – not saved*` : downloading && isFileId(a.id) ? `*Attachment: ${a.name} – ${NOT_SAVED_YET}*` : `*Attachment: ${a.name}*` });
 			}
 			// Text a tool sent back (search results etc.) is machine output: one tool line.
 			// (Images a tool made – e.g. generated pictures – are always shown.)
@@ -247,6 +249,8 @@ export interface GptTranscriptMeta {
 	pinned?: boolean;
 	/** Download files is on: an uploaded file with no saved copy yet is marked "not saved yet" (issue #141). */
 	downloadFiles?: boolean;
+	/** File IDs your file rules left out (file-rules.ts): "not saved", never "will retry". */
+	ruledOut?: Set<string>;
 	/** File ID -> text of a saved long paste (issue #143), shown in the note. */
 	pasteTexts?: Map<string, string>;
 	/** Long pasted text: "file" (default) = 5-line preview, "note" = all of it. */
@@ -300,7 +304,7 @@ export function renderGptTranscript(chat: GptChat, meta: GptTranscriptMeta): str
 			when = typeof m.create_time === 'number' ? ` · ${localDateTime(isoFromUnix(m.create_time))}` : '';
 		}
 		answerFinished = who === 'ChatGPT' && m.channel === 'final';
-		for (const p of pieces(m, chat.conversation_id, filePaths, { showReasoning: meta.showReasoning === true, downloading: meta.downloadFiles === true, pasteTexts: meta.pasteTexts ?? new Map<string, string>(), pasteMode: meta.pasteMode ?? 'file' })) {
+		for (const p of pieces(m, chat.conversation_id, filePaths, { showReasoning: meta.showReasoning === true, downloading: meta.downloadFiles === true, ruledOut: meta.ruledOut ?? new Set<string>(), pasteTexts: meta.pasteTexts ?? new Map<string, string>(), pasteMode: meta.pasteMode ?? 'file' })) {
 			if (p.kind === 'tool') tools++;
 			else {
 				flushTools();

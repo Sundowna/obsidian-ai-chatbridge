@@ -286,7 +286,7 @@ async function syncProfile(
 
 async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void> {
 	// A skipped profile alone is not worth a log line on every auto-sync; the Hermes tab lists it.
-	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.redrawnAll?.length && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.redrawnAll?.length && !r.filesSaved && !r.filesRuledOut && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`**Hermes:** ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];

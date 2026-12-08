@@ -320,6 +320,12 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		return p && !p.startsWith(SKIPPED) && exists(p) ? p : undefined;
 	};
 
+	/** The chat-view files your file rules left out, remembered on the chat (its quick check knows only the chat's own files). */
+	const ruledOf = (visible: FileTask[]): string[] | undefined => {
+		const ids = visible.filter((f) => isRuledMark(s.fileIndex[f.fileUuid])).map((f) => f.fileUuid);
+		return ids.length ? ids : undefined;
+	};
+
 	/** Transcript with links to every saved file of this chat. */
 	const transcriptFor = (chat: Chat, item: ListItem, json: string, mdFolder: string, visible: FileTask[]): string => {
 		const filePaths = new Map<string, string>();
@@ -567,7 +573,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const archive = before ? before.archive : archived(item) ? { root, active: filing(item).active } : undefined;
 			const observed = observations?.get(item.uuid);
 			const archiveObservation = observed !== undefined ? observed : typeof chat.is_archived === 'boolean' ? chat.is_archived : before?.archiveObservation;
-			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, title: (chat.name || item.name).trim() || undefined, flagged: chat.is_starred === true, archiveObservation, pastes: 1, tools: 1, shown: 1, ...(archive ? { archive } : {}) };
+			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, title: (chat.name || item.name).trim() || undefined, flagged: chat.is_starred === true, archiveObservation, pastes: 1, tools: 1, shown: 1, ...(archive ? { archive } : {}), ...(outputsChecked ? { ruled: ruledOf(visible) } : before?.ruled ? { ruled: before.ruled } : {}) };
 			await plugin.saveSettings();
 			result.written.push(stemOf(mdPath));
 			if (isUpdate) result.changedCount++;
@@ -673,7 +679,9 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				// Same raw file as at the last full check, its chat view read, every file still there:
 				// nothing to do, so the .json is not read (quick-check.ts).
 				const key = checkKey([build, item.updated_at, entry.json, await fileStamps(app, [entry.json])]);
-				const settled = entry.outputsChecked === item.updated_at && !chatFileDeleted(folder, stem);
+				// A chat-view file your file rules left out and allow now (audit 2026-12-08): the chat view is read again.
+				const ruledAgain = !!entry.ruled?.some(missingId);
+				const settled = entry.outputsChecked === item.updated_at && !chatFileDeleted(folder, stem) && !ruledAgain;
 				if (key && settled && entry.quick?.key === key && !entry.quick.files.some(missingId)) continue;
 				let chat: Chat;
 				try {
@@ -684,7 +692,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				// Ask the chat view again if this version was never checked, or a saved file is gone.
 				let visible: FileTask[] = [];
 				let viewRead = false;
-				if (entry.outputsChecked !== item.updated_at || chatFileDeleted(folder, stem)) {
+				if (entry.outputsChecked !== item.updated_at || chatFileDeleted(folder, stem) || ruledAgain) {
 					const v = await readVisible(api, item, chat.name || item.name);
 					if (v !== null) {
 						visible = v;
@@ -708,7 +716,12 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				}
 				const files = ownFiles(chat, s.pastedText).map((f) => f.fileUuid);
 				const quick = key ? { files, key } : undefined;
-				if (viewRead) entry.outputsChecked = item.updated_at;
+				if (viewRead) {
+					entry.outputsChecked = item.updated_at;
+					const ruled = ruledOf(visible);
+					if (ruled) entry.ruled = ruled;
+					else delete entry.ruled;
+				}
 				const keyChanged = JSON.stringify(entry.quick) !== JSON.stringify(quick);
 				if (keyChanged) {
 					if (quick) entry.quick = quick;

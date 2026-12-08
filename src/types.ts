@@ -105,6 +105,8 @@ export interface IndexEntry extends NoteState {
 	flagged?: boolean;
 	/** updated_at for which the chat-view files (ReadConversation) were last checked. */
 	outputsChecked?: string;
+	/** claude.ai: chat-view files your file rules left out (file-rules.ts); the chat view is read again once the rules allow one. */
+	ruled?: string[];
 	/** ChatGPT long chats: the older parts, each saved unchanged ("… (older 1).json" = just before the main file). */
 	older?: string[];
 	/** ChatGPT capture integrity and most recent derived transcript. */

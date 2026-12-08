@@ -15,6 +15,7 @@ import { findPython, isPrivatePath, nodeSqliteBackend, pythonBackend, pythonCand
 import { prettyResult, renderHermesTranscript } from '../src/hermes/render';
 import { runHermesSync } from '../src/hermes/sync';
 import { followRename } from '../src/follow';
+import { noteHash } from '../src/versions';
 import { lookupParts, readWrite } from './fake-vault';
 import { TRAP_TEXT, trapChecks } from './note-text-cases';
 
@@ -292,6 +293,67 @@ async function main() {
 	const hermesLog = files.get(settings.logPath) ?? '';
 	expect('relink: a note renamed elsewhere is found by session ID, not restored', rRel.relinked === 1 && !rRel.restored.length && profile.index['s2-qwen']!.md === newQwen && !files.has(oldQwen), JSON.stringify({ ...rRel, written: rRel.written.length }));
 	expect('relink: the Hermes log line counts it', hermesLog.includes('1 found in a new place'), hermesLog.slice(-300));
+
+	const g = profile.index['s1-garden']!;
+	const note = () => files.get(g.md) ?? '';
+	const stemOf = (p: string) => (p.split('/').pop() ?? '').replace(/\.md$/, '');
+	const logText = () => files.get(settings.logPath) ?? '';
+	const picLinked = (t: string) => /!\[\[[^\]]*my pic\.png\]\]/.test(t);
+	const pic = Object.values(g.files ?? {}).find((x) => x.endsWith('/my pic.png')) ?? '';
+	{
+		// F-redraw-all (audit 2026-12-08): an unchanged session's note drawn again from state.db on request.
+		const drawn = note();
+		const older = drawn.replace(/## You/g, '## Human');
+		files.set(g.md, older);
+		g.noteHash = noteHash(older);
+		const quiet = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('redraw: Hermes without the ask, an unchanged session keeps its older note', drawn.includes('## You') && note() === older && !quiet.redrawnAll && quiet.unchanged === 2, JSON.stringify({ ...quiet, written: quiet.written.length }));
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		const rr = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('redraw: Hermes note drawn again from state.db, nothing else changed', note() === drawn && rr.redrawnAll?.length === 1 && rr.redrawnAll[0] === stemOf(g.md) && g.redrawn === settings.redrawAll && profile.index['s2-qwen']!.redrawn === settings.redrawAll && rr.unchanged === 2 && !rr.newCount && !rr.changedCount && !rr.written.length, JSON.stringify({ redrawn: rr.redrawnAll, same: note() === drawn, entry: g.redrawn }));
+		expect('redraw: Hermes log names the redrawn note', logText().includes(`1 note redrawn from its raw file: [[${stemOf(g.md)}]]`), logText().slice(-300));
+		const again = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('redraw: Hermes, once per ask', !again.redrawnAll && again.unchanged === 2 && note() === drawn, JSON.stringify(again.redrawnAll));
+		// Marked read in Obsidian: the redraw keeps unread: false.
+		const read = drawn.replace('unread: true', 'unread: false');
+		const readOlder = read.replace(/## You/g, '## Human');
+		files.set(g.md, readOlder);
+		g.noteHash = noteHash(readOlder);
+		settings.redrawAll = '2026-12-08T11:00:00.000Z';
+		const ru = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('redraw: Hermes keeps unread: false', read !== drawn && note() === read && ru.redrawnAll?.length === 1, note().split('---')[1]);
+		// Edited by you: by default your version is kept as a "(my edits …)" copy, the note drawn again.
+		const mine = `${note().replace(/## You/g, '## Human')}\nMy own line.\n`;
+		files.set(g.md, mine);
+		settings.redrawAll = '2026-12-08T12:00:00.000Z';
+		const re = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		const copy = [...files.keys()].find((p) => p.includes('(my edits') && files.get(p) === mine);
+		expect('redraw: Hermes edited note kept as a "(my edits" copy, the note drawn again', !!copy && note() === read && re.redrawnAll?.length === 1, JSON.stringify({ copy, redrawn: re.redrawnAll }));
+		if (copy) files.delete(copy);
+		// A shown file deleted from the vault: the redraw copies it from this computer first, the note links it.
+		files.delete(pic);
+		settings.redrawAll = '2026-12-08T13:00:00.000Z';
+		const rf = await runHermesSync(plugin, undefined, undefined, node, NOW, disk as never);
+		expect('redraw: Hermes copies a shown file back first, the note links it', !!pic && files.has(pic) && rf.filesSaved === 1 && picLinked(note()) && Object.values(g.files ?? {}).includes(pic), JSON.stringify({ pic, saved: rf.filesSaved, back: files.has(pic) }));
+		delete settings.redrawAll;
+	}
+	{
+		// F-file-rules (audit 2026-12-08): a picture Hermes shows, left out by the rules.
+		files.delete(pic);
+		settings.fileRules = { skipGroups: ['pictures'] };
+		settings.redrawAll = '2026-12-08T14:00:00.000Z';
+		const r1 = await runHermesSync(plugin, undefined, undefined, node, NOW, disk as never);
+		expect('file rules: Hermes leaves a shown picture out, not saved', !files.has(pic) && ![...files.keys()].some((p) => p.endsWith('my pic.png')) && r1.filesRuledOut === 1 && r1.filesSaved === 0 && !picLinked(note()) && note().includes('my pic.png'), JSON.stringify({ ruled: r1.filesRuledOut, saved: r1.filesSaved }));
+		expect('file rules: Hermes log counts it', logText().trimEnd().split('\n').pop()!.includes('1 file left out by your file rules'), logText().slice(-300));
+		// Again: nothing else to report (the note is already drawn this way), the file still left out.
+		const lines = logText().split('\n').length;
+		settings.redrawAll = '2026-12-08T15:00:00.000Z';
+		const r2 = await runHermesSync(plugin, undefined, undefined, node, NOW, disk as never);
+		const added = logText().split('\n').slice(lines - 1).join('\n');
+		expect('file rules: Hermes logs "1 file left out by your file rules" even when that is the only thing to report', r2.filesRuledOut === 1 && !r2.redrawnAll && !r2.written.length && added.includes('1 file left out by your file rules'), JSON.stringify({ ruled: r2.filesRuledOut, redrawn: r2.redrawnAll, added }));
+		delete settings.fileRules;
+		delete settings.redrawAll;
+	}
 
 	// Fails gracefully: no reader, missing database, Private profile.
 	const r5 = await runHermesSync(plugin, undefined, undefined, null, NOW);
