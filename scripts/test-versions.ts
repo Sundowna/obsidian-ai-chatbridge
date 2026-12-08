@@ -461,6 +461,56 @@ My own remark
 			let calls = 0;
 			const stopped = await retrofitPromptBoxes(v.app, s, true, () => calls++ > 0);
 			expect('retrofit: stops when asked (the plugin unloads)', stopped.checked === 1);
+			{
+				// Seen in Brain 2026-12-08: notes boxed by a pass that was cut short (Obsidian closed) kept
+				// their old fingerprint, and a line of only spaces in your message could not be unboxed
+				// back, so 184 notes counted as edited by you. Boxing now keeps those spaces, and the pass
+				// saves each batch's new fingerprints before it writes the notes.
+				const spaced = '---\nuuid: s\n---\n## You · 1\n\nFirst line\n \nAfter a line of one space\n\t\nLast\n\n## Claude · 1\n\nOk\n';
+				const sb = boxPrompts(spaced);
+				expect('prompt box: a line of only spaces in your message is kept, unboxing gives it back exactly', unboxPrompts(sb) === spaced && sb.includes('\n>  \n') && sb.includes('\n> \t\n'), JSON.stringify(sb));
+				const v2 = fakeVault();
+				const s2 = normalizeSettings({}).settings;
+				v2.files.set('C/S.md', spaced);
+				v2.files.set('C/T.md', spaced.replace('uuid: s', 'uuid: t'));
+				// An older note without a fingerprint, last written by the plugin before its sync time.
+				v2.files.set('C/L.md', spaced.replace('uuid: s', 'uuid: l'));
+				v2.mtimes.set('C/L.md', Date.parse('2026-11-20T10:00:00Z'));
+				s2.claude[0]!.web.index = {
+					s: { updated_at: 'x', md: 'C/S.md', json: 'R/S.json', noteHash: noteHash(spaced) },
+					t: { updated_at: 'x', md: 'C/T.md', json: 'R/T.json', noteHash: noteHash(spaced.replace('uuid: s', 'uuid: t')) },
+					l: { updated_at: 'x', md: 'C/L.md', json: 'R/L.json', synced: '2026-11-20T10:05:00Z' },
+				} as never;
+				// What was saved each time the pass saved, and in which order saving and writing came.
+				const saves: string[] = [];
+				const order: string[] = [];
+				const vault = (v2.app as unknown as { vault: { process: (f: { path: string }, fn: (t: string) => string) => Promise<string> } }).vault;
+				const process = vault.process.bind(vault);
+				let crash = false;
+				vault.process = async (f, fn) => {
+					if (crash) throw new Error('Obsidian closed');
+					order.push(`write ${f.path}`);
+					crash = f.path === 'C/S.md'; // the pass is cut short after the first note
+					return process(f, fn);
+				};
+				const save = async (): Promise<void> => {
+					order.push('save');
+					saves.push(JSON.stringify(s2.claude[0]!.web.index));
+				};
+				try {
+					await retrofitPromptBoxes(v2.app, s2, true, () => false, save);
+				} catch {
+					// cut short
+				}
+				const last = JSON.parse(saves[saves.length - 1] ?? '{}') as Record<string, { noteHash?: string }>;
+				expect('retrofit: the new fingerprints are saved before the notes are written', order[0] === 'save' && order.includes('write C/S.md'), order.join(', '));
+				expect('retrofit: cut short, the written note counts as unedited with what was saved', !!last.s?.noteHash && !wasEdited(v2.files.get('C/S.md')!, undefined, { lastHash: last.s?.noteHash }), JSON.stringify(last.s));
+				expect('retrofit: cut short, a note not written yet still counts as unedited', !!last.t?.noteHash && !wasEdited(v2.files.get('C/T.md')!, undefined, { lastHash: last.t?.noteHash }));
+				crash = false;
+				await retrofitPromptBoxes(v2.app, s2, true, () => false, save);
+				const idx = s2.claude[0]!.web.index as Record<string, { noteHash?: string }>;
+				expect('retrofit: an older note without a fingerprint, unedited, gets one for its boxed text', idx.l?.noteHash === noteHash(v2.files.get('C/L.md')!) && v2.files.get('C/L.md')!.includes('> [!prompt]'), JSON.stringify(idx.l));
+			}
 			expect('retrofit: what the notes were brought in line with is remembered in the settings', normalizeSettings({ promptBoxNotes: true, claude: [] }).settings.promptBoxNotes === true && normalizeSettings({}).settings.promptBoxNotes === undefined);
 		}
 		expect('prompt box: the setting is on by default, and a saved "off" stays off', normalizeSettings({}).settings.promptBox === true && normalizeSettings({ promptBox: false, claude: [] }).settings.promptBox === false);

@@ -1252,7 +1252,7 @@ export default class AIChatBridge extends Plugin {
 				const on = this.settings.promptBox;
 				let r;
 				try {
-					r = await this.exclusive(() => retrofitPromptBoxes(this.app, this.settings, on, () => this.unloaded));
+					r = await this.exclusive(() => retrofitPromptBoxes(this.app, this.settings, on, () => this.unloaded, () => this.saveSettings()));
 				} catch (e) {
 					// Tried again at the next start or switch; notes done so far are fine either way.
 					console.error('AI ChatBridge: could not bring the saved notes in line with "Show your messages in a box"', e instanceof Error ? e.message : e);
