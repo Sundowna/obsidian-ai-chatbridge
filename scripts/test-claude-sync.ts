@@ -498,6 +498,16 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		expect('redraw: the log says so', (files.get('log.md') ?? '').includes('1 note redrawn from its raw file'));
 		const again = await runSync(plugin, account);
 		expect('redraw: done once per ask', !again.redrawnAll && files.get(e.md) === current);
+		// Audit 2026-12-08: your unread mark keeps its value through a redraw.
+		const unreadOff = current.replace(/## You/g, '## Human').replace(/^unread: true$/m, 'unread: false');
+		files.set(e.md, unreadOff);
+		e.noteHash = noteHash(unreadOff); // as an older plugin left it; unread is yours to change
+		settings.redrawAll = '2026-12-08T10:30:00.000Z';
+		const kept = await runSync(plugin, account);
+		const afterUnread = files.get(e.md) ?? '';
+		expect('redraw: your unread mark keeps its value', unreadOff.includes('unread: false') && afterUnread.includes('unread: false') && afterUnread.includes('## You') && kept.redrawnAll?.length === 1 && !kept.edits.copies.length, afterUnread.split('\n').slice(0, 12).join(' | '));
+		files.set(e.md, current);
+		e.noteHash = noteHash(current);
 		// A note you edited follows "When an edited note gets an update" (default: your version kept as a copy).
 		const mine = current.replace('First question', 'First question (my note)').replace(/## You/g, '## Human');
 		files.set(e.md, mine);
@@ -507,6 +517,37 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		expect('redraw: an edited note is redrawn, your version kept as a copy', files.get(e.md) === current && !!copy && edited.edits.copies.length === 1, JSON.stringify({ copy, copies: edited.edits.copies }));
 		if (copy) files.delete(copy);
 		delete settings.redrawAll;
+	}
+
+	{
+		// F-file-rules (audit 2026-12-08): a file only the chat view names (a file Claude made) that the
+		// rules left out is looked at again once the rules change, like a file in the chat itself.
+		const VIEW_FILE = '66666666-6666-4666-8666-666666666666';
+		viewAnswer = { update: { contentBlocks: [{ displayContent: { multiFile: { files: [{ attachmentId: VIEW_FILE, title: 'bracket.stl', fileSize: 5 }] } } }] } };
+		settings.fileRules = { skipGroups: ['cad'] };
+		updated = '2026-11-10T09:00:00Z';
+		const fetchesBefore = fileFetches;
+		const left = await runSync(plugin, account);
+		expect('file rules: a file only the chat view names is left out too', isRuledMark(account.web.fileIndex[VIEW_FILE]) && fileFetches === fetchesBefore && left.filesRuledOut === 1, JSON.stringify({ mark: account.web.fileIndex[VIEW_FILE], ruled: left.filesRuledOut }));
+		delete settings.fileRules;
+		await runSync(plugin, account);
+		const path = account.web.fileIndex[VIEW_FILE];
+		expect('file rules: allowed again, a file only the chat view names is saved at the next sync', !!path && !isRuledMark(path) && files.has(path) && fileFetches === fetchesBefore + 1, JSON.stringify({ path, fetched: fileFetches - fetchesBefore }));
+		expect('file rules: and the note links it at once (the chat did not change)', (files.get(account.web.index[CHAT]!.md) ?? '').includes('bracket.stl]]'), (files.get(account.web.index[CHAT]!.md) ?? '').split('\n').filter((l) => l.includes('bracket')).join(' | '));
+		// Audit 2026-12-08: a file claude.ai gives no size for is judged again by its real size once fetched.
+		const NO_SIZE = '77777777-7777-4777-8777-777777777777';
+		viewAnswer = { update: { contentBlocks: [{ displayContent: { multiFile: { files: [{ attachmentId: NO_SIZE, title: 'big.pdf' }] } } }] } };
+		settings.fileRules = { maxMb: 0.000001 };
+		updated = '2026-11-10T09:30:00Z';
+		const fetchesBig = fileFetches;
+		const big = await runSync(plugin, account);
+		expect('file rules: a file of unknown size is fetched, then left out by its real size', fileFetches === fetchesBig + 1 && isRuledMark(account.web.fileIndex[NO_SIZE]) && big.filesRuledOut === 1, JSON.stringify({ fetched: fileFetches - fetchesBig, mark: account.web.fileIndex[NO_SIZE], ruled: big.filesRuledOut }));
+		delete settings.fileRules;
+		delete account.web.fileIndex[NO_SIZE];
+		viewAnswer = {};
+		if (path) files.delete(path);
+		delete account.web.fileIndex[VIEW_FILE];
+		delete account.web.index[CHAT]!.ruled;
 	}
 
 	// Issue #46: on some account plans claude.ai answers ReadConversation with 403

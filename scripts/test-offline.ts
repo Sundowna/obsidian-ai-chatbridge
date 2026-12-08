@@ -397,7 +397,9 @@ expect('chat view: odd answer gives no files', visibleFiles({ nope: 1 }).length 
 		const loop = laid('<grid columns={2}>\n  {#each [{name:"Alpha",d:\'one\'},{name:"Beta",d:"two"}] as a}\n  <grid-item><box>**{a.name}**\n  <caption>{a.d}</caption></box></grid-item>\n  {/each}\n</grid>', '-');
 		expect('gpt layout: template loop over literal data is filled in', loop.includes('<strong>Alpha</strong>') && loop.includes('<div class="ccs-gpt-p">two</div>') && blocks(loop).length === 1, loop);
 		const code = laid('{@body const [n,setN] = DIL.useState(1)}\n<box>Total: **{n*2}** {alert(1)}</box>', '-');
-		expect('gpt layout: state setup dropped, computed values not run', code.includes('Total: <strong>…</strong> …') && !code.includes('@body'), code);
+		// Since 3419e48 (2026-12-02, #119) a state's starting value is shown ({n*2} with n = 1 is 2);
+		// a function call is still never run. Audit 2026-12-08: this test still expected "…" for both.
+		expect('gpt layout: state setup dropped, starting value shown, function calls not run', code.includes('Total: <strong>2</strong> …') && !code.includes('@body') && !code.includes('alert'), code);
 		const row = laid('<row><box width="40px"><icon name="folder"/></box><box flex="1">**1. <Entity value="A & B <x>"/>** costs <badge color="success">2 < 3</badge></box></row>', '-');
 		expect('gpt layout: Markdown around inline pieces stays intact, text escaped', row.includes('<strong>1. A &amp; B &lt;x&gt;</strong> costs <span class="ccs-gpt-badge ccs-gpt-success"><div') === false && row.includes('<strong>1. A &amp; B &lt;x&gt;</strong> costs <span class="ccs-gpt-badge ccs-gpt-success">2 &lt; 3</span>'), row);
 		expect('gpt layout: fixed-width and growing boxes in a row', row.includes('class="ccs-gpt-box ccs-gpt-plain ccs-gpt-fixed" style="width:40px"') && row.includes('ccs-gpt-box ccs-gpt-plain ccs-gpt-grow'), row);

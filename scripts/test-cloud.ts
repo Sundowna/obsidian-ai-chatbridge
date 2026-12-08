@@ -11,6 +11,7 @@ import { followRename } from '../src/follow';
 import { lookupParts, readWrite } from './fake-vault';
 import { renderDesktopTranscript } from '../src/desktop/render';
 import { TRAP_TEXT, trapChecks } from './note-text-cases';
+import { noteHash } from '../src/versions';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -201,6 +202,56 @@ const keptRaw = e3.versions?.[0]?.files[0] ?? '';
 expect('sync: the version before is kept as raw .json and named in the note', e3.versions?.length === 1 && keptRaw.startsWith(`${s.rawRoot}/${code}/notes-app/2026-11-10 Fix the README (version 2026-11-`) && keptRaw.endsWith('.json') && files.has(keptRaw) && (files.get(md1) ?? '').includes('earlier_versions: 1'), keptRaw);
 expect('sync: the kept version reads back as the session it was', parseCloudSession(parseCloudRaw(files.get(keptRaw) ?? '{}').session, parseCloudRaw(files.get(keptRaw) ?? '{}').events)?.turns.length === parsed.turns.length);
 expect('sync: unchanged file not copied again', [...files.keys()].filter((p) => p.includes('/Artifacts/')).length === 1);
+{
+	// F-redraw-all (audit 2026-12-08): "Redraw all notes" draws every saved note again from its raw file, no request.
+	const current = files.get(md1)!;
+	const older = current.replace(/## You/g, '## Human');
+	files.set(md1, older);
+	e3.noteHash = noteHash(older);
+	requested.length = 0;
+	const quiet = emptyCloudResult();
+	await syncClaudeCloud(ctx(), quiet);
+	expect('redraw: Claude Code cloud, without the ask an unchanged note keeps its older text', files.get(md1) === older && !quiet.redrawnAll, JSON.stringify(quiet.redrawnAll));
+	s.redrawAll = '2026-12-08T10:00:00.000Z';
+	requested.length = 0;
+	const rr = emptyCloudResult();
+	await syncClaudeCloud(ctx(), rr);
+	expect('redraw: Claude Code cloud, asked, the note is drawn again from its raw file, no events fetched', files.get(md1) === current && rr.redrawnAll?.length === 1 && e3.redrawn === s.redrawAll && !requested.some((p) => p.includes('/events')), JSON.stringify({ redrawn: rr.redrawnAll, same: files.get(md1) === current, entry: e3.redrawn, requested }));
+	const again = emptyCloudResult();
+	await syncClaudeCloud(ctx(), again);
+	expect('redraw: Claude Code cloud, done once per ask', !again.redrawnAll && files.get(md1) === current, JSON.stringify(again.redrawnAll));
+	// "unread: false" ticked by you survives the redraw.
+	const read = older.replace('unread: true', 'unread: false');
+	files.set(md1, read);
+	e3.noteHash = noteHash(read);
+	s.redrawAll = '2026-12-08T11:00:00.000Z';
+	const ru = emptyCloudResult();
+	await syncClaudeCloud(ctx(), ru);
+	expect('redraw: Claude Code cloud keeps unread: false', read.includes('unread: false') && files.get(md1) === current.replace('unread: true', 'unread: false') && ru.redrawnAll?.length === 1, JSON.stringify({ redrawn: ru.redrawnAll, note: files.get(md1) }));
+	files.set(md1, current);
+	e3.noteHash = noteHash(current);
+	// A note you edited follows "When an edited note gets an update" (default: your version kept as a copy).
+	const mine = current.replace('Please fix the README', 'Please fix the README (my note)').replace(/## You/g, '## Human');
+	files.set(md1, mine);
+	s.redrawAll = '2026-12-08T12:00:00.000Z';
+	const re = emptyCloudResult();
+	await syncClaudeCloud(ctx(), re);
+	const copy = [...files.keys()].find((p) => p.includes('(my edits') && files.get(p) === mine);
+	expect('redraw: Claude Code cloud, an edited note is redrawn, your version kept as a "(my edits" copy', files.get(md1) === current && !!copy && re.edits.copies.length === 1, JSON.stringify({ copy, copies: re.edits.copies }));
+	if (copy) files.delete(copy);
+	// Not promised for the cloud (FEATURES.md: desktop and Hermes only): a saved file that is missing is
+	// not put back by the redraw. Reported, not asserted.
+	const art = Object.values(e3.files ?? {})[0];
+	if (art && files.has(art)) {
+		const artText = files.get(art)!;
+		files.delete(art);
+		s.redrawAll = '2026-12-08T13:00:00.000Z';
+		await syncClaudeCloud(ctx(), emptyCloudResult());
+		console.log(`INFO  redraw: Claude Code cloud, a missing saved file is ${files.has(art) ? '' : 'NOT '}put back by the redraw`);
+		if (!files.has(art)) files.set(art, artText);
+	}
+	delete s.redrawAll;
+}
 
 // Deleted transcript: written again from the saved raw file, same name.
 const latest = account.web.cloudIndex![CLOUD]!.md;

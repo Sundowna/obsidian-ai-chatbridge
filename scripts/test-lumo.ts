@@ -27,6 +27,8 @@ import { lookupParts, readWrite } from './fake-vault';
 import { TRAP_TEXT, trapChecks } from './note-text-cases';
 import { fakeElectron } from './fake-electron';
 import { loginChecked, loginRefused } from '../src/login';
+import { rulesKey } from '../src/file-rules';
+import { noteHash } from '../src/versions';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -502,6 +504,123 @@ async function fileTests(enc: CryptoKey, entry: LumoEntry) {
 	const st2 = await starRun();
 	expect('starred: an unstar takes the property out again', st2.flagChanges === 1 && reads === 0 && String(files.get(plainMd)) === unstarred);
 	expect('starred: nothing to do when it did not change', (await starRun()).flagChanges === 0);
+
+	{
+		// F-file-rules (audit 2026-12-08): Lumo files are judged once decrypted; a chat with a file
+		// left out is marked "<version>#<rules key>" and looked at again when the rules change.
+		wire.R1 = { AssetType: 0, Encrypted: await sealAsset('tag-r-pic', { filename: 'rules cat.png', data: cat, mimeType: 'image/png' }) };
+		wire.R2 = { AssetType: 0, Encrypted: await sealAsset('tag-r-txt', { filename: 'rules notes.txt', data: utf8('hello'), mimeType: 'text/plain' }) };
+		wire.R3 = { AssetType: 3, Encrypted: await sealAsset('tag-r-art', { filename: 'rules-csv', data: utf8('x,y\n1,2\n'), mimeType: 'text/plain', role: 'assistant', generatedArtifactAsset: { conversationId: entry.conversationTag, artifactId: 'rules-csv', artifactType: 'code', artifactTitle: 'Rules data' } }) };
+		Object.assign(tags, { R1: 'tag-r-pic', R2: 'tag-r-txt', R3: 'tag-r-art' });
+		const rItem: ListItem = { uuid: 'C-rules', name: 'Rules', created_at: '2026-03-08T10:00:00.000Z', updated_at: '2026-03-08T10:00:00.000Z' };
+		const rChat: LumoChat = { ...chat, id: 'C-rules', title: 'Rules', createdAt: rItem.created_at, updatedAt: rItem.updated_at, messages: [
+			{ id: 'r1', role: 'user', createdAt: rItem.created_at, private: { content: 'Two files', attachments: [{ id: 'tag-r-pic' }, { id: 'tag-r-txt' }] } },
+			{ id: 'r2', parentId: 'r1', role: 'assistant', createdAt: rItem.created_at, private: { content: 'A table.', blocks: [artifactStep('rules-csv', 'x,y\n1,2\n', 'csv', 'Rules data')] } },
+		] };
+		const rSrc = () => source(['R1', 'R2', 'R3']);
+		const savedFiles = () => [...files.keys()].filter((p) => p.includes('/Rules/') || p.includes(' Rules/'));
+		const rules = { skipGroups: ['pictures' as const] };
+		settings.fileRules = rules;
+		const left = await run(rSrc(), [rItem], rChat);
+		const re = () => g.index['C-rules']!;
+		const rNote = () => String(files.get(re().md));
+		const rDir = re().md.replace(/\/[^/]*$/, '');
+		const rStem = re().md.replace(/^.*\//, '').replace(/\.md$/, '');
+		const picPath = `${rDir}/Attachments/${rStem}/rules cat.png`;
+		expect('file rules: Lumo picture upload left out, the other files saved, chat marked with the rules', left.newCount === 1 && left.filesRuledOut === 1 && left.filesSaved === 2 && !files.has(picPath) && files.has(`${rDir}/Attachments/${rStem}/rules notes.txt`) && files.has(`${rDir}/Artifacts/${rStem}/rules-csv.csv`) && re().outputsChecked === `${rItem.updated_at}#${rulesKey(rules)}`, JSON.stringify({ left, mark: re().outputsChecked, files: savedFiles() }));
+		await writeLog(plugin, account, left);
+		const logText = String(files.get(settings.logPath) ?? '');
+		expect('file rules: Lumo log says "1 file left out by your file rules"', logText.includes('1 file left out by your file rules'), logText.slice(-300));
+		const quiet = await run(rSrc(), [rItem], rChat);
+		expect('file rules: Lumo, same rules: then quiet, nothing read or fetched again', quiet.unchanged === 1 && reads === 0 && !fetched.length && !quiet.filesRuledOut, JSON.stringify({ reads, fetched, quiet }));
+		delete settings.fileRules;
+		const allowed = await run(rSrc(), [rItem], rChat);
+		expect('file rules: Lumo, rules removed: the unchanged chat\'s picture is saved at the next sync, the note shows it', allowed.filesSaved === 1 && fetched.join() === 'R1' && files.has(picPath) && rNote().includes(`![[${picPath}]]`) && re().outputsChecked === rItem.updated_at && allowed.changedCount === 0, JSON.stringify({ allowed, fetched, mark: re().outputsChecked }));
+		expect('file rules: Lumo, and then quiet again', (await run(rSrc(), [rItem], rChat)).unchanged === 1 && reads === 0 && !fetched.length);
+
+		// Never left out: Lumo artifacts written in the chat (FEATURES.md), with or without a file of Lumo's own.
+		wire.R4 = { AssetType: 3, Encrypted: await sealAsset('tag-r-art2', { filename: 'art-csv', data: utf8('p,q\n3,4\n'), mimeType: 'text/plain', role: 'assistant', generatedArtifactAsset: { conversationId: entry.conversationTag, artifactId: 'art-csv', artifactType: 'code', artifactTitle: 'Art data' } }) };
+		tags.R4 = 'tag-r-art2';
+		const aItem: ListItem = { uuid: 'C-art', name: 'Artifacts', created_at: '2026-03-09T10:00:00.000Z', updated_at: '2026-03-09T10:00:00.000Z' };
+		const aChat: LumoChat = { ...chat, id: 'C-art', title: 'Artifacts', createdAt: aItem.created_at, updatedAt: aItem.updated_at, messages: [
+			{ id: 'a1', role: 'user', createdAt: aItem.created_at, private: { content: 'Make two' } },
+			{ id: 'a2', parentId: 'a1', role: 'assistant', createdAt: aItem.created_at, private: { content: 'Done.', blocks: [artifactStep('art-csv', 'p,q\n3,4\n', 'csv', 'Art data'), artifactStep('art-notes', '# Art notes\n', 'markdown', 'Art notes')] } },
+		] };
+		settings.fileRules = { skipEndings: 'csv, .md' };
+		const arts = await run(source(['R4']), [aItem], aChat);
+		const ae = g.index['C-art']!;
+		const aDir = ae.md.replace(/\/[^/]*$/, '');
+		const aStem = ae.md.replace(/^.*\//, '').replace(/\.md$/, '');
+		expect('file rules: Lumo artifact only written in the chat is never left out', files.has(`${aDir}/Artifacts/${aStem}/Art notes.md`), JSON.stringify({ arts, files: [...files.keys()].filter((p) => p.includes(aStem)) }));
+		expect('file rules: Lumo artifact written in the chat that Lumo also keeps as a file is never left out', files.has(`${aDir}/Artifacts/${aStem}/art-csv.csv`) && !arts.filesRuledOut, JSON.stringify({ ruled: arts.filesRuledOut, files: [...files.keys()].filter((p) => p.includes(aStem)) }));
+
+		// A largest size: Lumo's files are encrypted, so a big one is still downloaded, then left out.
+		wire.R5 = { AssetType: 0, Encrypted: await sealAsset('tag-r-big', { filename: 'big.txt', data: utf8('x'.repeat(3000)), mimeType: 'text/plain' }) };
+		wire.R6 = { AssetType: 0, Encrypted: await sealAsset('tag-r-small', { filename: 'small.txt', data: utf8('tiny'), mimeType: 'text/plain' }) };
+		Object.assign(tags, { R5: 'tag-r-big', R6: 'tag-r-small' });
+		const bItem: ListItem = { uuid: 'C-big', name: 'Sizes', created_at: '2026-03-10T10:00:00.000Z', updated_at: '2026-03-10T10:00:00.000Z' };
+		const bChat: LumoChat = { ...chat, id: 'C-big', title: 'Sizes', createdAt: bItem.created_at, updatedAt: bItem.updated_at, messages: [
+			{ id: 'b1', role: 'user', createdAt: bItem.created_at, private: { content: 'Big and small', attachments: [{ id: 'tag-r-big' }, { id: 'tag-r-small' }] } },
+		] };
+		settings.fileRules = { maxMb: 0.001 };
+		const sized = await run(source(['R5', 'R6']), [bItem], bChat);
+		const be = g.index['C-big']!;
+		const bDir = be.md.replace(/\/[^/]*$/, '');
+		const bStem = be.md.replace(/^.*\//, '').replace(/\.md$/, '');
+		expect('file rules: Lumo file over the largest size left out (downloaded first), the small one saved', sized.filesRuledOut === 1 && sized.filesSaved === 1 && fetched.includes('R5') && !files.has(`${bDir}/Attachments/${bStem}/big.txt`) && files.has(`${bDir}/Attachments/${bStem}/small.txt`) && be.outputsChecked === `${bItem.updated_at}#${rulesKey(settings.fileRules)}`, JSON.stringify({ sized, fetched, mark: be.outputsChecked }));
+		delete settings.fileRules;
+	}
+
+	{
+		// F-redraw-all (audit 2026-12-08): "Redraw all notes" draws every saved, unchanged Lumo note again
+		// from its raw file, with no request, once per ask.
+		const catItem = [{ ...item, updated_at: more.updatedAt }];
+		const catSrc = () => source(['A1', 'A2', 'A3']);
+		const e = () => g.index[item.uuid]!;
+		const current = note();
+		const older = current.replace(/## You/g, '## Human');
+		files.set(e().md, older);
+		e().noteHash = noteHash(older);
+		const quiet = await run(catSrc(), catItem, more);
+		expect('redraw: Lumo, without the ask an unchanged chat keeps its older note', older !== current && note() === older && !quiet.redrawnAll && reads === 0, JSON.stringify(quiet));
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		const r = await run(catSrc(), catItem, more);
+		expect('redraw: Lumo note drawn again from its raw file, no request, saved files still linked', note() === current && r.redrawnAll?.length === 1 && reads === 0 && !fetched.length && note().includes(`![[${catPath}]]`) && e().redrawn === settings.redrawAll, JSON.stringify({ redrawn: r.redrawnAll, reads, fetched, mark: e().redrawn }));
+		const again = await run(catSrc(), catItem, more);
+		expect('redraw: Lumo, done once per ask', !again.redrawnAll && note() === current && reads === 0);
+		// "unread: false" you set stays.
+		const readOlder = older.replace('unread: true', 'unread: false');
+		files.set(e().md, readOlder);
+		e().noteHash = noteHash(readOlder);
+		settings.redrawAll = '2026-12-08T11:00:00.000Z';
+		const kept = await run(catSrc(), catItem, more);
+		expect('redraw: Lumo keeps "unread: false"', readOlder !== older && kept.redrawnAll?.length === 1 && note().includes('\nunread: false\n') && note().includes('## You') && !note().includes('## Human'), note().split('---')[1]);
+		// A note you edited follows "When an edited note gets an update" (default: your version kept as a copy).
+		const mine = current.replace(/## You/g, '## Human').replace('Look at my cat', 'Look at my cat (my note)');
+		files.set(e().md, mine);
+		settings.redrawAll = '2026-12-08T12:00:00.000Z';
+		const edited = await run(catSrc(), catItem, more);
+		const copy = [...files.keys()].find((p) => p.includes('(my edits') && files.get(p) === mine);
+		expect('redraw: Lumo, an edited note is redrawn, your version kept as a "(my edits" copy', mine !== current && note().includes('## You') && !note().includes('(my note)') && !!copy && edited.edits.copies.length === 1, JSON.stringify({ copy, copies: edited.edits.copies }));
+		if (copy) files.delete(copy);
+		// A raw file that cannot be drawn: the note is left as it is.
+		const rawText = files.get(e().json)!;
+		files.set(e().md, older);
+		e().noteHash = noteHash(older);
+		files.set(e().json, 'not json');
+		settings.redrawAll = '2026-12-08T13:00:00.000Z';
+		const damaged = await run(catSrc(), catItem, more);
+		expect('redraw: Lumo, a raw file it cannot draw from: nothing written for that note', note() === older && !damaged.redrawnAll && reads === 0, JSON.stringify(damaged));
+		// The raw file gone: no redraw from it (the chat is fetched again as a lost chat instead).
+		files.delete(e().json);
+		settings.redrawAll = '2026-12-08T14:00:00.000Z';
+		const gone = await run(catSrc(), catItem, more);
+		expect('redraw: Lumo, raw file deleted: nothing redrawn for that note', !gone.redrawnAll && files.has(e().json), JSON.stringify({ gone, reads }));
+		files.set(e().json, rawText);
+		files.set(e().md, current);
+		e().noteHash = noteHash(current);
+		delete settings.redrawAll;
+	}
 
 	// Renames and moves in Obsidian are followed for the saved files too.
 	const moved = followRename(settings, dir, 'Moved/Lumo');
