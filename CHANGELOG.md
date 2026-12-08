@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.63.1 - 2026-12-08
 
 ### Fixed
 - **No "(my edits …)" copy after a chat is renamed at the provider** - when a chat with saved files was renamed (in Claude, ChatGPT, Gemini, AI Studio, Lumo, Claude Code, Codex or Hermes) and Obsidian's **Automatically update internal links** was on, Obsidian rewrote the note's file links during the rename, and the plugin then took the note for edited by you. Its next update saved a "(my edits …)" copy you never needed. Whether the note is as the plugin left it is now decided before the rename
