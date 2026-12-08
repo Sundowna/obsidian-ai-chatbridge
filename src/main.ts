@@ -1420,7 +1420,7 @@ export default class AIChatBridge extends Plugin {
 		try {
 			const chats = target.kind === 'desktop' || target.kind === 'hermes' ? chatsOf(this.settings, target.kind) : chatsOf(this.settings, target.kind, target.account.id);
 			const now = new Date();
-			const r = await trimAll(this.app, chats, now);
+			const r = await trimAll(this.app, chats, now, () => this.stopRequested);
 			if (!r.looked) return;
 			await this.saveSettings();
 			const line = trimLogLine(label, r, now);

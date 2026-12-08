@@ -157,6 +157,22 @@ const note = (extra: string) => `---\nuuid: c\nraw: "[[Raw/Chat.json]]"\n${extra
 		expect('trim: the count and the notes for the log', r.versions === 2 && JSON.stringify(r.notes) === JSON.stringify(['G.md', 'S.md']) && r.looked === 3, JSON.stringify(r));
 		const line = trimLogLine('claude.ai (A)', r, now) ?? '';
 		expect('trim: log line names the count and the notes', line.includes('**claude.ai (A):** 2 earlier versions moved to the trash, already all in the newest raw file: [[G]], [[S]]'), line);
+		// Stop between two chats; a chat that cannot be read never stops the others.
+		const z = fakeVault();
+		z.files.set('Raw/A.json', claude('q1', 'a1'));
+		z.files.set('Raw/A (version 1).json', claude('q1'));
+		z.files.set('Raw/B.json', claude('q1', 'a1'));
+		z.files.set('Raw/B (version 1).json', claude('q1'));
+		const a = { md: 'A.md', versions: [{ at: 'x', files: ['Raw/A (version 1).json'] }] } as ChatRaws['state'];
+		const b = { md: 'B.md', versions: [{ at: 'x', files: ['Raw/B (version 1).json'] }] } as ChatRaws['state'];
+		let asked = 0;
+		const stopped = await trimAll(z.app, [{ state: a, raws: ['Raw/A.json'] }, { state: b, raws: ['Raw/B.json'] }], now, () => asked++ > 0);
+		expect('trim: your Stop ends the pass between two chats', stopped.versions === 1 && !z.files.has('Raw/A (version 1).json') && z.files.has('Raw/B (version 1).json'));
+		z.files.set('Raw/C (version 1).json', claude('q1'));
+		const broken = { md: 'X.md', versions: [{ at: 'x', files: ['Raw/C (version 1).json'] }] } as ChatRaws['state'];
+		Object.defineProperty(broken, 'versionsChecked', { get: () => undefined, set: () => { throw new Error('locked'); } });
+		const goesOn = await trimAll(z.app, [{ state: broken, raws: ['Raw/B.json'] }, { state: b, raws: ['Raw/B.json'] }], now);
+		expect('trim: a chat that fails is skipped, the next one still gets its turn', goesOn.versions >= 1 && !z.files.has('Raw/B (version 1).json'), JSON.stringify(goesOn));
 		expect('trim: no log line when nothing went', trimLogLine('x', { versions: 0, notes: [] }, now) === null);
 	}
 

@@ -102,13 +102,21 @@ export function chatsOf(s: Settings, part: 'claude' | 'chatgpt' | 'lumo' | 'gemi
 }
 
 /** The covered versions of all these chats, moved to the trash: how many, the notes that changed, and how many chats were compared. */
-export async function trimAll(app: App, chats: ChatRaws[], now = new Date()): Promise<{ versions: number; notes: string[]; looked: number }> {
+export async function trimAll(app: App, chats: ChatRaws[], now = new Date(), stop: () => boolean = () => false): Promise<{ versions: number; notes: string[]; looked: number }> {
 	let versions = 0;
 	let looked = 0;
 	const notes: string[] = [];
 	for (const chat of chats) {
+		// Your Stop ends the pass between two chats; the rest are looked at next time.
+		if (stop()) break;
 		const before = chat.state.versionsChecked;
-		const n = await trimCovered(app, chat, now);
+		let n = 0;
+		try {
+			n = await trimCovered(app, chat, now);
+		} catch (e) {
+			// One chat that cannot be read (a file locked, say) never keeps the others from their turn.
+			console.error(`AI ChatBridge: earlier versions of ${chat.state.md} not compared`, e instanceof Error ? e.message : e);
+		}
 		if (chat.state.versionsChecked !== before) looked++;
 		if (n) {
 			versions += n;
