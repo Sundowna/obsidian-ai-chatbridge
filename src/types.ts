@@ -99,6 +99,11 @@ export interface NoteState {
 	 * files again without waiting for the chat to change (file-rules.ts `ruledAgain`).
 	 */
 	ruledUnder?: string;
+	/**
+	 * What trim-versions.ts last compared for this chat (its earlier versions and its main raw
+	 * file's size and time). While both stay the same, the raw files are not read again.
+	 */
+	versionsChecked?: string;
 }
 
 /** What we remember per chat in data.json (no secrets). */

@@ -306,8 +306,10 @@ const r2 = emptyCloudResult();
 await syncCodexCloud(ctx(), r2);
 expect('sync again: nothing new, no turns fetched', r2.newCount === 0 && r2.unchanged === 2 && !calls.some((c) => c.method === 'thread/turns/list'), JSON.stringify({ ...r2, written: undefined }));
 
-// A follow-up: the one note is rewritten, the version before stays as raw .json.
-turnsOf[DONE] = [t1, t2];
+// A follow-up: the one note is rewritten, the version before stays as raw .json. The first turn
+// reads differently now too (its duration), so the raw file before holds something the new one
+// does not (a task that only grows keeps no earlier version).
+turnsOf[DONE] = [{ ...t1, durationMs: 81_000 }, t2];
 threads = [thread(DONE, T0 + 86400)];
 calls.length = 0;
 const r3 = emptyCloudResult();

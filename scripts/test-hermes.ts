@@ -245,6 +245,9 @@ async function main() {
 
 	// A new message lands (still only in the -wal file): the session's one note is rewritten.
 	const rawBefore = files.get(garden.json!)!;
+	// The first question was edited too: the raw file before holds something the new one does not,
+	// so it is kept as an earlier version (a session that only grows keeps none).
+	writer.prepare('UPDATE messages SET content = ? WHERE session_id = ? AND content = ?').run('Which vegetables grow well in shade?', 's1-garden', 'Which vegetables grow in shade?');
 	msg('s1-garden', 'user', 'And in full sun?', t(60));
 	msg('s1-garden', 'assistant', 'Tomatoes.\n\nMEDIA:D:\\work\\my pic.png\n\nMEDIA:D:/work/Private/no.png\n\nMEDIA:D:/work/gone.zip\n\n```\nMEDIA:D:/work/code.png\n```', t(59));
 	const diskReads: string[] = [];

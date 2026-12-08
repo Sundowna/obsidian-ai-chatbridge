@@ -2507,7 +2507,9 @@ async function main() {
 		const notes = () => [...h.entries.keys()].filter((p) => p.endsWith('.md') && p.startsWith('Chats/')).sort();
 		const notesBefore = notes();
 		listDate = '2026-11-08T10:30:00Z';
-		topPayload = { ...top, update_time: 1794133800, messages: [...top.messages, message('message-newer', 'A later answer')] };
+		// Its answer before now carries an update time too: the raw file before holds something the new
+		// one does not, so it is kept (a chat that only grows keeps no earlier version).
+		topPayload = { ...top, update_time: 1794133800, messages: [{ ...top.messages[0]!, update_time: 1794133700 }, message('message-newer', 'A later answer')] };
 		// Stopped in the middle of keeping the earlier version, then run again: still exactly one version.
 		h.interrupt();
 		assert.match((await runGptSync(h.plugin, h.settings.chatgpt[0]!)).stopped ?? '', /simulated interruption/);
