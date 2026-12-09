@@ -1,5 +1,5 @@
 import { apiVersion, Notice, Platform, Plugin, setIcon } from 'obsidian';
-import { chatsOf, trimAll, trimLogLine } from './trim-versions';
+import { chatsOf, everyChat, trimAll, trimLogLine, type ChatRaws } from './trim-versions';
 import { appendLog } from './log';
 import { ChatLinkModal } from './ui/gemini-link';
 import { errorLogAccounts, flushErrorLog, initErrorLog, pruneErrors } from './error-log';
@@ -1008,6 +1008,10 @@ export default class AIChatBridge extends Plugin {
 		}
 		if (desktop) await this.runPart({ kind: 'desktop' }, trigger);
 		if (hermes) await this.runPart({ kind: 'hermes' }, trigger);
+		// The accounts this run left out (not logged in, browser closed, paused after an error):
+		// their covered earlier versions need only the vault. Chats already looked at above are
+		// not read again (trim-versions.ts `versionsChecked`).
+		if (!this.stopRequested) await this.trimChats(everyChat(this.settings), 'Accounts not synced this time');
 	}
 
 	/** One part of Sync all: an error is shown and recorded, then the next part runs. */
@@ -1417,8 +1421,12 @@ export default class AIChatBridge extends Plugin {
 	 */
 	private async trimVersions(target: Target, label: string): Promise<void> {
 		if (target.kind === 'memory') return;
+		await this.trimChats(target.kind === 'desktop' || target.kind === 'hermes' ? chatsOf(this.settings, target.kind) : chatsOf(this.settings, target.kind, target.account.id), label);
+	}
+
+	/** Trims these chats' covered earlier versions; the log line names them under `label`. */
+	private async trimChats(chats: ChatRaws[], label: string): Promise<void> {
 		try {
-			const chats = target.kind === 'desktop' || target.kind === 'hermes' ? chatsOf(this.settings, target.kind) : chatsOf(this.settings, target.kind, target.account.id);
 			const now = new Date();
 			const r = await trimAll(this.app, chats, now, () => this.stopRequested);
 			if (!r.looked) return;
