@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (pedido por {{device}})",
 	"settings.remote.status.waiting": "Pedido {{when}}. Aguardando o computador receber a solicitação.",
 	"settings.tab.errors": "Registros de erros",
+	"settings.search.desc": "Salvar seus chats de IA neste cofre: contas, pastas, arquivos e sincronização",
 	"settings.tab.general": "Geral",
 	"settings.tab.memory": "Memória",
 	"settings.tab.overview": "Visão geral",

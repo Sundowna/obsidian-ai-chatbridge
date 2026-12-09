@@ -754,6 +754,7 @@
 	"settings.remote.status.askedBy": "{{status}} (demandé par {{device}})",
 	"settings.remote.status.waiting": "Demandé {{when}}. En attente que l'ordinateur récupère la demande.",
 	"settings.tab.errors": "Journaux d'erreurs",
+	"settings.search.desc": "Enregistrer vos discussions IA dans ce coffre : comptes, dossiers, fichiers et synchronisation",
 	"settings.tab.general": "Général",
 	"settings.tab.memory": "Mémoire",
 	"settings.tab.overview": "Vue d'ensemble",

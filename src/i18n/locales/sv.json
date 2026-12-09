@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (begärd av {{device}})",
 	"settings.remote.status.waiting": "Begärd {{when}}. Väntar på att datorn hämtar begäran.",
 	"settings.tab.errors": "Felloggar",
+	"settings.search.desc": "Spara dina AI-chattar i detta valv: konton, mappar, filer och synkronisering",
 	"settings.tab.general": "Allmänt",
 	"settings.tab.memory": "Minne",
 	"settings.tab.overview": "Översikt",

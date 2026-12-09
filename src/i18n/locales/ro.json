@@ -754,6 +754,7 @@
 	"settings.remote.status.askedBy": "{{status}} (cerut de {{device}})",
 	"settings.remote.status.waiting": "Cerut {{when}}. Se așteaptă ca computerul să preia cererea.",
 	"settings.tab.errors": "Jurnale de erori",
+	"settings.search.desc": "Salvarea conversațiilor AI în acest seif: conturi, foldere, fișiere și sincronizare",
 	"settings.tab.general": "General",
 	"settings.tab.memory": "Memorie",
 	"settings.tab.overview": "Prezentare generală",

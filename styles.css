@@ -1263,3 +1263,11 @@
 .is-mobile .callout[data-callout="prompt"] {
 	margin-left: 10% !important;
 }
+
+/* Obsidian 1.13+ draws the settings page inside one setting row (settings-tab.ts
+   getSettingDefinitions): that row is only a frame, with none of a row's own layout. */
+.setting-item.ccs-settings-host {
+	display: block;
+	padding: 0;
+	border: none;
+}

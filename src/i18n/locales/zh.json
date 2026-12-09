@@ -680,6 +680,7 @@
 	"settings.remote.status.askedBy": "{{status}}（由 {{device}} 请求）",
 	"settings.remote.status.waiting": "已于 {{when}} 请求。正在等待电脑接收请求。",
 	"settings.tab.errors": "错误日志",
+	"settings.search.desc": "将您的 AI 对话保存到此仓库：账户、文件夹、文件和同步",
 	"settings.tab.general": "常规",
 	"settings.tab.memory": "记忆",
 	"settings.tab.overview": "概览",

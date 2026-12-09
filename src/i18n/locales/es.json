@@ -754,6 +754,7 @@
 	"settings.remote.status.askedBy": "{{status}} (pedido por {{device}})",
 	"settings.remote.status.waiting": "Pedido {{when}}. Esperando a que el ordenador recoja la solicitud.",
 	"settings.tab.errors": "Registros de errores",
+	"settings.search.desc": "Guardar tus chats de IA en esta bóveda: cuentas, carpetas, archivos y sincronización",
 	"settings.tab.general": "General",
 	"settings.tab.memory": "Memoria",
 	"settings.tab.overview": "Resumen",

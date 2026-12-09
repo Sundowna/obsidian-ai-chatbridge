@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (kérte: {{device}})",
 	"settings.remote.status.waiting": "Kérve: {{when}}. Várakozás, hogy a számítógép átvegye a kérést.",
 	"settings.tab.errors": "Hibanaplók",
+	"settings.search.desc": "AI-csevegéseid mentése ebbe a széfbe: fiókok, mappák, fájlok és szinkronizálás",
 	"settings.tab.general": "Általános",
 	"settings.tab.memory": "Memória",
 	"settings.tab.overview": "Áttekintés",

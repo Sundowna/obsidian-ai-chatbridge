@@ -14,9 +14,17 @@ import { hermesIcon, providerIcon } from './icons';
 import { overviewTab } from './overview-tab';
 import { forgetProjectLists } from './project-picker';
 import { providerTab, type ProviderState } from './provider-tab';
-import { t } from '../i18n';
+import { settingTexts, t } from '../i18n';
 
 type Tab = 'overview' | Provider | 'hermes' | 'memory' | 'general' | 'errors';
+
+/** The one row Obsidian 1.13+ draws from getSettingDefinitions() (its SettingDefinitionRender; the installed types predate it). */
+interface WholePageRow {
+	name: string;
+	desc: string;
+	aliases: string[];
+	render: (setting: { settingEl: HTMLElement }) => () => void;
+}
 
 export class AIChatBridgeSettingTab extends PluginSettingTab {
 	/** Where you are; kept while the settings window is open. */
@@ -31,6 +39,11 @@ export class AIChatBridgeSettingTab extends PluginSettingTab {
 	private readonly errorLogs: ErrorLogsState = { key: '' };
 	/** Redraws the Error logs tab when an error arrives while it is open. */
 	private stopWatching: (() => void) | null = null;
+	/**
+	 * Where the page is drawn: the row Obsidian 1.13+ made for it, or (before 1.13, which calls
+	 * display() itself) the tab's own element.
+	 */
+	private host: HTMLElement | null = null;
 
 	constructor(app: App, private readonly plugin: AIChatBridge) {
 		super(app, plugin);
@@ -41,6 +54,30 @@ export class AIChatBridgeSettingTab extends PluginSettingTab {
 		this.stopWatching?.();
 		this.stopWatching = null;
 		super.hide();
+	}
+
+	/**
+	 * Obsidian 1.13+ settings search (Obsidian's plugin review of 0.63.1; user decision 2026-12-08:
+	 * keep the page as it is). One row that holds the whole page, drawn as before; its search
+	 * terms are every setting name and heading, so searching one finds AI ChatBridge and opens
+	 * this page. Older Obsidian versions do not call this and draw the page through display().
+	 */
+	getSettingDefinitions(): WholePageRow[] {
+		return [{
+			name: 'AI ChatBridge',
+			desc: t('settings.search.desc'),
+			aliases: settingTexts(),
+			render: (setting) => {
+				const el = setting.settingEl;
+				el.empty();
+				el.addClass('ccs-settings-host');
+				this.host = el;
+				this.display();
+				return () => {
+					if (this.host === el) this.host = null;
+				};
+			},
+		}];
 	}
 
 	private go(tab: Tab): void {
@@ -61,8 +98,9 @@ export class AIChatBridgeSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
-		const { containerEl } = this;
-		const scroll = containerEl.scrollTop;
+		// Scrolling stays with the tab's own element, which holds the 1.13+ row too.
+		const scroll = this.containerEl.scrollTop;
+		const containerEl = this.host ?? this.containerEl;
 		containerEl.empty();
 		containerEl.addClass('ccs-settings');
 
@@ -95,7 +133,7 @@ export class AIChatBridgeSettingTab extends PluginSettingTab {
 		else if (this.tab === 'memory') memoryTab(ctx, body);
 		else if (this.tab === 'errors') errorLogsTab(ctx, body, this.errorLogs);
 		else providerTab(ctx, body, this.tab, this.providers[this.tab]);
-		containerEl.scrollTop = scroll;
+		this.containerEl.scrollTop = scroll;
 		this.stopWatching?.();
 		let pending = false;
 		this.stopWatching = this.tab === 'errors'

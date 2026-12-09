@@ -791,6 +791,7 @@
 	"settings.remote.status.askedBy": "{{status}} (запрос от устройства {{device}})",
 	"settings.remote.status.waiting": "Запрошено {{when}}. Ожидание, пока компьютер получит запрос.",
 	"settings.tab.errors": "Журналы ошибок",
+	"settings.search.desc": "Сохранение ваших чатов с ИИ в этом хранилище: аккаунты, папки, файлы и синхронизация",
 	"settings.tab.general": "Общие",
 	"settings.tab.memory": "Память",
 	"settings.tab.overview": "Обзор",

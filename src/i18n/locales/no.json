@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (forespurt av {{device}})",
 	"settings.remote.status.waiting": "Spurt {{when}}. Venter på at datamaskinen henter forespørselen.",
 	"settings.tab.errors": "Feillogger",
+	"settings.search.desc": "Lagre AI-chattene dine i dette hvelvet: kontoer, mapper, filer og synkronisering",
 	"settings.tab.general": "Generelt",
 	"settings.tab.memory": "Minne",
 	"settings.tab.overview": "Oversikt",

@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (anmodet af {{device}})",
 	"settings.remote.status.waiting": "Spurgt {{when}}. Venter på, at computeren henter anmodningen.",
 	"settings.tab.errors": "Fejllogge",
+	"settings.search.desc": "Gem dine AI-chats i denne boks: konti, mapper, filer og synkronisering",
 	"settings.tab.general": "Generelt",
 	"settings.tab.memory": "Hukommelse",
 	"settings.tab.overview": "Oversigt",

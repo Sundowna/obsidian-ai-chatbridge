@@ -717,6 +717,7 @@
 	"settings.remote.status.askedBy": "{{status}} (pyytäjä: {{device}})",
 	"settings.remote.status.waiting": "Pyydetty {{when}}. Odotetaan, että tietokone noutaa pyynnön.",
 	"settings.tab.errors": "Virhelokit",
+	"settings.search.desc": "Tekoälykeskustelujen tallennus tähän holviin: tilit, kansiot, tiedostot ja synkronointi",
 	"settings.tab.general": "Yleiset",
 	"settings.tab.memory": "Muisti",
 	"settings.tab.overview": "Yleiskatsaus",
