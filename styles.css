@@ -1268,10 +1268,22 @@
 	margin-left: 10%;
 }
 
-/* Obsidian 1.13+ draws the settings page inside one setting row (settings-tab.ts
-   getSettingDefinitions): that row is only a frame, with none of a row's own layout. */
-.setting-item.ccs-settings-host {
+/* Obsidian 1.13+ draws the settings page inside one setting row of one group (settings-tab.ts
+   getSettingDefinitions): row and group are only a frame, with none of their own padding,
+   background or rounded box, so the page looks as it does on older versions. */
+.setting-group .setting-item.ccs-settings-host {
 	display: block;
 	padding: 0;
 	border: none;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+
+.setting-group .setting-items:has(> .ccs-settings-host) {
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
 }
