@@ -101,6 +101,15 @@ export function chatsOf(s: Settings, part: 'claude' | 'chatgpt' | 'lumo' | 'gemi
 	}
 }
 
+/**
+ * Every chat of every account and app, whether it synced this time or not (user request
+ * 2026-12-09: an account not logged in, a closed browser or a paused account still gets its
+ * covered versions trashed; only the vault is needed for that).
+ */
+export function everyChat(s: Settings): ChatRaws[] {
+	return (['claude', 'chatgpt', 'lumo', 'gemini', 'studio', 'desktop', 'hermes'] as const).flatMap((part) => chatsOf(s, part));
+}
+
 /** The covered versions of all these chats, moved to the trash: how many, the notes that changed, and how many chats were compared. */
 export async function trimAll(app: App, chats: ChatRaws[], now = new Date(), stop: () => boolean = () => false): Promise<{ versions: number; notes: string[]; looked: number }> {
 	let versions = 0;

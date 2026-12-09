@@ -5,7 +5,8 @@
 import { TFile } from 'obsidian';
 import { normalizeSettings } from '../src/migrate';
 import { covers, itemsOf, itemsOfAll } from '../src/raw-items';
-import { chatsOf, trimAll, trimCovered, trimLogLine, type ChatRaws } from '../src/trim-versions';
+import { addAccount } from '../src/accounts';
+import { chatsOf, everyChat, trimAll, trimCovered, trimLogLine, type ChatRaws } from '../src/trim-versions';
 import { keepVersion, noteHash, withVersionInfo } from '../src/versions';
 import { readWrite } from './fake-vault';
 
@@ -189,6 +190,13 @@ const note = (extra: string) => `---\nuuid: c\nraw: "[[Raw/Chat.json]]"\n${extra
 		expect('chats: another account\'s part leaves them out', chatsOf(s, 'claude', 'other').length === 0);
 		expect('chats: ChatGPT with its older parts', raws(chatsOf(s, 'chatgpt', s.chatgpt[0]!.id)) === 'gpt.json+gpt (older 1).json');
 		expect('chats: desktop apps, only sessions with a raw copy', raws(chatsOf(s, 'desktop')) === 'desk.jsonl');
+		// After Sync all, every account's chats, also one that did not sync (not logged in, say).
+		const second = addAccount(s, 'claude', 'B - Yearly') as typeof s.claude[0];
+		second.web.index = { z: e('second') };
+		s.gemini[0]!.studio.index = { y: e('studio') };
+		s.hermes.profiles = [{ id: 'p', label: 'default', index: { h: { md: 'h.md', json: 'h.json', updated: 'x', synced: 'x' } } } as never];
+		const every = raws(everyChat(s)).split(', ');
+		expect('chats: every account and app after Sync all, also one not synced this time', ['claude.json', 'cloud.json', 'second.json', 'gpt.json+gpt (older 1).json', 'studio.json', 'desk.jsonl', 'h.json'].every((x) => every.includes(x)) && every.length === 7, every.join(', '));
 	}
 
 	console.log(failures ? `\n${failures} FAILED` : '\nAll earlier-version trim tests passed.');

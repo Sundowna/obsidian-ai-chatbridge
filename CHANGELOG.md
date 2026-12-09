@@ -4,7 +4,7 @@
 
 ### Changed
 - **Obsidian's settings search finds the AI ChatBridge settings** (Obsidian 1.13 and later) - search for a setting's name, such as "Files to save", and AI ChatBridge comes up; it opens the settings page as you know it
-- **Earlier versions only when they hold something of their own** - a chat that only grew needs no earlier version, because its newest raw file already holds every message. Earlier versions are now kept only when they hold a message the newest raw file does not have or has differently (a regenerated ChatGPT reply, an edited prompt, a message removed at the provider). Earlier versions you already have that hold nothing of their own go to Obsidian's trash at the next sync, and the sync log names the notes. On a long, busy ChatGPT chat this saves hundreds of MB
+- **Earlier versions only when they hold something of their own** - a chat that only grew needs no earlier version, because its newest raw file already holds every message. Earlier versions are now kept only when they hold a message the newest raw file does not have or has differently (a regenerated ChatGPT reply, an edited prompt, a message removed at the provider). Earlier versions you already have that hold nothing of their own go to Obsidian's trash at the next sync, for every account, also one not logged in, and the sync log names the notes. On a long, busy ChatGPT chat this saves hundreds of MB
 
 ## 0.63.2 - 2026-12-08
 
