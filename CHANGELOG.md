@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.64.0 - 2026-12-09
 
 ### Changed
 - **Obsidian's settings search finds the AI ChatBridge settings** (Obsidian 1.13 and later) - search for a setting's name, such as "Files to save", and AI ChatBridge comes up; it opens the settings page as you know it
