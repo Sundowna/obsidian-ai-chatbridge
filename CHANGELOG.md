@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.65.0 - 2026-12-11
 
 ### Added
 - **Chats already in the vault are taken over, not saved again** - a chat whose note and raw file are in the vault but not in this computer's sync history is found by its chat ID and taken over: after you copy a backup in, on a new computer, when your sync tool leaves the plugin's folders out, or when the notes arrive before the history. Nothing is downloaded or written; a chat that went on since is updated in its own note; its saved files and earlier versions are found again. Every source: claude.ai, ChatGPT, Gemini, AI Studio, Lumo, Claude Code and Codex (local and cloud), Hermes. The result, the log and **General → Computers** say how many were taken over. A note without its raw file is still saved again
