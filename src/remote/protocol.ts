@@ -118,11 +118,24 @@ export interface WriterState {
 	lastRunAt: number;
 	/** A sync, or a project-list fetch, is running here right now. */
 	busy: boolean;
+	/** Another device whose status already answers this very request (running, done or refused). */
+	answeredBy?: string;
+	/**
+	 * How many of the other computers on this vault go first (computers/store.ts `turnRank`: those
+	 * that synced more recently). Each waits `TURN_GAP_MS` longer, so one computer answers and
+	 * the others see its status in time. Missing or 0 = at once.
+	 */
+	turn?: number;
 }
+
+/** How long each computer further back in the order waits before it answers a request itself. */
+export const TURN_GAP_MS = 2 * 60_000;
 
 export type Decision =
 	| { action: 'run' }
 	| { action: 'ignore' }
+	/** Another computer answered it: remembered as handled, nothing run or written here. */
+	| { action: 'answered'; by: string }
 	| { action: 'too-old'; hours: number }
 	/** Not yet: look again at `at` (ms), or when the running sync ends. */
 	| { action: 'wait'; at?: number };
@@ -134,14 +147,21 @@ export type Decision =
  *   sync days later when the computer comes back
  * - a sync is running: wait for it, never interrupt it
  * - a requested sync started less than two minutes ago: wait until the two minutes are over
+ * - another computer's status answers this request: remembered, never run here too
+ * - several computers on the vault: the one that synced last answers at once, each of the
+ *   others two minutes later than the one before, unless a status has arrived by then
  */
 export function decide(request: SyncRequest, now: number, state: WriterState, maxAgeHours: number): Decision {
 	if (state.handled.includes(request.id)) return { action: 'ignore' };
+	if (state.answeredBy) return { action: 'answered', by: state.answeredBy };
 	const age = now - isoMs(request.at);
 	if (age > maxAgeHours * 3_600_000) return { action: 'too-old', hours: Math.round(age / 3_600_000) };
 	if (state.busy) return { action: 'wait' };
 	const next = state.lastRunAt + MIN_GAP_MS;
 	if (state.lastRunAt > 0 && now < next) return { action: 'wait', at: next };
+	// The first in the order never waits (a phone clock ahead of the computer must not block it).
+	const turnAt = isoMs(request.at) + (state.turn ?? 0) * TURN_GAP_MS;
+	if (state.turn && now < turnAt) return { action: 'wait', at: turnAt };
 	return { action: 'run' };
 }
 

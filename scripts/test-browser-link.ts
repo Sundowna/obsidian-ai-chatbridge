@@ -907,7 +907,7 @@ async function testGeminiLoginCheck() {
 	settings.delaySeconds = 0;
 	const account = settings.gemini[0]!;
 	let saves = 0;
-	const plugin = { app: { secretStorage: { getSecret: () => null }, vault: { adapter: {}, getAbstractFileByPath: () => null } }, settings, saveSettings: async () => { saves++; } } as unknown as AIChatBridge;
+	const plugin = { app: { secretStorage: { getSecret: () => null }, vault: { adapter: {}, getAbstractFileByPath: () => null, getFiles: () => [] } }, settings, saveSettings: async () => { saves++; } } as unknown as AIChatBridge;
 	/** Which Google account the browser shows at /u/N/ (N = index); the first one when no N is given. */
 	let accounts = ['111'];
 	const opened: (number | undefined)[] = [];
@@ -987,7 +987,7 @@ async function testStudioSyncWiring() {
 	const settings = normalizeSettings({ claude: [{}], gemini: [{ id: 'g1', label: 'Home', web: { folder: 'AI chats/Gemini', loginMethod: 'browser' }, studio: { folder: 'AI chats/Studio' } }] }).settings;
 	settings.delaySeconds = 0;
 	const account = settings.gemini[0]!;
-	const plugin = { app: { secretStorage: { getSecret: () => null }, vault: { adapter: {}, getAbstractFileByPath: () => null } }, settings, saveSettings: async () => undefined } as unknown as AIChatBridge;
+	const plugin = { app: { secretStorage: { getSecret: () => null }, vault: { adapter: {}, getAbstractFileByPath: () => null, getFiles: () => [] } }, settings, saveSettings: async () => undefined } as unknown as AIChatBridge;
 	const calls: string[] = [];
 	let answer: (method: string, n: number) => { status: number; text: string; headers?: Record<string, string> } | Error = () => ({ status: 200, text: '[[]]' });
 	const link = {

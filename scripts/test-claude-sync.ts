@@ -300,6 +300,112 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		expect('renamed on the other computer, then back: the first names again', !back.stopped && e.md === md && e.json === json && notes().length === 1 && (e.versions ?? []).flatMap((v) => v.files).every((p) => files.has(p) && p.includes(oldStem)), back.stopped ?? JSON.stringify({ md: e.md, versions: e.versions }));
 	}
 
+	{
+		// Adopt (adopt.ts): the notes are in the vault, the history is not: a backup copied into a
+		// vault, a new computer, or a history file the sync tool did not bring. The chat is taken
+		// over by its chat ID; nothing is fetched and nothing is saved a second time.
+		const snap = new Map(files);
+		const snapTimes = new Map(times);
+		const snapClock = clock;
+		const keepWeb = structuredClone(account.web);
+		const keepState = { updated, turns, attach, fileFetches, bodyRequests, requests, listed: listed.length, reads: reads.length, chatPaths: chatPaths.length };
+		const forget = () => {
+			delete account.web.index[CHAT];
+			account.web.listCatalog = undefined;
+		};
+		const all = () => [...files.keys()].filter((p) => p !== 'log.md').sort().join(' | ');
+
+		forget();
+		const filesBefore = all();
+		const textBefore = files.get(md)!;
+		let bodies = bodyRequests;
+		const a = await runSync(plugin, account);
+		const e = account.web.index[CHAT]!;
+		expect('adopt: a chat the history does not know is found by chat ID and taken over', !a.stopped && a.adopted === 1 && e?.md === md && e.json === json && e.updated_at === updated, a.stopped ?? JSON.stringify({ adopted: a.adopted, e }));
+		expect('adopt: nothing is fetched, saved again or rewritten', bodyRequests === bodies && a.newCount === 0 && a.changedCount === 0 && !a.restored.length && all() === filesBefore && files.get(md) === textBefore, JSON.stringify({ bodies: bodyRequests - bodies, new: a.newCount, changed: a.changedCount, restored: a.restored, files: all() }));
+		expect('adopt: a note that reads as this version draws it gets its fingerprint (no "(my edits …)" copy later)', e.noteHash === noteHash(textBefore), String(e.noteHash));
+		// Added by audit 2026-12-11: what else the take-over remembers, so nothing is fetched or redrawn for it later.
+		expect('adopt: its earlier version comes back from the note\'s earlier_raw link', (e.versions ?? []).length > 0 && (e.versions ?? []).every((v) => v.files.length > 0 && v.files.every((p) => files.has(p))) && (e.versions ?? []).length === (keepWeb.index[CHAT]!.versions ?? []).length, JSON.stringify({ now: e.versions, was: keepWeb.index[CHAT]!.versions }));
+		expect('adopt: an untouched note of the listed version needs no files check and none of the one-time redraws', e.outputsChecked === updated && e.pastes === 1 && e.shown === 1 && e.tools === 1, JSON.stringify({ outputsChecked: e.outputsChecked, pastes: e.pastes, shown: e.shown, tools: e.tools }));
+		expect('adopt: counted as unchanged and named in the log', a.unchanged >= 1 && (files.get('log.md') ?? '').includes('1 already in this vault (taken over, not saved again)'), (files.get('log.md') ?? '').split('\n').pop());
+		const again = await runSync(plugin, account);
+		expect('adopt: the next sync has nothing to adopt', !again.stopped && !again.adopted && again.newCount + again.changedCount === 0);
+
+		// The chat went on at claude.ai since the backup: its one note is updated, no second note.
+		forget();
+		turns = [...turns, 'Asked after the backup', 'Answered after the backup'];
+		updated = '2026-12-01T09:00:00Z';
+		bodies = bodyRequests;
+		const b = await runSync(plugin, account);
+		expect('adopt: a chat that changed since is updated in its own note, no second note', !b.stopped && b.adopted === 1 && b.changedCount === 1 && b.newCount === 0 && bodyRequests === bodies + 1 && account.web.index[CHAT]!.md === md && notes().length === notes().filter((p) => !p.includes('(')).length && files.get(md)!.includes('Answered after the backup') && ![...files.keys()].some((p) => p.includes(`(${CHAT.slice(0, 8)})`)), b.stopped ?? JSON.stringify({ adopted: b.adopted, changed: b.changedCount, new: b.newCount, files: all() }));
+
+		// A note you had edited before the history was lost gets no fingerprint: it stays "edited by you".
+		forget();
+		const mine = files.get(md)!;
+		files.set(md, mine.replace('First question', 'First question, with my own remark'));
+		const ed = await runSync(plugin, account);
+		expect('adopt: a note you edited is adopted without a fingerprint', !ed.stopped && ed.adopted === 1 && account.web.index[CHAT]!.noteHash === undefined, ed.stopped ?? String(account.web.index[CHAT]?.noteHash));
+		files.set(md, mine);
+
+		// Audit 2026-12-11: a note another account's history holds is that account's, never adopted here.
+		forget();
+		const twinAccount = addAccount(settings, 'claude', 'Twin') as typeof account;
+		twinAccount.web.index[CHAT] = { updated_at: 'x', json, md, synced: '2026-01-01T00:00:00Z' };
+		const heldRun = await runSync(plugin, account);
+		// (Second look, audit 2026-12-11: for claude.ai chats the same-login stop comes first, so the sync never
+		// reaches the adopt step here; `test:gemini` "adopt: a note another account's history holds" checks that step.)
+		expect('adopt: chats another account\'s history already holds stop the sync as that account\'s login, nothing is adopted', (heldRun.stopped ?? '').startsWith('These are the chats of "Twin"') && !heldRun.adopted && account.web.index[CHAT] === undefined, heldRun.stopped ?? JSON.stringify({ adopted: heldRun.adopted, e: account.web.index[CHAT] }));
+		settings.claude.splice(settings.claude.indexOf(twinAccount), 1);
+
+		// A sync tool's conflict copy and your "(my edits …)" copy carry the chat ID too: never taken for the note."
+		forget();
+		const copy = md.replace(/\.md$/, ' (conflict from Laptop 2026-01-31 12-00-00).md');
+		const edits = md.replace(/\.md$/, ' (my edits 2026-01-31 1200).md');
+		files.set(copy, files.get(md)!);
+		files.set(edits, files.get(md)!);
+		const c = await runSync(plugin, account);
+		expect('adopt: with a conflict copy and a "(my edits …)" copy beside it, the note itself is adopted', !c.stopped && c.adopted === 1 && account.web.index[CHAT]!.md === md, c.stopped ?? account.web.index[CHAT]?.md);
+
+		// Its saved files are found again under their names, so none is downloaded a second time.
+		forget();
+		files.delete(copy);
+		files.delete(edits);
+		account.web.downloadFiles = true;
+		attach = true;
+		updated = '2026-12-02T09:00:00Z';
+		const withFile = await runSync(plugin, account);
+		const saved = account.web.fileIndex[FILE];
+		expect('adopt (files): set-up, the chat has one saved file', !withFile.stopped && typeof saved === 'string' && files.has(saved!), withFile.stopped ?? JSON.stringify(account.web.fileIndex));
+		forget();
+		account.web.fileIndex = {};
+		const fetchedBefore = fileFetches;
+		bodies = bodyRequests;
+		const d = await runSync(plugin, account);
+		expect('adopt (files): the saved file is found by its name, nothing is downloaded or read again', !d.stopped && d.adopted === 1 && account.web.fileIndex[FILE] === saved && fileFetches === fetchedBefore && bodyRequests === bodies && d.filesSaved === 0, d.stopped ?? JSON.stringify({ adopted: d.adopted, index: account.web.fileIndex, fetches: fileFetches - fetchedBefore, bodies: bodyRequests - bodies }));
+		account.web.downloadFiles = false;
+
+		// A note whose raw file is gone is not enough to go on: left alone (saved again, as before).
+		forget();
+		const rawText = files.get(json)!;
+		files.delete(json);
+		const f = await runSync(plugin, account);
+		expect('adopt: a note without its raw file is not adopted', !f.stopped && !f.adopted && f.newCount === 1, f.stopped ?? JSON.stringify({ adopted: f.adopted, new: f.newCount }));
+		void rawText;
+
+		// Everything back as it was for the tests below.
+		files.clear();
+		times.clear();
+		for (const [k, v] of snap) Map.prototype.set.call(files, k, v);
+		for (const [k, v] of snapTimes) times.set(k, v);
+		clock = snapClock;
+		for (const k of Object.keys(account.web)) delete (account.web as unknown as Record<string, unknown>)[k];
+		Object.assign(account.web, keepWeb);
+		({ updated, turns, attach, fileFetches, bodyRequests, requests } = keepState);
+		listed.length = keepState.listed;
+		reads.length = keepState.reads;
+		chatPaths.length = keepState.chatPaths;
+	}
+
 	// Include archived chats: off by default, so the archived list is never asked for.
 	expect('archived off: only the normal list is read', listed.length > 0 && listed.every((p) => p.includes('archived=false')), listed.join(' | '));
 	listed.length = 0;
@@ -343,6 +449,58 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		expect('separation: unchanged unarchive restores the manual folder', returned.archive?.moved === 1 && files.has(manual) && !files.has(manualArchive));
 		expect('separation: archive changes cause no body requests', bodyRequests === beforeBodies);
 
+		{
+			// Adopt + archive (added by audit 2026-12-11; the ledger said "not covered by a test"): an
+			// archived chat's note lies in the archive folder and the history is lost. It is taken over
+			// where it lies and marked as filed there, so archive filing does not move it a second time;
+			// unarchived later, it goes back to an active folder.
+			const snap = new Map(files);
+			const snapFolders = new Set(folders);
+			const snapTimes = new Map(times);
+			const snapClock = clock;
+			const keepWeb = structuredClone(account.web);
+			const keepEntry = structuredClone(saved);
+			const keepState = { fileFetches, bodyRequests, requests, listed: listed.length, reads: reads.length, chatPaths: chatPaths.length };
+			currentMembership = 'archived';
+			const parked = await runSync(plugin, account);
+			const root = saved.archive?.root;
+			const forget = () => {
+				delete account.web.index[CHAT];
+				account.web.listCatalog = undefined;
+			};
+			forget();
+			const lying = [...files.keys()].sort().join(' | ');
+			const ad = await runSync(plugin, account);
+			const e = account.web.index[CHAT];
+			expect('adopt (archive): set-up, the archived chat lies in the archive folder', parked.archive?.moved === 1 && !!root && files.has(manualArchive), JSON.stringify({ archive: parked.archive, root }));
+			expect('adopt (archive): an archived chat lying in the archive folder is taken over there and marked as filed', !ad.stopped && ad.adopted === 1 && e?.md === manualArchive && e.archive?.root === root && !!e.archive?.active, ad.stopped ?? JSON.stringify({ adopted: ad.adopted, md: e?.md, archive: e?.archive }));
+			expect('adopt (archive): it is not moved a second time, no file appears or goes', (ad.archive?.moved ?? 0) === 0 && !ad.archive?.failed.length && [...files.keys()].filter((p) => p !== 'log.md').sort().join(' | ') === lying.split(' | ').filter((p) => p !== 'log.md').join(' | '), JSON.stringify({ archive: ad.archive, now: [...files.keys()].sort(), before: lying }));
+			const quiet = await runSync(plugin, account);
+			expect('adopt (archive): the next sync leaves it where it is', !quiet.adopted && (quiet.archive?.moved ?? 0) === 0 && account.web.index[CHAT]?.md === manualArchive, JSON.stringify(quiet.archive));
+			currentMembership = 'active';
+			const back = await runSync(plugin, account);
+			const home = account.web.index[CHAT]?.md ?? '';
+			expect('adopt (archive): unarchived later, the adopted chat goes back to an active folder', back.archive?.moved === 1 && !files.has(manualArchive) && files.has(home) && !home.startsWith(`${root}/`) && files.get(home)?.includes('My edit') === true, JSON.stringify({ archive: back.archive, home }));
+
+			// Everything back as it was for the tests below (the entry object itself too: `saved` is used on).
+			files.clear();
+			times.clear();
+			for (const [k, v] of snap) Map.prototype.set.call(files, k, v);
+			for (const [k, v] of snapTimes) times.set(k, v);
+			clock = snapClock;
+			folders.clear();
+			for (const f of snapFolders) folders.add(f);
+			for (const k of Object.keys(account.web)) delete (account.web as unknown as Record<string, unknown>)[k];
+			Object.assign(account.web, keepWeb);
+			for (const k of Object.keys(saved)) delete (saved as unknown as Record<string, unknown>)[k];
+			Object.assign(saved, keepEntry);
+			account.web.index[CHAT] = saved;
+			({ fileFetches, bodyRequests, requests } = keepState);
+			listed.length = keepState.listed;
+			reads.length = keepState.reads;
+			chatPaths.length = keepState.chatPaths;
+		}
+
 		// A second account shares the same configured root, with flat archives and a custom raw folder.
 		const second = addAccount(settings, 'claude', 'Second') as typeof account;
 		settings.rawRootOn = false;
@@ -383,6 +541,10 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 			sameClaudeLogin([early, late], early, listedRows) === null && sameClaudeLogin([early, late], late, listedRows)?.label === 'Early' && sameClaudeLogin([early, fresh], fresh, listedRows)?.shared === 1);
 		const mainIndex = account.web.index;
 		account.web.index = {};
+		// Another person's chats are not in this vault either: with Main's notes left in place the
+		// second account would take them over by chat ID (adopt.ts) instead of saving its own.
+		const mainNotes = [...files].filter(([p, text]) => p.endsWith('.md') && [CHAT, ARCHIVED].some((id) => text.includes(`uuid: ${id}`)));
+		for (const [p] of mainNotes) Map.prototype.delete.call(files, p);
 		const secondSync = await runSync(plugin, second);
 		const secondRoot = `${second.web.chatFolder}/Archived/_Accounts/claude-${second.id}`;
 		const secondProject = second.web.index[CHAT]!;
@@ -394,6 +556,7 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		const secondReturn = await runSync(plugin, second);
 		expect('separation: a new archived chat returns to its configured active project', secondReturn.archive?.moved === 1 && secondProject.md.startsWith('Projects/Second/') && secondProject.json.startsWith('Raw/Second/Custom/'));
 		account.web.index = mainIndex;
+		for (const [p, text] of mainNotes) Map.prototype.set.call(files, p, text);
 		// The stand-in for another person goes again: it holds the same chats as Main.
 		settings.claude.splice(settings.claude.indexOf(second), 1);
 	}

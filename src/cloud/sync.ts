@@ -9,6 +9,7 @@ import { asNote } from '../prompt-box';
 import { TFile, type App } from 'obsidian';
 import { type ClaudeApi, StopError } from '../api';
 import { relinkMissing, webEntries } from '../reindex';
+import { adoptSaved, heldBy } from '../adopt';
 import { baseName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
 import { masterRaw, mirrorRaw, rawBase, rawLink } from '../raw-folders';
@@ -47,6 +48,8 @@ export interface CloudSyncResult {
 	restored: string[];
 	/** Saved sessions found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
+	/** Sessions the history did not know whose notes were in the vault already: taken over (adopt.ts). */
+	adopted?: number;
 	filesSaved: number;
 	/** Files your file rules left out (file-rules.ts). */
 	filesRuledOut?: number;
@@ -195,6 +198,20 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 
 	const sessions = (await listSessions(c)).filter(isCloudSession);
 	r.listed = sessions.length;
+
+	// Sessions the history does not know but the vault holds: taken over by session ID (adopt.ts).
+	// The saved raw file says which version it is, so an unchanged session is not fetched again.
+	r.adopted = (await adoptSaved<CloudIndexEntry>(app, 'Claude Code cloud sessions', index, sessions.map((x) => x.id), async (found) => {
+		if (!found.raw) return null;
+		let version = '';
+		try {
+			version = versionOf(parseCloudRaw(await app.vault.adapter.read(found.raw)).session);
+		} catch {
+			// An unreadable raw file: the session is fetched again and written into its own note.
+		}
+		return { updated: version, md: found.md, json: found.raw, synced: version, ...(found.versions ? { versions: found.versions } : {}) };
+	}, c.settings.redrawAll, heldBy(c.settings.claude.filter((a) => a !== account).flatMap((a) => [a.web.index, a.web.cloudIndex])))).length;
+	if (r.adopted) await c.save();
 
 	// Before anything is written: missing sessions are looked for by ID and relinked; many still
 	// missing means a wrong sync history or a vault still syncing, not deletions.

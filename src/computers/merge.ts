@@ -144,3 +144,14 @@ export function mergeRuns(ours: Record<string, LastRun>, theirs: Obj, computer: 
 	}
 	return n;
 }
+
+/**
+ * True when the newest sync run of all was this computer's (or there is none yet). With several
+ * computers on one vault, only that computer does the timed upkeep of a note they all share
+ * (the Active Context note), so two computers do not rewrite it at the same time.
+ */
+export function syncedLastHere(runs: Record<string, LastRun>): boolean {
+	let latest: LastRun | undefined;
+	for (const r of Object.values(runs)) if (!latest || r.at > latest.at) latest = r;
+	return !latest?.device;
+}

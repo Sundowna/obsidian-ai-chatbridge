@@ -9,6 +9,7 @@ import { FileSystemAdapter, TFile } from 'obsidian';
 import type AIChatBridge from '../main';
 import { appendLog } from '../log';
 import { localEntries, relinkMissing } from '../reindex';
+import { adoptedNotice, adoptedPart, savedFinder } from '../adopt';
 import { baseName, dailyNoteName, safeTitle } from '../naming';
 import type { ProgressFn } from '../progress';
 import { cleanFolder } from '../settings';
@@ -47,6 +48,8 @@ export interface HermesSyncResult {
 	restored: string[];
 	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
+	/** Chats the history did not know whose notes were in the vault already: taken over (adopt.ts). */
+	adopted?: number;
 	/** Which SQLite reader was used. */
 	backend?: string;
 	/** Profiles turned on whose state.db is gone: skipped, the others still sync. */
@@ -165,6 +168,8 @@ async function syncProfile(
 	/** Files the rules left out under other rules than today's: judged again now, though the session did not change. */
 	const rulesDue = (e: HermesIndexEntry): boolean => !!fs && plugin.settings.desktop.saveFiles && ruledAgain(e, rules);
 
+	const findSavedNote = savedFinder(app);
+	let adoptedHere = 0;
 	const candidates: { row: HermesSessionRow; isUpdate: boolean; restoreTo?: string }[] = [];
 	/** Unchanged sessions whose note "Redraw all notes" draws again. */
 	const redraws: HermesSessionRow[] = [];
@@ -181,7 +186,30 @@ async function syncProfile(
 			result.empty++;
 			continue;
 		}
-		const entry = profile.index[row.id];
+		let entry = profile.index[row.id];
+		if (!entry) {
+			// Not in the history, but its note may be in the vault (a backup, a history that did not
+			// travel): taken over by session ID, then drawn into that note (adopt.ts).
+			const found = await findSavedNote(row.id);
+			// A note another profile's history holds is that profile's (two profiles on one folder).
+			if (found && !plugin.settings.hermes.profiles.some((p) => p !== profile && Object.values(p.index).some((e) => e.md === found.md))) {
+				const noted = found.props.updated ?? '';
+				// Its raw file holds the session's row as it was saved: the same revision = nothing to write.
+				let savedRev = '';
+				if (found.raw) {
+					try {
+						const rawFile = findFile(app, found.raw);
+						const kept = (rawFile instanceof TFile ? JSON.parse(await app.vault.read(rawFile)) : {}) as { session?: HermesSessionRow };
+						if (kept.session && kept.session.id === row.id) savedRev = revisionOf(kept.session);
+					} catch {
+						// An unreadable raw file: the session is drawn into its note again.
+					}
+				}
+				entry = profile.index[row.id] = { ...(plugin.settings.redrawAll ? { redrawn: plugin.settings.redrawAll } : {}), rev: savedRev, updated: noted, md: found.md, ...(found.raw ? { json: found.raw } : {}), synced: noted, ...(found.versions ? { versions: found.versions } : {}) };
+				result.adopted = (result.adopted ?? 0) + 1;
+				adoptedHere++;
+			}
+		}
 		// Retitled in Hermes since: the note and its files take the new name (title-follow.ts).
 		if (entry) {
 			const seen = entry.title;
@@ -202,7 +230,8 @@ async function syncProfile(
 		candidates.push({ row, isUpdate: !!entry });
 	}
 
-	if (titled) await plugin.saveSettings();
+	if (titled || adoptedHere) await plugin.saveSettings();
+	adoptedNotice(adoptedHere, `Hermes chats of "${profile.label}"`);
 	const messages = await loadMessages(db, messageCols, [...candidates, ...redraws.map((row) => ({ row }))].map((c) => c.row.id));
 	const dbPath = `${profile.path}/state.db`;
 	// "Redraw all notes" (issue #119): unchanged sessions' notes drawn again, as this version draws them.
@@ -297,7 +326,7 @@ async function syncProfile(
 
 async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void> {
 	// A skipped profile alone is not worth a log line on every auto-sync; the Hermes tab lists it.
-	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.redrawnAll?.length && !r.filesSaved && !r.filesRuledOut && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.relinked && !r.adopted && !r.renamed?.length && !r.renameFailed?.length && !r.redrawnAll?.length && !r.filesSaved && !r.filesRuledOut && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`**Hermes:** ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
@@ -309,6 +338,7 @@ async function writeLog(plugin: AIChatBridge, r: HermesSyncResult): Promise<void
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
+	if (r.adopted) parts.push(adoptedPart(r.adopted));
 	parts.push(...editsLog(r.edits));
 	let line = `- [[${dailyNoteName(now)}]] ${time} – ${parts.join(', ')}`;
 	if (r.written.length) {

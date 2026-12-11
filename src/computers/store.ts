@@ -2,10 +2,10 @@
 // (<vault>/.obsidian/plugins/ai-chatbridge/), which travels with the vault. See split.ts.
 
 import { Platform, type DataAdapter } from 'obsidian';
-import { computerName } from '../computer';
+import { computerName, hostComputerName, setComputerName } from '../computer';
 import { normalizeSettings } from '../migrate';
 import type { Settings } from '../settings';
-import { BUSY_FILE, busyElsewhere, idleMarker, parseBusy, runningMarker, type BusyMarker } from './busy';
+import { anyBusyElsewhere, BUSY_FILE, BUSY_FOLDER, idleMarker, parseBusy, runningMarker, type BusyMarker } from './busy';
 import { mergeOthers } from './merge';
 import {
 	COMPUTER_FILE_VERSION, hasMachinePart, isUnsplit, joinSaved, machinePart, machinePaths, parseComputerFile, splitSettings, withoutMachinePart, type ComputerFile,
@@ -44,9 +44,24 @@ export interface Loaded {
 	putAside: boolean;
 }
 
+/** Obsidian's storage for this vault on this device (app.loadLocalStorage / saveLocalStorage): it never travels. */
+export interface DeviceStorage {
+	load(key: string): unknown;
+	save(key: string, value: unknown): void;
+}
+
+export const DEVICE_KEY = 'ai-chatbridge-computer';
+
+const newDeviceId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 export class ComputerStore {
-	/** This computer's name, also its file name. */
-	readonly here = computerName();
+	/** This computer's name, also its file name. Settled by `identify` at start-up. */
+	here = computerName();
+	/** This device's own ID, written into its file. */
+	private deviceId: string | undefined;
+	private seenOthers = false;
+	/** When this computer's own file was last saved (ISO), '' = never. */
+	private ownSavedAt = '';
 	private lastOwn = '';
 	private lastShared = '';
 
@@ -60,6 +75,45 @@ export class ComputerStore {
 	private ownPath(): string | null {
 		const dir = this.dir();
 		return dir ? `${dir}/${this.here}.json` : null;
+	}
+
+	/**
+	 * Settles this device's name for this vault, once, and keeps it in Obsidian's local storage
+	 * (which never travels with the vault): the network name the first time, the kept name ever
+	 * after, so renaming the computer does not orphan its history. A second computer with the
+	 * same network name is told apart by the device ID in the file and becomes "<name> 2".
+	 *
+	 * Whose is a file under our name?
+	 * - no device ID in it (written before IDs): ours, the name decides, as it always did;
+	 * - our ID: ours;
+	 * - another ID, and this device has no kept name (first start here, or Obsidian's local
+	 *   storage was lost): ours when its desktop or Hermes folders are on this computer; its ID
+	 *   becomes ours again. Otherwise, and whenever this device has a kept ID of its own, it is
+	 *   another computer's.
+	 */
+	async identify(storage: DeviceStorage, belongs: (f: ComputerFile) => boolean = belongsHere, host = hostComputerName()): Promise<void> {
+		const saved = storage.load(DEVICE_KEY) as { name?: unknown; id?: unknown } | null;
+		const savedName = saved && typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim() : undefined;
+		const keptId = saved && typeof saved.id === 'string' && saved.id ? saved.id : undefined;
+		let id = keptId ?? newDeviceId();
+		const base = savedName ?? host;
+		const dir = this.dir();
+		let name = base;
+		if (dir) {
+			for (let n = 2; n < 50; n++) {
+				const f = parseComputerFile((await this.read(`${dir}/${name}.json`)) ?? '');
+				if (!f || f.device === undefined || f.device === id) break;
+				if (keptId === undefined && hasMachinePart(f) && belongs(f)) {
+					id = f.device; // this computer's own file, its local storage was lost
+					break;
+				}
+				name = `${base} ${n}`;
+			}
+		}
+		this.here = name;
+		this.deviceId = id;
+		setComputerName(name);
+		if (savedName !== name || !saved || saved.id !== id) storage.save(DEVICE_KEY, { name, id });
 	}
 
 	private async read(path: string): Promise<string | null> {
@@ -83,7 +137,10 @@ export class ComputerStore {
 		// No plugin folder known (never the case inside Obsidian): everything stays in data.json.
 		if (!ownPath) return { raw: shared, firstSplit: false, putAside: false };
 		let own = parseComputerFile((await this.read(ownPath)) ?? '');
-		if (own) this.lastOwn = comparable(own);
+		if (own) {
+			this.lastOwn = comparable(own);
+			this.ownSavedAt = own.savedAt;
+		}
 		if (shared === null || shared === undefined) return { raw: shared, firstSplit: false, putAside: false };
 		if (isUnsplit(shared)) {
 			// Everything still sits in data.json. Its web history is fine anywhere (combining only
@@ -131,6 +188,7 @@ export class ComputerStore {
 			return;
 		}
 		const { shared, local } = splitSettings(s, this.here);
+		if (this.deviceId) local.device = this.deviceId;
 		const sharedText = JSON.stringify(shared);
 		if (sharedText !== this.lastShared) {
 			await saveData(shared);
@@ -143,6 +201,7 @@ export class ComputerStore {
 		if (!path || text === this.lastOwn) return;
 		await this.write(path, JSON.stringify(local));
 		this.lastOwn = text;
+		this.ownSavedAt = local.savedAt;
 	}
 
 	/** data.json changed on disk: is it something other than what we wrote? */
@@ -172,7 +231,24 @@ export class ComputerStore {
 			const f = parseComputerFile((await this.read(path)) ?? '');
 			if (f) out.push(f);
 		}
+		this.seenOthers = out.some((f) => f.computer !== this.here);
 		return out;
+	}
+
+	/**
+	 * This computer's place among the computers on this vault when one of them is to answer a
+	 * request (remote/): the number of others whose history file was saved after ours, so the
+	 * computer that synced last goes first. A computer with no file yet goes last.
+	 */
+	async turnRank(): Promise<number> {
+		const names = new Set<string>();
+		for (const f of await this.others()) if (f.computer !== this.here && f.savedAt > this.ownSavedAt) names.add(f.computer);
+		return names.size;
+	}
+
+	/** Whether another computer's history file was there at the last look: this vault has several computers. */
+	get shared(): boolean {
+		return this.seenOthers;
 	}
 
 	/** Brings in what the other computers synced. Returns how many chats were learned or updated. */
@@ -183,16 +259,33 @@ export class ComputerStore {
 
 	// --- the busy marker ---------------------------------------------------------
 
+	/** This computer's own marker: "busy/<computer>.json". No other computer writes it. */
 	private busyPath(): string | null {
 		const d = this.pluginDir();
-		return d ? `${d}/${BUSY_FILE}` : null;
+		return d ? `${d}/${BUSY_FOLDER}/${this.here}.json` : null;
+	}
+
+	/** Every marker there is: one per computer, a sync tool's clash copies, and the old shared file. */
+	async busyMarkers(): Promise<BusyMarker[]> {
+		const d = this.pluginDir();
+		if (!d) return [];
+		const paths = [`${d}/${BUSY_FILE}`];
+		try {
+			if (await this.adapter().exists(`${d}/${BUSY_FOLDER}`)) paths.push(...(await this.adapter().list(`${d}/${BUSY_FOLDER}`)).files.filter((p) => p.endsWith('.json')));
+		} catch {
+			// The folder cannot be listed right now: the old file alone.
+		}
+		const out: BusyMarker[] = [];
+		for (const path of paths) {
+			const m = parseBusy((await this.read(path)) ?? '');
+			if (m) out.push(m);
+		}
+		return out;
 	}
 
 	/** Another computer that is syncing right now, or null. */
 	async busyElsewhere(now = Date.now()): Promise<BusyMarker | null> {
-		const path = this.busyPath();
-		if (!path) return null;
-		return busyElsewhere(parseBusy((await this.read(path)) ?? ''), this.here, now);
+		return anyBusyElsewhere(await this.busyMarkers(), this.here, now);
 	}
 
 	async markRunning(startedAt: number): Promise<void> {
@@ -207,7 +300,7 @@ export class ComputerStore {
 		const path = this.busyPath();
 		if (!path) return;
 		try {
-			await this.adapter().write(path, JSON.stringify(m));
+			await this.write(path, JSON.stringify(m));
 		} catch (e) {
 			console.error('AI ChatBridge: could not write the busy marker', e instanceof Error ? e.message : e);
 		}

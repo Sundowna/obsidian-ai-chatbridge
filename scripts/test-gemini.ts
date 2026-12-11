@@ -296,6 +296,58 @@ async function saveLoop() {
 	}
 	expect('relink: ten of twelve moved to another folder are all found, the guard does not stop, nothing saved twice', !movedStop && rm.relinked === 10 && !rm.restored.length && !reads.length && vaultSize() === settled && movedAway.every((e) => e.md.startsWith('Elsewhere/')), movedStop || JSON.stringify(rm));
 
+	{
+		// Adopt (adopt.ts): the same twelve chats are in the vault, but the history is empty (a backup
+		// copied into a vault, a new computer, a history file that did not travel with the vault).
+		const fresh: Record<string, IndexEntry> = {};
+		const before = new Map(files);
+		const ad = await run(relItems, fresh);
+		expect('adopt: chats the history does not know are found by chat ID and taken over, none read or saved again', ad.adopted === 12 && ad.newCount === 0 && ad.changedCount === 0 && !ad.restored.length && !reads.length && vaultSize() === settled && Object.keys(fresh).length === 12 && relItems.every((it) => fresh[it.uuid]!.md === rIndex[it.uuid]!.md && fresh[it.uuid]!.json === rIndex[it.uuid]!.json && fresh[it.uuid]!.updated_at === it.updated_at) && [...before].every(([p, text]) => p === settings.logPath || files.get(p) === text), JSON.stringify({ ...ad, reads }));
+		await writeLog(plugin, 'Gemini', settings.gemini[0]!, ad);
+		expect('adopt: the sync log line counts them', (files.get(settings.logPath) ?? '').includes('12 already in this vault (taken over, not saved again)'), (files.get(settings.logPath) ?? '').slice(-300));
+		const again = await run(relItems, fresh);
+		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.unchanged === 12 && !reads.length);
+		// "Redraw all notes" was asked before these notes were adopted: adopting writes nothing, the ask counts as done.
+		const fresh3: Record<string, IndexEntry> = {};
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		const rd = await run(relItems, fresh3);
+		const rd2 = await run(relItems, fresh3);
+		expect('adopt: a pending "Redraw all notes" does not redraw adopted notes', rd.adopted === 12 && !rd.redrawnAll?.length && !rd2.redrawnAll?.length && Object.values(fresh3).every((e) => e.redrawn === settings.redrawAll) && [...before].every(([p, text]) => p === settings.logPath || files.get(p) === text) && !rd.edits.copies.length, JSON.stringify({ adopted: rd.adopted, redrawn: rd.redrawnAll, copies: rd.edits.copies }));
+		delete settings.redrawAll;
+		expect('adopt: a note that reads as this version draws it gets its fingerprint', Object.values(fresh).every((e) => !!e.noteHash && e.noteHash === noteHash(files.get(e.md) ?? '')), JSON.stringify(Object.values(fresh).map((e) => e.noteHash)));
+		// One of them went on at Google since: its own note is updated, no second note.
+		const fresh2: Record<string, IndexEntry> = {};
+		const changed = relItems.map((it, k) => (k === 0 ? { ...it, updated_at: day(28) } : it));
+		const ch = await run(changed, fresh2);
+		expect('adopt: a chat that changed since is fetched and written into its own note', ch.adopted === 12 && ch.changedCount === 1 && ch.newCount === 0 && reads.length === 1 && fresh2[relItems[0]!.uuid]!.md === rIndex[relItems[0]!.uuid]!.md && [...files.keys()].filter((p) => p.endsWith('.md') && p !== settings.logPath && (files.get(p) ?? '').includes(`uuid: ${relItems[0]!.uuid}`)).length === 1, JSON.stringify({ ...ch, reads }));
+		// Second look, audit 2026-12-11: a note another Gemini account's history holds is that account's.
+		// It is not taken over here (the claude.ai check of this never reached the adopt step).
+		for (const [p, text] of before) files.set(p, text);
+		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
+		{
+			const theirs = relItems[2]!.uuid;
+			const otherAccount = structuredClone(settings.gemini[0]!);
+			otherAccount.id = 'g-other';
+			otherAccount.web.index = { [theirs]: { ...rIndex[theirs]! } };
+			settings.gemini.push(otherAccount);
+			const fresh5: Record<string, IndexEntry> = {};
+			const hr = await run(relItems, fresh5);
+			expect('adopt: a note another account\'s history holds is not taken over, the other eleven are', hr.adopted === 11 && fresh5[theirs]?.md !== rIndex[theirs]!.md && relItems.filter((it) => it.uuid !== theirs).every((it) => fresh5[it.uuid]?.md === rIndex[it.uuid]!.md) && files.get(rIndex[theirs]!.md) === before.get(rIndex[theirs]!.md), JSON.stringify({ adopted: hr.adopted, new: hr.newCount, md: fresh5[theirs]?.md, held: rIndex[theirs]!.md }));
+			settings.gemini.pop();
+		}
+		// Added by audit 2026-12-11: a note without its raw file is not enough to go on.
+		for (const [p, text] of before) files.set(p, text);
+		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
+		reads.length = 0;
+		const fresh4: Record<string, IndexEntry> = {};
+		files.delete(rIndex[relItems[1]!.uuid]!.json);
+		const nr = await run(relItems, fresh4);
+		expect('adopt: a note without its raw file is not adopted, that chat is read and saved again, the others are taken over', nr.adopted === 11 && nr.newCount + nr.changedCount + nr.restored.length === 1 && reads.length === 1, JSON.stringify({ ...nr, reads }));
+		reads.length = 0;
+		for (const [p, text] of before) files.set(p, text);
+		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
+	}
+
 	// Safety stop: many saved chats missing stops before anything is read or written.
 	const many: ListItem[] = Array.from({ length: 12 }, (_, i) => ({ uuid: `m_${i}`, name: `Many ${i}`, created_at: day(i + 1), updated_at: day(i + 1) }));
 	const mIndex: Record<string, IndexEntry> = {};

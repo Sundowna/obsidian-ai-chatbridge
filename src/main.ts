@@ -1,6 +1,7 @@
 import { apiVersion, Notice, Platform, Plugin, setIcon } from 'obsidian';
 import { chatsOf, everyChat, trimAll, trimLogLine, type ChatRaws } from './trim-versions';
-import { appendLog } from './log';
+import { appendLog, setLogComputer } from './log';
+import { Arrivals, MAX_WAIT_MS } from './computers/arrivals';
 import { ChatLinkModal } from './ui/gemini-link';
 import { errorLogAccounts, flushErrorLog, initErrorLog, pruneErrors } from './error-log';
 import { handoffNote, MIN_INTERVAL_MINUTES, type ChatgptAccount, type ClaudeAccount, type GeminiAccount, type LumoAccount, type Settings } from './settings';
@@ -12,7 +13,7 @@ import { anyDesktopEnabled, elsewhereText, runDesktopSync, type DesktopOnly } fr
 import { folderExists, layoutMoves, moveToAppLayout, pruneEmpty } from './desktop/layout';
 import { masterRaw, mirrorRaw } from './raw-folders';
 import { allRawMoves, moveRawFiles } from './raw-move';
-import { refreshIndex, type ReindexResult } from './reindex';
+import { refreshIndex, type ReindexResult, reindexText } from './reindex';
 import { mergeLogLine, mergeReportText, runMerge, writeMergeReport, type MergePreview, type MergeResult, type PreviewGroup } from './merge-run';
 import { mayStartWhileMergeWaits, MERGE_NOT_STARTED_TEXT, MERGE_NOT_STOPPED_TEXT, MERGE_WAITING_TEXT, startMergeWhenIdle } from './merge-wait';
 import { MergeModal } from './ui/merge-modal';
@@ -23,6 +24,7 @@ import { RemoteSync } from './remote/controller';
 import { ComputerStore } from './computers/store';
 import { ALIVE_EVERY_MS, busyText, type BusyMarker } from './computers/busy';
 import { joinSaved, splitSettings } from './computers/split';
+import { syncedLastHere } from './computers/merge';
 import { ConfirmModal } from './ui/modals';
 import { findFile } from './vaultio';
 import { followRename } from './follow';
@@ -379,6 +381,15 @@ export default class AIChatBridge extends Plugin {
 			// The vault's files are known now, so what other computers synced can be checked against them.
 			void this.mergeOtherComputers();
 			if (this.settings.syncOnStartup) this.scheduleStartupSync();
+			// Files another device's sync tool is bringing in right now: the automatic sync waits for
+			// them (computers/arrivals.ts). Registered after load, so the start-up scan does not count.
+			const arriving = (path: string): void => {
+				if (!this.running && !this.handoffBusy) this.arrivals.note(path, Date.now());
+			};
+			this.registerEvent(this.app.vault.on('create', (file) => arriving(file.path)));
+			this.registerEvent(this.app.vault.on('modify', (file) => arriving(file.path)));
+			this.registerEvent(this.app.vault.on('delete', (file) => arriving(file.path)));
+			this.registerEvent(this.app.vault.on('rename', (file) => arriving(file.path)));
 			// Moves/renames in Obsidian update the index (registered after load, so the
 			// vault's start-up scan is not mistaken for renames).
 			this.registerEvent(
@@ -387,6 +398,30 @@ export default class AIChatBridge extends Plugin {
 				}),
 			);
 		});
+	}
+
+	/** Files changing in the vault without this plugin writing them (computers/arrivals.ts). */
+	readonly arrivals = new Arrivals();
+
+	/**
+	 * Waits while another device's files are still arriving, at most five minutes. A sync started
+	 * by hand never waits. True when the sync may go on.
+	 */
+	private async untilVaultQuiet(): Promise<boolean> {
+		const started = Date.now();
+		let said = false;
+		for (;;) {
+			const wait = this.arrivals.waitMs(Date.now());
+			if (wait <= 0 || Date.now() - started >= MAX_WAIT_MS) break;
+			if (!said) {
+				said = true;
+				this.statusEl?.setText(t('main.status.vaultArriving'));
+			}
+			await new Promise<void>((resolve) => window.setTimeout(resolve, Math.min(wait + 250, 5000)));
+			if (this.unloaded) return false;
+		}
+		if (said && !this.running) this.refreshIdleStatus();
+		return !this.unloaded;
 	}
 
 	private saveTimer: number | null = null;
@@ -1040,6 +1075,12 @@ export default class AIChatBridge extends Plugin {
 			if (trigger === 'manual' && !opts.merge) new Notice(this.fetchingList ? t('main.busy.listLoading') : t('main.busy.syncRunning'));
 			return;
 		}
+		// Files still arriving from another device (its notes, its history): an automatic sync, a
+		// retry and another device's request wait until the vault is quiet; by hand it goes at once.
+		if (trigger !== 'manual' && !opts.merge && !opts.folderMove) {
+			if (!(await this.untilVaultQuiet())) return;
+			if (this.running) return; // something started while we waited
+		}
 		// Another computer syncing this vault right now would write the same notes. You may still
 		// go ahead by hand; the automatic sync, a retry and another device's request just wait.
 		const other = await this.computers.busyElsewhere();
@@ -1099,6 +1140,9 @@ export default class AIChatBridge extends Plugin {
 			if (byHand) new Notice(t('main.handoff.off'));
 			return;
 		}
+		// Several computers on this vault: the timed upkeep is left to the one that synced last, so
+		// the note is not rewritten by two computers at once. By hand it always runs here.
+		if (!byHand && this.computers.shared && !syncedLastHere(this.settings.lastRuns)) return;
 		this.handoffBusy = true;
 		try {
 			const today = localDate(new Date().toISOString());
@@ -1155,6 +1199,8 @@ export default class AIChatBridge extends Plugin {
 	async mergeOtherComputers(): Promise<number> {
 		try {
 			const n = await this.computers.mergeOthers(this.settings, (path) => findFile(this.app, path) !== null);
+			// Several computers on this vault: each keeps its own log note (log.ts).
+			setLogComputer(this.computers.shared ? this.computers.here : undefined);
 			if (n) await this.saveSettings();
 			return n;
 		} catch (e) {
@@ -1447,7 +1493,7 @@ export default class AIChatBridge extends Plugin {
 		return runKey('web', target.kind, target.account.id);
 	}
 
-	private async recordRun(target: Target, label: string, trigger: SyncTrigger, outcome: RunOutcome, r?: { newCount: number; changedCount: number; unchanged: number; restored: unknown[]; leftForLater?: number }, note?: string): Promise<void> {
+	private async recordRun(target: Target, label: string, trigger: SyncTrigger, outcome: RunOutcome, r?: { newCount: number; changedCount: number; unchanged: number; restored: unknown[]; leftForLater?: number; adopted?: number }, note?: string): Promise<void> {
 		const run: LastRun = {
 			at: Date.now(),
 			trigger,
@@ -1458,6 +1504,7 @@ export default class AIChatBridge extends Plugin {
 			unchanged: r?.unchanged ?? 0,
 			restored: r?.restored.length ?? 0,
 			leftForLater: r?.leftForLater ?? 0,
+			...(r?.adopted ? { adopted: r.adopted } : {}),
 		};
 		if (note) run.note = note.length > 300 ? `${note.slice(0, 300)}…` : note;
 		this.settings.lastRuns[this.runKeyOf(target)] = run;
@@ -1470,6 +1517,12 @@ export default class AIChatBridge extends Plugin {
 
 	async loadSettings() {
 		const loaded = (await this.loadData()) as unknown;
+		// This device's name for this vault, kept on the device itself (computers/store.ts `identify`).
+		try {
+			await this.computers.identify({ load: (key) => this.app.loadLocalStorage(key) as unknown, save: (key, value) => this.app.saveLocalStorage(key, value) });
+		} catch (e) {
+			console.error('AI ChatBridge: could not settle this computer\'s name', e instanceof Error ? e.message : e);
+		}
 		// data.json holds what you set; this computer's file what it synced (see computers/).
 		const { raw, firstSplit, putAside } = await this.computers.load(loaded);
 		const { settings, migrated } = normalizeSettings(raw);
@@ -1506,12 +1559,7 @@ export default class AIChatBridge extends Plugin {
 	}
 }
 
-/** A Refresh index result in words. */
-export function reindexText(r: ReindexResult): string {
-	const found = r.relinked ? t('main.reindex.found', { count: r.relinked, n: r.relinked.toLocaleString() }) : t('main.reindex.nothingMoved');
-	const text = t('main.reindex.result', { count: r.checked, n: r.checked.toLocaleString(), found });
-	return r.missing ? `${text} ${t('main.reindex.missing', { count: r.missing, n: r.missing.toLocaleString() })}` : text;
-}
+export { reindexText } from './reindex';
 
 /** The message a sync stops with when you select Stop. */
 export const STOPPED_BY_YOU = 'Stopped by you.';

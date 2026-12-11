@@ -297,6 +297,36 @@ async function main() {
 	expect('relink: a note renamed elsewhere is found by session ID, not restored', rRel.relinked === 1 && !rRel.restored.length && profile.index['s2-qwen']!.md === newQwen && !files.has(oldQwen), JSON.stringify({ ...rRel, written: rRel.written.length }));
 	expect('relink: the Hermes log line counts it', hermesLog.includes('1 found in a new place'), hermesLog.slice(-300));
 
+	{
+		// Adopt (adopt.ts): the notes are in the vault, the history is empty (a backup copied into a
+		// vault, a history file that did not travel): taken over by session ID, never written twice.
+		const keep = profile.index;
+		const ignoredKeep = profile.ignored;
+		const saved = Object.keys(keep).filter((id) => files.has(keep[id]!.md));
+		const mdFiles = () => [...files.keys()].filter((p) => p.endsWith('.md') && p !== settings.logPath).sort().join(' | ');
+		const before = mdFiles();
+		const texts = new Map(saved.map((id) => [id, files.get(keep[id]!.md)!]));
+		const snap = new Map(files);
+		profile.index = {};
+		const ad = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('adopt: sessions the history does not know are found by session ID and taken over', !ad.stopped && ad.adopted === saved.length && saved.length > 0 && saved.every((id) => profile.index[id]?.md === keep[id]!.md), ad.stopped ?? JSON.stringify({ adopted: ad.adopted, saved, now: Object.keys(profile.index) }));
+		expect('adopt: no note is saved a second time, each reads as before', ad.newCount === 0 && !ad.restored.length && mdFiles() === before && !ad.edits.copies.length && saved.every((id) => files.get(keep[id]!.md) === texts.get(id)), JSON.stringify({ new: ad.newCount, changed: ad.changedCount, redrawn: ad.redrawnAll, redrawAll: settings.redrawAll, revs: saved.map((id) => [profile.index[id]?.rev, keep[id]!.rev]), restored: ad.restored, copies: ad.edits.copies }));
+		expect('adopt: the Hermes log line counts them', (files.get(settings.logPath) ?? '').includes(`${saved.length} already in this vault (taken over, not saved again)`), (files.get(settings.logPath) ?? '').slice(-300));
+		const again = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.newCount + again.changedCount === 0);
+		// Added by audit 2026-12-11: "Redraw all notes" asked before the take-over counts as done for adopted chats.
+		profile.index = {};
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		const rd = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		const rd2 = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('adopt: a pending "Redraw all notes" does not redraw adopted chats', rd.adopted === saved.length && !rd.redrawnAll?.length && !rd2.redrawnAll?.length && saved.every((id) => profile.index[id]?.redrawn === settings.redrawAll && files.get(keep[id]!.md) === texts.get(id)), JSON.stringify({ adopted: rd.adopted, redrawn: rd.redrawnAll, redrawn2: rd2.redrawnAll }));
+		delete settings.redrawAll;
+		profile.index = keep;
+		profile.ignored = ignoredKeep;
+		for (const p of [...files.keys()]) if (!snap.has(p)) files.delete(p);
+		for (const [p, text] of snap) if (files.get(p) !== text) files.set(p, text);
+	}
+
 	const g = profile.index['s1-garden']!;
 	const note = () => files.get(g.md) ?? '';
 	const stemOf = (p: string) => (p.split('/').pop() ?? '').replace(/\.md$/, '');

@@ -1083,6 +1083,31 @@ Prompt ${i}
 	expect('relink: twelve of twelve moved transcripts are found, the guard does not stop, nothing restored or saved twice', !rf.stopped && rf.relinked === 12 && !rf.restored.length && mdNotes.length === 12 && mdNotes.every((k) => k.startsWith('Found/')) && Object.values(s.claude[0]!.desktop.index).every((e) => e.md.startsWith('Found/')), rf.stopped ?? JSON.stringify({ ...rf, written: rf.written.length, mdNotes }));
 	expect('relink: the desktop log line counts them', (vaultFiles2.get('log.md') ?? '').includes('12 found in a new place'), (vaultFiles2.get('log.md') ?? '').slice(-300));
 
+	{
+		// Adopt (adopt.ts): the twelve notes are in the vault, the history is empty (a backup copied
+		// into a vault, a history file that did not travel): taken over by session ID, never saved twice.
+		s.claude[0]!.desktop.index = {};
+		const ad = await runDesktopSync(p, undefined, fs, NOW);
+		const notesNow = [...vaultFiles2.keys()].filter((k) => k.endsWith('.md') && k !== 'log.md');
+		expect('adopt: sessions the history does not know are found by session ID and taken over, none saved twice', !ad.stopped && ad.adopted === 12 && ad.newCount === 0 && !ad.restored.length && notesNow.length === 12 && notesNow.every((k) => k.startsWith('Found/')) && Object.keys(s.claude[0]!.desktop.index).length === 12 && Object.values(s.claude[0]!.desktop.index).every((e) => e.md.startsWith('Found/')), ad.stopped ?? JSON.stringify({ adopted: ad.adopted, new: ad.newCount, notesNow }));
+		expect('adopt: the desktop log line counts them', (vaultFiles2.get('log.md') ?? '').includes('12 already in this vault (taken over, not saved again)'), (vaultFiles2.get('log.md') ?? '').slice(-300));
+		const again = await runDesktopSync(p, undefined, fs, NOW);
+		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.newCount + again.changedCount === 0 && [...vaultFiles2.keys()].filter((k) => k.endsWith('.md') && k !== 'log.md').length === 12, JSON.stringify({ adopted: again.adopted, new: again.newCount, changed: again.changedCount }));
+		// Added by audit 2026-12-11: "Redraw all notes" asked before the take-over counts as done for adopted sessions.
+		s.claude[0]!.desktop.index = {};
+		s.redrawAll = '2026-12-08T10:00:00.000Z';
+		// One note reads differently from what this version draws (your remark): a redraw would show.
+		const remarked = notesNow[0]!;
+		const remarkedText = vaultFiles2.get(remarked)!;
+		vaultFiles2.set(remarked, `${remarkedText}\nMy remark\n`);
+		const asWritten = new Map(vaultFiles2);
+		const rd = await runDesktopSync(p, undefined, fs, NOW);
+		const rd2 = await runDesktopSync(p, undefined, fs, NOW);
+		expect('adopt: a pending "Redraw all notes" does not redraw adopted sessions', rd.adopted === 12 && !rd.redrawnAll?.length && !rd2.redrawnAll?.length && Object.values(s.claude[0]!.desktop.index).every((e) => e.redrawn === s.redrawAll) && [...asWritten].every(([k, v]) => k === 'log.md' || vaultFiles2.get(k) === v) && vaultFiles2.size === asWritten.size && !rd.edits.copies.length && !rd2.edits.copies.length, JSON.stringify({ adopted: rd.adopted, redrawn: rd.redrawnAll, redrawn2: rd2.redrawnAll, copies: rd.edits.copies, files: [...vaultFiles2.keys()].filter((k) => !asWritten.has(k)) }));
+		vaultFiles2.set(remarked, remarkedText);
+		delete s.redrawAll;
+	}
+
 	// Moving a folder in Obsidian carries a session's saved files along.
 	const s2 = normalizeSettings({ claude: [{}], chatgpt: [{}] }).settings;
 	s2.claude[0]!.desktop.index.x = { updated: 'u', size: 1, mtime: 1, source: 's', md: 'Old/a.md', synced: 'x', files: { k: 'Old/Artifacts/a/Report.md' } };

@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.65.0:** Chats already in the vault are taken over, not saved again (a backup copied in, a new computer) · several computers on one vault: no file has two writers, the automatic sync waits until your sync tool is done, conflict copies are never taken for a chat's note · update every computer before syncing on two at once
 - **0.64.0:** Earlier versions are kept only when they hold something of their own (old ones that don't go to the trash; hundreds of MB on a busy chat) · Obsidian's settings search finds the AI ChatBridge settings
 - **0.63.2:** Files to save works the same for every provider: a file you allow again is saved at the next sync; a file only the session text holds is never left out; Claude Code and Codex cloud put deleted files back before a redraw ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.63.1:** **Files to save** - leave out file groups, endings or big files · **Redraw all notes** from their raw files after an update ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119)) · no false "(my edits)" copies after a chat is renamed or a pasted text was renamed
@@ -514,9 +515,14 @@ You can keep one vault on several computers and sync it between them with any fi
 
 - **Settings are shared, history is not.** `data.json` holds only what you set, and changes only when you change a setting. What each computer synced goes to a file of its own, `computers/<computer name>.json` in the plugin folder, together with its own folders (extra Claude Code and Codex session folders, Hermes profiles). Two computers never write the same file
 - **No chat is fetched twice.** Before each sync the plugin reads what the other computers saved. A chat Tower saved yesterday is known on the laptop, so it is not fetched again and no second note is written. Claude Code, Codex and Hermes sessions stay with the computer they are on, in its own folder (`Code-Local/<computer>/…`)
-- **One at a time.** While a sync runs, a small file says which computer is syncing. If you start a sync on another computer meanwhile, it asks whether to wait or sync anyway; automatic syncs just wait. The last-sync lines say "on Tower" when another computer ran them, and **General → Computers** lists the others
+- **One at a time.** While a sync runs, a small file of its own (`busy/<computer name>.json`) says that this computer is syncing. If you start a sync on another computer meanwhile, it asks whether to wait or sync anyway; automatic syncs just wait. The last-sync lines say "on Tower" when another computer ran them, and **General → Computers** lists the others, with "syncing now" for one that is at it
+- **No file has two writers.** Besides the history and the busy marker, each computer writes its own log note once a second computer shares the vault (`_ai-chatbridge-log (Tower).md` beside the log note you set), and only the computer that synced last does the timed upkeep of the Active Context note. So your sync tool has no two versions of one file to choose between
+- **The vault is the truth.** A chat whose note is in the vault but not in this computer's history (the history file has not arrived yet, your sync tool leaves plugin folders out, or you copied a backup in) is found by its chat ID and taken over: it is not downloaded or saved a second time, and a chat that went on since is updated in its own note. The result says "N taken over"
+- **Waits for a quiet vault.** While your sync tool is still bringing files in (three or more files changing within 20 seconds), the automatic sync waits, at most five minutes. A sync you start by hand runs at once
+- **Conflict copies are left alone.** A copy your sync tool made of a chat note ("… (conflict from Laptop …)", "… (conflicted copy …)", "….sync-conflict-…", "(# Name clash … #)") is never taken for the chat's note; **Refresh index** says how many there are
+- **A computer keeps its name.** The name is taken from the computer once and kept for this vault, so renaming the computer later does not orphan its history. Two computers with the same name are told apart, and the second becomes "Name 2"
 - **Each computer signs in once** per account: logins live in that computer's Obsidian, not in the vault
-- **New computer:** let the file syncing app finish copying the vault before the first sync there. A chat whose note has not arrived yet would otherwise be written again, and the syncing app would then keep two copies
+- **New computer, or a backup copied in:** let the file syncing app finish copying the vault before the first sync there. Chats whose notes and raw files are in the vault are taken over as they are. A chat whose note has not arrived yet would be written again, and the syncing app would then keep two copies; a note without its raw file is saved again too
 
 ## Phone and tablet
 
@@ -527,6 +533,8 @@ The plugin loads in Obsidian on Android and iOS, but a phone does not sync by it
 3. The phone tells you when the computer has started and when it is done, and the Overview shows "Last synced by Tower today 14:02 …".
 
 How long step 2 takes depends only on your vault sync: seconds when both devices are online, much longer when the phone's sync app is asleep.
+
+With several computers on the vault, one of them answers: the computer that synced last goes at once, each of the others two minutes later than the one before, and a computer that sees another one's answer to the same request leaves it alone.
 
 **Setting it up** (General tab, **Sync from another device**):
 

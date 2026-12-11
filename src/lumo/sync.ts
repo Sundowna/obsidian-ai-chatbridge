@@ -18,6 +18,7 @@ import { ShapeError } from '../schema';
 import { OddChats } from '../odd-chats';
 import { endCooldown, heldByCooldown, pausedBy } from '../cooldown-run';
 import { DEFAULT_RECENT, filterByProjects, newestFirst, nothingSelected, pickTodo, type Todo } from '../select';
+import { adoptedPart, adoptListed, heldBy, sameSaved } from '../adopt';
 import { cleanFolder, MIN_DELAY_SECONDS, type LumoAccount } from '../settings';
 import type { ListItem } from '../types';
 import { createNew, ensureFolder, findFile, freeFileName, freeStem } from '../vaultio';
@@ -48,6 +49,8 @@ export interface LumoSyncResult {
 	restored: string[];
 	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
+	/** Chats the history did not know whose notes were in the vault already: taken over (adopt.ts). */
+	adopted?: number;
 	/** Files saved: your uploads and what Lumo made. */
 	filesSaved: number;
 	/** Files that could not be saved, with the reason. */
@@ -155,6 +158,10 @@ export async function saveLumoChats(
 	const filesDone = (known: { outputsChecked?: string; updated_at: string }): boolean =>
 		known.outputsChecked === known.updated_at || known.outputsChecked === `${known.updated_at}#${rulesKey(s.fileRules)}`;
 
+	// Chats the history does not know but the vault holds: taken over by chat ID (adopt.ts). Their
+	// files are checked by the step below, which saves no file that is there already.
+	result.adopted = await adoptListed(app, 'Lumo chats', g.index, items, (raw, link, uuid) => noteOf(savedChat<LumoChat>(raw, uuid, 'messages'), link), s.redrawAll, heldBy(s.lumo.filter((x) => x !== account).map((x) => x.web.index)));
+	if (result.adopted) await plugin.saveSettings();
 	// Renamed in Lumo since: the note and its files take the new name (title-follow.ts).
 	const titles = await followTitles(app, plugin.settings, items.map((it) => ({ id: it.uuid, title: it.name })), (id) => g.index[id], result);
 	if (titles.changed) await plugin.saveSettings();
@@ -270,6 +277,12 @@ export async function saveLumoChats(
 					continue;
 				}
 				const dir = `${folder}/${KIND_FOLDER[f.kind]}/${stem}`;
+				// In the vault already (a chat taken over from a backup or another computer): no second copy.
+				const there = await sameSaved(app, dir, safeFileName(f.name), f.bytes);
+				if (there) {
+					for (const key of f.keys) g.fileIndex[key] = there;
+					continue;
+				}
 				await ensureFolder(app, dir);
 				const path = `${dir}/${freeFileName(app, dir, safeFileName(f.name), numbered)}`;
 				await createNew(app, path, f.bytes);
@@ -391,6 +404,7 @@ export async function writeLog(plugin: AIChatBridge, account: LumoAccount, r: Lu
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion`);
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
+	if (r.adopted) parts.push(adoptedPart(r.adopted));
 	if (r.filesSaved) parts.push(`${r.filesSaved} file${r.filesSaved === 1 ? '' : 's'} saved`);
 	if (r.backfilledChats) parts.push(`files added to ${r.backfilledChats} chat${r.backfilledChats === 1 ? '' : 's'} saved earlier`);
 	if (r.flagChanges) parts.push(`starred updated on ${r.flagChanges} note${r.flagChanges === 1 ? '' : 's'}`);

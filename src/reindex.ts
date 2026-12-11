@@ -14,6 +14,7 @@ import { t } from './i18n';
 import { KIND_FOLDER } from './files';
 import { dirOf } from './raw-folders';
 import { noteHash } from './versions';
+import { isConflictCopy, preferOriginal } from './conflict-copies';
 
 /** One saved item's paths, as the indexes keep them. Updated in place. */
 export interface IndexedPaths {
@@ -36,6 +37,8 @@ export interface VaultLookup {
 	rawLinkOf(md: string): string | null;
 	/** The only file in the vault with this name, or null if there is none or several. */
 	uniqueByName(name: string): string | null;
+	/** Chat notes that are a sync tool's conflict copy: never taken for the chat's note. */
+	conflictCopies?: string[];
 }
 
 export interface ReindexResult {
@@ -44,6 +47,8 @@ export interface ReindexResult {
 	relinked: number;
 	/** Chats whose transcript is nowhere: the next sync saves them again. */
 	missing: number;
+	/** Chat notes that are a sync tool's conflict copy (conflict-copies.ts): never taken for the chat's note. */
+	copies?: number;
 }
 
 const nameOf = (p: string) => p.split('/').pop() ?? p;
@@ -162,6 +167,7 @@ export function allEntries(s: Settings): IndexedPaths[] {
 export function vaultLookup(app: App): VaultLookup {
 	const byId = new Map<string, string>();
 	const byName = new Map<string, string | null>();
+	const conflictCopies: string[] = [];
 	for (const f of app.vault.getFiles()) {
 		byName.set(f.name, byName.has(f.name) ? null : f.path);
 		if (f.extension !== 'md') continue;
@@ -169,7 +175,14 @@ export function vaultLookup(app: App): VaultLookup {
 		if (/ \(my edits [^)]*\)$/.test(f.basename)) continue;
 		const fm: Record<string, unknown> | undefined = app.metadataCache.getFileCache(f)?.frontmatter;
 		const id: unknown = fm?.uuid ?? fm?.session ?? fm?.session_id; // session_id: Hermes
-		if (typeof id === 'string' && id && !byId.has(id)) byId.set(id, f.path);
+		if (typeof id !== 'string' || !id) continue;
+		// A sync tool's copy of a note both devices changed carries the ID too (conflict-copies.ts).
+		if (isConflictCopy(f.basename)) {
+			conflictCopies.push(f.path);
+			continue;
+		}
+		const first = byId.get(id);
+		byId.set(id, first === undefined ? f.path : preferOriginal(first, f.path));
 	}
 	return {
 		exists: (p) => findFile(app, p) instanceof TFile,
@@ -183,6 +196,7 @@ export function vaultLookup(app: App): VaultLookup {
 			return link ? app.metadataCache.getFirstLinkpathDest(link, md)?.path ?? null : null;
 		},
 		uniqueByName: (name) => byName.get(name) ?? null,
+		conflictCopies,
 	};
 }
 
@@ -207,6 +221,7 @@ export function refreshIndex(app: App, s: Settings): ReindexResult {
 	const vault = vaultLookup(app);
 	const r = refreshEntries(allEntries(s), vault);
 	r.relinked += refreshFiles(s, vault);
+	if (vault.conflictCopies?.length) r.copies = vault.conflictCopies.length;
 	return r;
 }
 
@@ -270,4 +285,14 @@ async function followFound(app: App, t: IndexedPaths, oldMd: string, fileIndex: 
 	if (state?.noteHash === undefined || oldStem === newStem) return;
 	const text = await app.vault.read(note);
 	if (noteHash(text) !== state.noteHash && noteHash(text.split(newStem).join(oldStem)) === state.noteHash) state.noteHash = noteHash(text);
+}
+
+/** A Refresh index result in words. */
+export function reindexText(r: ReindexResult): string {
+	const found = r.relinked ? t('main.reindex.found', { count: r.relinked, n: r.relinked.toLocaleString() }) : t('main.reindex.nothingMoved');
+	const text = t('main.reindex.result', { count: r.checked, n: r.checked.toLocaleString(), found });
+	const missing = r.missing ? ` ${t('main.reindex.missing', { count: r.missing, n: r.missing.toLocaleString() })}` : '';
+	// A sync tool's conflict copies of chat notes: named, so you can clear them up in that tool.
+	const copies = r.copies ? ` ${t('main.reindex.copies', { n: r.copies.toLocaleString() })}` : '';
+	return `${text}${missing}${copies}`;
 }
