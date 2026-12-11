@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.65.1 - 2026-12-11
 
 ### Fixed
 - **The log no longer says "older notes redrawn" for notes that did not change** - after chats were taken over from the vault, a sync named notes as redrawn with their pasted text, pictures or sources although nothing was written; ChatGPT's "refreshed transcripts" count follows the same rule
