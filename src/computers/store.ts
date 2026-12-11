@@ -82,19 +82,31 @@ export class ComputerStore {
 	 * (which never travels with the vault): the network name the first time, the kept name ever
 	 * after, so renaming the computer does not orphan its history. A second computer with the
 	 * same network name is told apart by the device ID in the file and becomes "<name> 2".
+	 *
+	 * Whose is a file under our name?
+	 * - no device ID in it (written before IDs): ours, the name decides, as it always did;
+	 * - our ID: ours;
+	 * - another ID, and this device has no kept name (first start here, or Obsidian's local
+	 *   storage was lost): ours when its desktop or Hermes folders are on this computer; its ID
+	 *   becomes ours again. Otherwise, and whenever this device has a kept ID of its own, it is
+	 *   another computer's.
 	 */
 	async identify(storage: DeviceStorage, belongs: (f: ComputerFile) => boolean = belongsHere, host = hostComputerName()): Promise<void> {
 		const saved = storage.load(DEVICE_KEY) as { name?: unknown; id?: unknown } | null;
 		const savedName = saved && typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim() : undefined;
-		const id = saved && typeof saved.id === 'string' && saved.id ? saved.id : newDeviceId();
+		const keptId = saved && typeof saved.id === 'string' && saved.id ? saved.id : undefined;
+		let id = keptId ?? newDeviceId();
 		const base = savedName ?? host;
 		const dir = this.dir();
 		let name = base;
 		if (dir) {
 			for (let n = 2; n < 50; n++) {
 				const f = parseComputerFile((await this.read(`${dir}/${name}.json`)) ?? '');
-				// Free, ours by its ID, or from before IDs and not plainly another computer's.
-				if (!f || f.device === id || (f.device === undefined && (savedName !== undefined || !hasMachinePart(f) || belongs(f)))) break;
+				if (!f || f.device === undefined || f.device === id) break;
+				if (keptId === undefined && hasMachinePart(f) && belongs(f)) {
+					id = f.device; // this computer's own file, its local storage was lost
+					break;
+				}
 				name = `${base} ${n}`;
 			}
 		}

@@ -18,7 +18,7 @@ import { ShapeError } from '../schema';
 import { OddChats } from '../odd-chats';
 import { endCooldown, heldByCooldown, pausedBy } from '../cooldown-run';
 import { DEFAULT_RECENT, filterByProjects, newestFirst, nothingSelected, pickTodo, type Todo } from '../select';
-import { adoptedPart, adoptListed, sameSaved } from '../adopt';
+import { adoptedPart, adoptListed, heldBy, sameSaved } from '../adopt';
 import { cleanFolder, MIN_DELAY_SECONDS, type LumoAccount } from '../settings';
 import type { ListItem } from '../types';
 import { createNew, ensureFolder, findFile, freeFileName, freeStem } from '../vaultio';
@@ -160,7 +160,7 @@ export async function saveLumoChats(
 
 	// Chats the history does not know but the vault holds: taken over by chat ID (adopt.ts). Their
 	// files are checked by the step below, which saves no file that is there already.
-	result.adopted = await adoptListed(app, 'Lumo chats', g.index, items, (raw, link, uuid) => noteOf(savedChat<LumoChat>(raw, uuid, 'messages'), link), s.redrawAll);
+	result.adopted = await adoptListed(app, 'Lumo chats', g.index, items, (raw, link, uuid) => noteOf(savedChat<LumoChat>(raw, uuid, 'messages'), link), s.redrawAll, heldBy(s.lumo.filter((x) => x !== account).map((x) => x.web.index)));
 	if (result.adopted) await plugin.saveSettings();
 	// Renamed in Lumo since: the note and its files take the new name (title-follow.ts).
 	const titles = await followTitles(app, plugin.settings, items.map((it) => ({ id: it.uuid, title: it.name })), (id) => g.index[id], result);

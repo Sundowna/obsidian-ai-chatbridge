@@ -320,6 +320,15 @@ async function saveLoop() {
 		const changed = relItems.map((it, k) => (k === 0 ? { ...it, updated_at: day(28) } : it));
 		const ch = await run(changed, fresh2);
 		expect('adopt: a chat that changed since is fetched and written into its own note', ch.adopted === 12 && ch.changedCount === 1 && ch.newCount === 0 && reads.length === 1 && fresh2[relItems[0]!.uuid]!.md === rIndex[relItems[0]!.uuid]!.md && [...files.keys()].filter((p) => p.endsWith('.md') && p !== settings.logPath && (files.get(p) ?? '').includes(`uuid: ${relItems[0]!.uuid}`)).length === 1, JSON.stringify({ ...ch, reads }));
+		// Added by audit 2026-12-11: a note without its raw file is not enough to go on.
+		for (const [p, text] of before) files.set(p, text);
+		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
+		reads.length = 0;
+		const fresh4: Record<string, IndexEntry> = {};
+		files.delete(rIndex[relItems[1]!.uuid]!.json);
+		const nr = await run(relItems, fresh4);
+		expect('adopt: a note without its raw file is not adopted, that chat is read and saved again, the others are taken over', nr.adopted === 11 && nr.newCount + nr.changedCount + nr.restored.length === 1 && reads.length === 1, JSON.stringify({ ...nr, reads }));
+		reads.length = 0;
 		for (const [p, text] of before) files.set(p, text);
 		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
 	}

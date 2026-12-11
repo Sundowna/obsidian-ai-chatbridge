@@ -13,11 +13,16 @@ export const MAX_WAIT_MS = 5 * 60_000;
 export class Arrivals {
 	/** Path -> when it last changed (ms), for changes this plugin did not make. */
 	private readonly seen = new Map<string, number>();
+	/** A delivery was noticed and has not been followed by `QUIET_MS` without any change yet. */
+	private delivering = false;
+	private lastAt = 0;
 
 	/** A file was created, changed, renamed or deleted by something other than a running sync. */
 	note(path: string, now: number): void {
 		this.forget(now);
 		this.seen.set(path, now);
+		this.lastAt = now;
+		if (this.seen.size >= ARRIVING_FILES) this.delivering = true;
 	}
 
 	private forget(now: number): void {
@@ -25,12 +30,18 @@ export class Arrivals {
 	}
 
 	/**
-	 * How long until the vault counts as quiet (ms), 0 = it is. Files are arriving while at least
-	 * `ARRIVING_FILES` different ones changed and the last change is less than `QUIET_MS` ago.
+	 * How long until the vault counts as quiet (ms), 0 = it is. A delivery starts when
+	 * `ARRIVING_FILES` different files changed within `QUIET_MS`, and it lasts until `QUIET_MS`
+	 * pass without any change at all (one more file, even a single one, moves the wait on).
 	 */
 	waitMs(now: number): number {
 		this.forget(now);
-		if (this.seen.size < ARRIVING_FILES) return 0;
-		return Math.max(0, Math.max(...this.seen.values()) + QUIET_MS - now);
+		if (!this.delivering) return 0;
+		const left = this.lastAt + QUIET_MS - now;
+		if (left <= 0) {
+			this.delivering = false;
+			return 0;
+		}
+		return left;
 	}
 }

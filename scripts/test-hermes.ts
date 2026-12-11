@@ -314,6 +314,13 @@ async function main() {
 		expect('adopt: the Hermes log line counts them', (files.get(settings.logPath) ?? '').includes(`${saved.length} already in this vault (taken over, not saved again)`), (files.get(settings.logPath) ?? '').slice(-300));
 		const again = await runHermesSync(plugin, undefined, undefined, node, NOW);
 		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.newCount + again.changedCount === 0);
+		// Added by audit 2026-12-11: "Redraw all notes" asked before the take-over counts as done for adopted chats.
+		profile.index = {};
+		settings.redrawAll = '2026-12-08T10:00:00.000Z';
+		const rd = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		const rd2 = await runHermesSync(plugin, undefined, undefined, node, NOW);
+		expect('adopt: a pending "Redraw all notes" does not redraw adopted chats', rd.adopted === saved.length && !rd.redrawnAll?.length && !rd2.redrawnAll?.length && saved.every((id) => profile.index[id]?.redrawn === settings.redrawAll && files.get(keep[id]!.md) === texts.get(id)), JSON.stringify({ adopted: rd.adopted, redrawn: rd.redrawnAll, redrawn2: rd2.redrawnAll }));
+		delete settings.redrawAll;
 		profile.index = keep;
 		profile.ignored = ignoredKeep;
 		for (const p of [...files.keys()]) if (!snap.has(p)) files.delete(p);

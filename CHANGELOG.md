@@ -8,7 +8,8 @@
 
 ### Changed
 - **Several computers: no file has two writers any more** - each computer writes its own busy marker (`busy/<computer>.json`; the old `sync-busy.json` is still read, never written), its own log note once a second computer shares the vault (`_ai-chatbridge-log (Tower).md` beside your log note), and only the computer that synced last does the timed Active Context upkeep. Your sync tool no longer has two versions of these files to keep
-- **One computer answers a phone's request** - with several computers on, the one that synced last answers at once, the others wait two minutes each and leave a request alone that another computer has answered
+- **One computer answers a phone's request** - with several computers on, the one that synced last answers at once, the others wait two minutes each and leave a request alone that another computer has answered (unless that computer could sync nothing)
+- **Update every computer** - a computer still on 0.64 does not see a 0.65 computer syncing, because each computer now writes its own busy marker. Until all computers on a vault run 0.65, do not sync on two of them at the same time
 - **A computer keeps its name for the vault** - renaming the computer no longer orphans its sync history; two computers of the same name are told apart ("Name 2")
 - **A sync tool's conflict copies are never taken for a chat's note** - "… (conflict from …)", "… (conflicted copy …)", "….sync-conflict-…" and "(# Name clash … #)" copies are skipped by every look-up by chat ID, and **Refresh index** says how many there are
 - **Session files are not copied twice** - a file of a Claude Code, Codex or Hermes session, or of a Lumo chat, that is already saved beside the note with the same content is linked, not saved again as "name (2)"

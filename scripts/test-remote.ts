@@ -273,6 +273,15 @@ async function devices() {
 		expect('one answers: two back still waits', last.state.synced === 0);
 		await next.remote.check();
 		expect('one answers: with the first computer off, the next one answers when its turn has come', next.state.synced === 1 && readStatus()?.requestId === lateReq.id && readStatus()?.device === 'Laptop');
+		// Audit 2026-12-11: a computer that could sync nothing (not logged in anywhere) does not take
+		// the request away from one that can.
+		const emptyReq = newRequest('one-answers-0003', 'Pixel', Date.now() - 3 * TURN_GAP_MS);
+		files.set(`${FOLDER}/${REQUEST_FILE}`, JSON.stringify(emptyReq));
+		const nothing: SyncStatus = { ...doneStatus(runningStatus(emptyReq, 'Tower', Date.now()), [], Date.now()) };
+		files.set(`${FOLDER}/${STATUS_FILE}`, JSON.stringify(nothing));
+		const before = last.state.synced;
+		await last.remote.check();
+		expect('one answers: an answer that synced nothing leaves the request open for the next computer', nothing.result === 'nothing' && last.state.synced === before + 1 && readStatus()?.device === 'Zenbook', JSON.stringify({ result: nothing.result, synced: last.state.synced, by: readStatus()?.device }));
 		for (const d of [first, next, last]) d.remote.stop();
 	}
 

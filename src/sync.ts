@@ -2,7 +2,7 @@
 
 import { asNote } from './prompt-box';
 import { relinkMissing, webEntries } from './reindex';
-import { adoptedEntry, adoptedPart, adoptFiles, adoptFolderFiles, adoptSaved, pristineHash, sameMoment } from './adopt';
+import { adoptedEntry, adoptedPart, heldBy, adoptFiles, adoptFolderFiles, adoptSaved, pristineHash, sameMoment } from './adopt';
 import type AIChatBridge from './main';
 import { withAccount } from './accounts';
 import type { ClaudeAccount } from './settings';
@@ -503,7 +503,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				}
 			}
 			return entry;
-		}, plugin.settings.redrawAll)).length;
+		}, plugin.settings.redrawAll, heldBy(plugin.settings.claude.filter((a) => a !== account).flatMap((a) => [a.web.index, a.web.cloudIndex])))).length;
 		if (result.adopted) await plugin.saveSettings();
 
 		// 3. Only new or changed chats.

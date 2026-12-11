@@ -268,7 +268,10 @@ export class RemoteSync {
 		const now = Date.now();
 		// One computer answers a request: a status another device wrote for this very request means
 		// it is taken, and the computers that did not sync last give the others time to say so.
-		const answeredBy = this.status?.requestId === request.id && this.status.device !== this.deviceName ? this.status.device : undefined;
+		// An answer that could sync nothing (not logged in anywhere, or the sync failed) leaves the
+		// request open for a computer that can.
+		const theirs = this.status?.requestId === request.id && this.status.device !== this.deviceName ? this.status : undefined;
+		const answeredBy = theirs && !(theirs.state === 'done' && (theirs.result === 'nothing' || theirs.result === 'failed')) ? theirs.device : undefined;
 		const turn = answeredBy || this.handled.includes(request.id) ? 0 : await this.turn();
 		const d = decide(request, now, { handled: this.handled, lastRunAt: this.lastRunAt, busy: plugin.busy, answeredBy, turn }, maxAge);
 		if (d.action === 'ignore') return;

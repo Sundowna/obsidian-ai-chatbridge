@@ -18,6 +18,8 @@ import { DESKTOP_ALL } from '../src/last-run';
 import { planArchiveLinks, rebaseArchiveLinks } from '../src/archive-links';
 import { hasArchiveToRestore, restoreSavedChats, separateSavedChats } from '../src/archive-local';
 import { noteHash } from '../src/versions';
+import { ARRIVING_FILES, MAX_WAIT_MS, QUIET_MS } from '../src/computers/arrivals';
+import { appendLog, setLogComputer } from '../src/log';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const date = '2026-11-06T09:00:00Z';
@@ -2395,6 +2397,16 @@ async function testAdoptSaved() {
 		const quiet = await runGptSync(h.plugin, account);
 		assert.equal(quiet.adopted ?? 0, 0, 'the next sync has nothing to adopt');
 		assert.equal(chatReads, reads);
+		// Added by audit 2026-12-11: ChatGPT's list names a chat's time finer than the note does;
+		// within the same second it is the same version, so nothing is downloaded.
+		forget();
+		row.update_time = '2026-11-06T09:00:00.400Z';
+		const fine = await runGptSync(h.plugin, account);
+		assert.equal(fine.adopted, 1);
+		assert.equal(fine.newCount + fine.changedCount, 0, 'a list time within the same second is the same version');
+		assert.equal(chatReads, reads, 'and the chat is not downloaded again');
+		row.update_time = date;
+		assert.equal(chatReads, reads);
 
 		// The chat went on in ChatGPT since the backup: its own note is updated, no second note.
 		forget();
@@ -2415,6 +2427,225 @@ async function testAdoptSaved() {
 	console.log('Adopt passed: a ChatGPT chat whose note is in the vault without its history is taken over by chat ID, not downloaded or saved again; a changed one is updated in its own note.');
 }
 
+async function testQuietVaultWait() {
+	// Quiet vault (FEATURES.md section 11; main.ts `guarded` -> `untilVaultQuiet`). Added by audit
+	// 2026-12-11: the ledger said "the wiring in main.ts is not covered by a test". The real plugin
+	// is loaded over the fake vault; files "arrive" through the vault events it registered.
+	const originalWindow = globalThis.window;
+	const realNow = Date.now;
+	const connect = GptApi.connect;
+	let now = realNow();
+	let calls = 0;
+	let serial = 0;
+	let status = '';
+	const timers = new Map<number, { due: number; callback: () => void }>();
+	const h = harness();
+	let persisted = structuredClone(h.settings);
+	persisted.syncOnStartup = false;
+	persisted.intervalMinutes = 0;
+	/** Every handler the plugin registered per vault event (it watches renames for two reasons). */
+	const handlers = new Map<string, ((file: { path: string }, oldPath: string) => void)[]>();
+	const settle = async () => {
+		for (let n = 0; n < 25; n++) await new Promise((resolve) => setTimeout(resolve, 0));
+	};
+	/** Moves the clock on, running every timer that falls due on the way. */
+	const advance = async (ms: number) => {
+		const end = now + ms;
+		for (;;) {
+			const next = [...timers.entries()].filter(([, timer]) => timer.due <= end).sort((a, b) => a[1].due - b[1].due)[0];
+			if (!next) break;
+			now = Math.max(now, next[1].due);
+			timers.delete(next[0]);
+			next[1].callback();
+			await settle();
+		}
+		now = end;
+		await settle();
+	};
+	let n = 0;
+	const arrive = (count = ARRIVING_FILES) => {
+		const kinds = ['create', 'modify', 'rename', 'delete'];
+		for (let i = 0; i < count; i++) for (const fn of handlers.get(kinds[i % kinds.length]!) ?? []) fn({ path: `AI/arriving-${++n}.md` }, `AI/was-${n}.md`);
+	};
+	Date.now = () => now;
+	Object.assign(globalThis, { window: {
+		setTimeout: (callback: () => void, delay: number) => {
+			if (delay === h.settings.delaySeconds * 1000) return setTimeout(callback, 0);
+			timers.set(++serial, { due: now + delay, callback });
+			return serial;
+		},
+		clearTimeout: (id: number) => { timers.delete(id); },
+		setInterval: () => 999,
+		clearInterval: () => {},
+	}, document: { visibilityState: 'visible' } });
+	GptApi.connect = async () => {
+		calls++;
+		return {
+			inventoryKey: 'account:quiet-test',
+			listPath: () => 'list',
+			projectPagePath: () => 'projects',
+			get: async (path: string) => raw(path === 'list' ? { items: [], offset: 0, total: 0 } : { items: [] }),
+		} as unknown as GptApi;
+	};
+	const WAITING = 'AI ChatBridge: waiting until the vault has finished syncing';
+	try {
+		const p = Object.assign(new AIChatBridge(), {
+			app: { ...h.plugin.app, workspace: { onLayoutReady: (fn: () => void) => fn(), on: () => ({}) },
+				loadLocalStorage: () => null, saveLocalStorage: () => {},
+				vault: { ...h.plugin.app.vault, on: (name: string, fn: (file: { path: string }, oldPath: string) => void) => { handlers.set(name, [...(handlers.get(name) ?? []), fn]); return {}; } } },
+			loadData: async () => structuredClone(persisted),
+			saveData: async (settings: typeof persisted) => { persisted = structuredClone(settings); },
+			addStatusBarItem: () => ({ setText: (text: string) => { status = text; }, toggleClass: () => {}, setAttr: () => {}, removeAttribute: () => {} }),
+			addRibbonIcon: () => ({ addClass: () => {}, toggleClass: () => {}, setAttr: () => {} }),
+			registerDomEvent: () => {},
+			addCommand: () => {},
+			addSettingTab: () => {},
+			registerInterval: () => 0,
+			registerEvent: () => {},
+			registerMarkdownPostProcessor: () => {},
+			registerEditorExtension: () => {},
+		});
+		await p.onload();
+		await settle();
+		assert(['create', 'modify', 'delete', 'rename'].every((name) => handlers.has(name)), 'quiet vault: created, changed, deleted and renamed files are all watched');
+
+		// Quiet vault: the automatic sync starts at once.
+		await p.syncGpt('auto');
+		assert.equal(calls, 1, 'quiet vault: an automatic sync runs at once');
+
+		// One or two files changing is you working, not a delivery.
+		arrive(ARRIVING_FILES - 1);
+		await p.syncGpt('auto');
+		assert.equal(calls, 2, 'quiet vault: fewer than three changed files do not hold the automatic sync');
+		await advance(QUIET_MS + 1000);
+
+		// Three files arrive: the automatic sync waits until 20 s pass without a change.
+		arrive();
+		const waiting = p.syncGpt('auto');
+		await settle();
+		assert.equal(calls, 2, 'quiet vault: files are arriving, the automatic sync has not started');
+		assert.equal(status, WAITING, 'quiet vault: the status bar says what it waits for');
+		await advance(QUIET_MS - 2000);
+		assert.equal(calls, 2, 'quiet vault: still waiting before 20 s have passed');
+		arrive(); // more files arrive: the wait moves on
+		await advance(QUIET_MS - 2000);
+		assert.equal(calls, 2, 'quiet vault: more arriving files move the wait on');
+		await advance(4000);
+		await waiting;
+		assert.equal(calls, 3, 'quiet vault: 20 s without a change and the waiting sync runs');
+		assert.notEqual(status, WAITING, 'quiet vault: the waiting text is gone afterwards');
+
+		// A sync by hand never waits.
+		await advance(QUIET_MS + 1000);
+		arrive();
+		// (The test stub has no page to draw a manual sync's progress notice on, so that run ends
+		// with an error after it began: what counts here is that it began, without waiting.)
+		let begun = 0;
+		const computers = p.computers as unknown as { markRunning(at: number): Promise<void> };
+		const markRunning = computers.markRunning.bind(computers);
+		computers.markRunning = async (at) => { begun++; await markRunning(at); };
+		const realError = console.error;
+		console.error = () => {};
+		const before = now;
+		try {
+			await p.syncGpt('manual');
+		} finally {
+			console.error = realError;
+			computers.markRunning = markRunning;
+		}
+		assert(begun === 1 && now === before && status !== WAITING, 'quiet vault: a sync by hand runs at once while files arrive');
+
+		// What a running sync writes itself is not a delivery.
+		await advance(QUIET_MS + 1000);
+		(p as unknown as { running: boolean }).running = true;
+		arrive();
+		(p as unknown as { running: boolean }).running = false;
+		assert.equal(p.arrivals.waitMs(now), 0, 'quiet vault: files changed while a sync runs here are not counted');
+
+		// Files that never stop arriving: the automatic sync goes after five minutes at the latest.
+		arrive();
+		const started = now;
+		const late = p.syncGpt('auto');
+		await settle();
+		for (let i = 0; i < 80 && calls === 3; i++) {
+			await advance(5000);
+			arrive();
+		}
+		await late;
+		assert.equal(calls, 4, 'quiet vault: after five minutes the automatic sync runs anyway');
+		assert(now - started >= MAX_WAIT_MS && now - started < MAX_WAIT_MS + 15_000, `quiet vault: it waited five minutes, not ${Math.round((now - started) / 1000)} s`);
+
+		// --- Several computers, one vault: the wiring in main.ts (added by audit 2026-12-11) -----
+		const several = { shared: false };
+		Object.defineProperty(p.computers, 'shared', { get: () => several.shared, configurable: true });
+		(p.computers as unknown as { mergeOthers: () => Promise<number> }).mergeOthers = async () => 0;
+		const day = new Date(2026, 11, 11);
+		await p.mergeOtherComputers();
+		await appendLog(p.app, 'Logs/wiring.md', '- alone', day);
+		several.shared = true;
+		await p.mergeOtherComputers();
+		await appendLog(p.app, 'Logs/wiring.md', '- with a second computer', day);
+		several.shared = false;
+		await p.mergeOtherComputers();
+		await appendLog(p.app, 'Logs/wiring.md', '- alone again', day);
+		const ownLog = `Logs/wiring (${p.computers.here}).md`;
+		assert(h.read('Logs/wiring.md').includes('- alone') && h.read('Logs/wiring.md').includes('- alone again') && !h.read('Logs/wiring.md').includes('second computer') && h.contents.has(ownLog) && h.read(ownLog).includes('- with a second computer'),
+			'one writer: once another computer shares the vault, this computer logs to its own note; alone, to the log note as set');
+
+		// The timed Active Context upkeep is left to the computer that synced last; by itself it runs.
+		p.settings.handoff.enabled = true;
+		const vaultLooks = p.app.vault as unknown as { getAbstractFileByPath: (path: string) => unknown };
+		const realLook = vaultLooks.getAbstractFileByPath;
+		let looks = 0;
+		vaultLooks.getAbstractFileByPath = (path) => { looks++; return realLook(path); };
+		const runAt = (at: number, device?: string) => ({ at, trigger: 'auto', outcome: 'ok', label: 'ChatGPT', newCount: 0, changedCount: 0, unchanged: 1, restored: 0, leftForLater: 0, ...(device ? { device } : {}) }) as never;
+		const quietError = console.error;
+		console.error = () => {};
+		try {
+			p.settings.lastRuns = { mine: runAt(now - 60_000), theirs: runAt(now - 1000, 'Laptop') };
+			several.shared = true;
+			await p.upkeepHandoff(false);
+			assert.equal(looks, 0, 'one writer: another computer synced last, the timed upkeep does nothing here');
+			p.settings.lastRuns = { mine: runAt(now - 1000), theirs: runAt(now - 60_000, 'Laptop') };
+			await p.upkeepHandoff(false);
+			assert(looks > 0, 'one writer: this computer synced last, the timed upkeep runs here');
+			looks = 0;
+			several.shared = false;
+			p.settings.lastRuns = { mine: runAt(now - 60_000), theirs: runAt(now - 1000, 'Laptop') };
+			await p.upkeepHandoff(false);
+			assert(looks > 0, 'one writer: a computer alone on the vault always does the timed upkeep');
+		} finally {
+			console.error = quietError;
+			vaultLooks.getAbstractFileByPath = realLook;
+			p.settings.handoff.enabled = false;
+			p.settings.lastRuns = {};
+		}
+
+		// What a run took over is kept in its last-run record (the "N taken over" in the last-sync line).
+		await (p as unknown as { recordRun(target: unknown, label: string, trigger: string, outcome: string, r: unknown): Promise<void> })
+			.recordRun({ kind: 'chatgpt', account: p.settings.chatgpt[0] }, 'ChatGPT', 'manual', 'ok', { newCount: 0, changedCount: 0, unchanged: 2, restored: [], adopted: 3 });
+		assert(Object.values(p.settings.lastRuns).some((r) => r.adopted === 3 && r.unchanged === 2), 'result: the chats a run took over are kept in its last-run record');
+		p.settings.lastRuns = {};
+
+		// The plugin is turned off while it waits: no sync starts afterwards.
+		await advance(QUIET_MS + 1000);
+		arrive();
+		const never = p.syncGpt('auto');
+		await settle();
+		assert.equal(status, WAITING);
+		p.onunload();
+		await advance(QUIET_MS + 10_000);
+		await never;
+		assert.equal(calls, 4, 'quiet vault: unloaded while waiting, the sync never starts');
+	} finally {
+		setLogComputer(undefined);
+		Date.now = realNow;
+		GptApi.connect = connect;
+		Object.assign(globalThis, { window: originalWindow });
+	}
+	console.log('Quiet vault passed: the automatic sync waits while files arrive (20 s of quiet, five minutes at most), a sync by hand does not.');
+}
+
 async function main() {
 	testShownContent();
 	testPluginBrowserWiring();
@@ -2428,6 +2659,7 @@ async function main() {
 	assert.throws(() => checkGptChat({ ...top, page_info: undefined }, id));
 	assert.throws(() => checkGptOlderPage({ messages: [], page_info: {} }));
 	await testAutomaticResume();
+	await testQuietVaultWait();
 	await testOtherProviderRetry();
 	await testArchiveSettingTiming();
 	Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout(fn, 0) } });

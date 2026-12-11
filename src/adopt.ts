@@ -154,11 +154,14 @@ export async function adoptSaved<E extends NoteState>(
 	app: App, label: string, index: Record<string, E>, ids: readonly string[], make: (found: SavedChat) => E | null | Promise<E | null>,
 	/** The "Redraw all notes" ask in force (settings.redrawAll): see `asRedrawn`. */
 	redrawAll?: string,
+	/** Notes another account's history already holds (`heldBy`): they are that account's, never adopted here. */
+	held?: ReadonlySet<string>,
 ): Promise<string[]> {
 	const unknown = ids.filter((id) => !Object.prototype.hasOwnProperty.call(index, id));
 	if (!unknown.length) return [];
 	const adopted: string[] = [];
 	for (const found of (await findSaved(app, unknown)).values()) {
+		if (held?.has(found.md)) continue;
 		const entry = await make(found);
 		if (entry === null) continue;
 		asRedrawn(entry, redrawAll);
@@ -175,6 +178,13 @@ export async function adoptSaved<E extends NoteState>(
  */
 export function asRedrawn(entry: NoteState, redrawAll: string | undefined): void {
 	if (redrawAll) entry.redrawn = redrawAll;
+}
+
+/** The notes the given histories point at: what other accounts of the same provider hold already. */
+export function heldBy(indexes: readonly (Record<string, { md?: string }> | undefined)[]): Set<string> {
+	const held = new Set<string>();
+	for (const index of indexes) for (const e of Object.values(index ?? {})) if (e.md) held.add(e.md);
+	return held;
 }
 
 /** The log line part for adopted chats. */
@@ -246,6 +256,7 @@ export async function adoptListed(
 	/** The note as this version draws it from the saved raw file (its text, the link to it, the chat ID), to tell an untouched note. */
 	draw?: (rawText: string, jsonLink: string, uuid: string, found: SavedChat) => string,
 	redrawAll?: string,
+	held?: ReadonlySet<string>,
 ): Promise<number> {
 	const byId = new Map(items.map((it) => [it.uuid, it]));
 	const adopted = await adoptSaved(app, label, index, items.map((it) => it.uuid), async (found) => {
@@ -262,7 +273,7 @@ export async function adoptListed(
 			}
 		}
 		return entry;
-	}, redrawAll);
+	}, redrawAll, held);
 	return adopted.length;
 }
 

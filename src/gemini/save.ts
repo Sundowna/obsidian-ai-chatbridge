@@ -13,7 +13,7 @@ import type AIChatBridge from '../main';
 import { baseName, dailyNoteName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
 import { newestFirst, pickTodo, type Todo } from '../select';
-import { adoptedPart, adoptListed } from '../adopt';
+import { adoptedPart, adoptListed, heldBy } from '../adopt';
 import type { GeminiAccount } from '../settings';
 import { renderGeminiTranscript, renderStudioTranscript } from './transcript';
 import type { GeminiChat, StudioPrompt } from './types';
@@ -215,7 +215,7 @@ export async function saveChats(
 	const app = plugin.app;
 	const exists = (path: string): boolean => findFile(app, path) instanceof TFile;
 	// Chats the history does not know but the vault holds: taken over by chat ID (adopt.ts).
-	result.adopted = await adoptListed(app, o.label, index, items, o.fromRaw, plugin.settings.redrawAll);
+	result.adopted = await adoptListed(app, o.label, index, items, o.fromRaw, plugin.settings.redrawAll, heldBy(plugin.settings.gemini.flatMap((a) => [a.web.index, a.studio.index]).filter((other) => other !== index)));
 	if (result.adopted) await plugin.saveSettings();
 	// Renamed at Google since: the note and its files take the new name (title-follow.ts).
 	const titles = await followTitles(app, plugin.settings, items.map((it) => ({ id: it.uuid, title: it.name })), (id) => index[id], result);

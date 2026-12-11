@@ -204,6 +204,14 @@ async function saveLoop() {
 		expect('adopt: the sync log line counts them', (files.get(settings.logPath) ?? '').includes('12 already in this vault (taken over, not saved again)'), (files.get(settings.logPath) ?? '').slice(-300));
 		const again = await run(relItems, fresh);
 		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.unchanged === 12 && !reads.length);
+		// Added by audit 2026-12-11: Lumo was only checked for the plain take-over.
+		expect('adopt: a note that reads as this version draws it gets its fingerprint', Object.values(fresh.web.index).length === 12 && Object.values(fresh.web.index).every((e) => !!e.noteHash && e.noteHash === noteHash(files.get(e.md) ?? '')), JSON.stringify(Object.values(fresh.web.index).map((e) => e.noteHash)));
+		const fresh2 = structuredClone(account);
+		fresh2.web.index = {};
+		const first = relItems[0]!;
+		const ch = await run(relItems.map((it, k) => (k === 0 ? { ...it, updated_at: day(28) } : it)), fresh2);
+		expect('adopt: a chat that changed since is fetched and written into its own note', ch.adopted === 12 && ch.changedCount === 1 && ch.newCount === 0 && reads.length === 1 && fresh2.web.index[first.uuid]!.md === rel.web.index[first.uuid]!.md && [...files.keys()].filter((p) => p.endsWith('.md') && p !== settings.logPath && (files.get(p) ?? '').includes(`uuid: ${first.uuid}`)).length === 1, JSON.stringify({ ...ch, reads }));
+		reads.length = 0;
 		for (const [p, text] of before) files.set(p, text);
 		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
 	}

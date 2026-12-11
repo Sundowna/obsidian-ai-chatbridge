@@ -13,13 +13,14 @@ import { computerName, setComputerName } from '../src/computer';
 import { DEVICE_KEY } from '../src/computers/store';
 import { Arrivals, ARRIVING_FILES, MAX_WAIT_MS, QUIET_MS } from '../src/computers/arrivals';
 import { isConflictCopy, preferOriginal } from '../src/conflict-copies';
-import { adoptFiles, noteProps, sameMoment, sameSaved } from '../src/adopt';
+import { adoptFiles, adoptFolderFiles, heldBy, noteProps, noteVersions, sameMoment, sameSaved } from '../src/adopt';
+import { withVersionInfo } from '../src/versions';
 import { refreshIndex, reindexText, vaultLookup } from '../src/reindex';
 import { lookupParts } from './fake-vault';
 import { appendLog, logPathFor, setLogComputer } from '../src/log';
 import { TFile } from 'obsidian';
 import { belongsHere, ComputerStore } from '../src/computers/store';
-import { countsText, runText, type LastRun } from '../src/last-run';
+import { allText, countsText, runText, type LastRun } from '../src/last-run';
 import type { IndexEntry } from '../src/types';
 
 let failures = 0;
@@ -253,6 +254,19 @@ void (async () => {
 	a.note('Notes/later.md', t0 + 100_000);
 	expect('arrivals: old changes are forgotten, one new file is not a delivery', a.waitMs(t0 + 100_001) === 0);
 	expect('arrivals: the automatic sync never waits longer than five minutes', MAX_WAIT_MS === 300_000);
+	// Audit 2026-12-11: once files are arriving, the wait lasts until 20 s pass without ANY change.
+	const b = new Arrivals();
+	b.note('x/1.md', t0);
+	b.note('x/2.md', t0 + 100);
+	b.note('x/3.md', t0 + 200);
+	b.note('x/4.md', t0 + 18_000);
+	expect('arrivals: a fourth file 18 s into a delivery holds the sync 20 s more, not 2 s', b.waitMs(t0 + 20_300) === QUIET_MS - 2300, String(b.waitMs(t0 + 20_300)));
+	b.note('x/5.md', t0 + 30_000);
+	b.note('x/6.md', t0 + 41_000);
+	expect('arrivals: one file every 11 s keeps the delivery going', b.waitMs(t0 + 52_000 - 1) > 0 && b.waitMs(t0 + 41_000 + QUIET_MS) === 0);
+	b.note('x/7.md', t0 + 200_000);
+	expect('arrivals: after the quiet, one file alone starts no new wait', b.waitMs(t0 + 200_001) === 0);
+	expect('adopt: notes another account holds are named by heldBy', [...heldBy([{ a: { md: 'A.md' }, b: { md: '' } }, undefined, { c: { md: 'C.md' } }])].join() === 'A.md,C.md');
 }
 
 // --- the store, over a fake plugin folder ----------------------------------------------
@@ -407,9 +421,91 @@ async function store() {
 	files.set(`P/computers/${host}.json`, JSON.stringify(splitSettings(towerSettings(), host).local));
 	await old.identify({ load: (k) => local3.get(k) ?? null, save: (k, v) => void local3.set(k, v) }, () => true);
 	expect('device: a file from before device IDs that belongs here is kept', old.here === host);
-	const notOurs = new ComputerStore(() => adapter as never, () => 'P');
-	await notOurs.identify({ load: () => null, save: () => undefined }, () => false);
-	expect('device: a file from before device IDs with another computer\'s folders is left to that computer', notOurs.here === `${host} 2`, notOurs.here);
+	// Audit 2026-12-11: a file from before device IDs under this computer's name is ours, whatever
+	// is left of its folders (Claude Code clears old session files): the name decides, as before 0.65.
+	const byName = new ComputerStore(() => adapter as never, () => 'P');
+	await byName.identify({ load: () => null, save: () => undefined }, () => false);
+	expect('device: a file from before device IDs under this name is ours even when none of its folders is left (no "name 2" on update)', byName.here === host, byName.here);
+	// Obsidian's local storage was lost (vault opened anew, Obsidian reinstalled): the file has a
+	// device ID we no longer know, but its folders are on this computer: still ours, ID taken back.
+	const local4 = new Map<string, unknown>();
+	files.set(`P/computers/${host}.json`, JSON.stringify({ ...splitSettings(towerSettings(), host).local, device: 'my-old-id' }));
+	const lost = new ComputerStore(() => adapter as never, () => 'P');
+	await lost.identify({ load: (k) => local4.get(k) ?? null, save: (k, v) => void local4.set(k, v) }, () => true);
+	expect('device: local storage lost, the file\'s folders are here: the name, file and device ID are ours again', lost.here === host && (local4.get(DEVICE_KEY) as { id: string }).id === 'my-old-id', JSON.stringify([lost.here, local4.get(DEVICE_KEY)]));
+	// The same file, but its folders are not on this computer: a second computer of that name.
+	const other = new ComputerStore(() => adapter as never, () => 'P');
+	await other.identify({ load: () => null, save: () => undefined }, () => false);
+	expect('device: a file with another device ID whose folders are elsewhere is another computer\'s', other.here === `${host} 2`, other.here);
+	// A device that has its own kept ID never takes a file with another ID, whatever its folders.
+	const kept = new ComputerStore(() => adapter as never, () => 'P');
+	await kept.identify({ load: () => ({ name: host, id: 'kept-id' }), save: () => undefined }, () => true);
+	expect('device: with a kept ID of its own, a file with another ID is another computer\'s', kept.here === `${host} 2`, kept.here);
+
+	// --- added by audit 2026-12-11 ---------------------------------------------------------
+	// One computer answers (FEATURES.md section 10): the order comes from the history files. The
+	// remote tests fake this number; here it is worked out from real files.
+	{
+		const q = new Map<string, string>();
+		const qAdapter = {
+			exists: async (path: string) => q.has(path) || path === 'Q' || path === 'Q/computers',
+			read: async (path: string) => q.get(path) ?? '',
+			write: async (path: string, text: string) => void q.set(path, text),
+			mkdir: async () => undefined,
+			list: async (dir: string) => ({ files: [...q.keys()].filter((f) => f.startsWith(`${dir}/`) && !f.slice(dir.length + 1).includes('/')), folders: [] }),
+		};
+		const fileOf = (computer: string, savedAt: string) => JSON.stringify({ ...splitSettings(normalizeSettings({}).settings, computer).local, savedAt });
+		q.set('Q/computers/Tower.json', fileOf('Tower', '2026-12-11T10:00:00.000Z'));
+		q.set('Q/computers/Tower (conflict from Laptop 2026-12-11 10-00-00).json', fileOf('Tower', '2026-12-11T09:59:00.000Z'));
+		q.set('Q/computers/Laptop.json', fileOf('Laptop', '2026-12-11T09:00:00.000Z'));
+		q.set('Q/computers/Zenbook.json', fileOf('Zenbook', '2026-12-11T08:00:00.000Z'));
+		const rankOf = async (computer: string): Promise<number> => {
+			const st = new ComputerStore(() => qAdapter as never, () => 'Q');
+			await st.identify({ load: () => ({ name: computer, id: `id-${computer}` }), save: () => undefined }, undefined, computer);
+			await st.load(null);
+			return st.turnRank();
+		};
+		const ranks = [await rankOf('Tower'), await rankOf('Laptop'), await rankOf('Zenbook'), await rankOf('Newcomer')];
+		expect('one answers (store): the computer whose history file was saved last goes first, each other one a place later; a sync tool\'s copy of a file counts once; a computer with no file goes last', ranks.join() === '0,1,2,3', ranks.join());
+	}
+
+	// Adopt: the earlier versions a note links (`earlier_raw:`) come back, those whose file is still there.
+	{
+		const there = new Set(['Raw/Chat (version 2026-11-06 1100).json', 'Raw/Chat (version 2026-11-07 0900).json']);
+		const app = {
+			vault: { getAbstractFileByPath: (path: string) => (there.has(path) ? new TFile(path, { size: 1 }) : null) },
+			metadataCache: { getFirstLinkpathDest: (link: string) => { const hit = [...there].find((f) => f === link || f === `${link}.json` || f.endsWith(`/${link}`) || f.endsWith(`/${link}.json`)); return hit ? new TFile(hit, { size: 1 }) : null; } },
+		} as never;
+		const written = withVersionInfo('---\nuuid: v-1\nupdated: 2026-11-08T10:00:00Z\nunread: true\n---\nBody\n', [
+			{ at: '2026-11-06T10:00:00Z', files: ['Raw/Chat (version 2026-11-06 1100).json'] },
+			{ at: '2026-11-07T08:00:00Z', files: ['Raw/Chat (version 2026-11-07 0900).json'] },
+			{ at: '2026-11-05T08:00:00Z', files: ['Raw/Chat (version 2026-11-05 0900).json'] }, // deleted since
+		], 'AI');
+		const back = noteVersions(app, written, 'AI/Chat.md');
+		expect('adopt: a note\'s earlier versions are read back from its earlier_raw links, a deleted one left out', written.includes('earlier_raw:') && JSON.stringify(back?.map((v) => v.files)) === JSON.stringify([['Raw/Chat (version 2026-11-06 1100).json'], ['Raw/Chat (version 2026-11-07 0900).json']]), JSON.stringify({ back, written }));
+		expect('adopt: a note without earlier versions, or without properties, has none', noteVersions(app, '---\nuuid: v-2\n---\nBody', 'AI/x.md') === undefined && noteVersions(app, 'Body only', 'AI/x.md') === undefined);
+	}
+
+	// Adopt (claude.ai): every other file lying in the chat's folders is kept under a key of its own.
+	{
+		const lying = ['C/Artifacts/Chat/view.png', 'C/Artifacts/Chat/report.md', 'C/Attachments/Chat/pic.png'];
+		const app = { vault: { adapter: {
+			exists: async (dir: string) => lying.some((f) => f.startsWith(`${dir}/`)),
+			list: async (dir: string) => ({ files: lying.filter((f) => f.startsWith(`${dir}/`)), folders: [] }),
+		} } } as never;
+		const index: Record<string, string> = { 'file-1': 'C/Artifacts/Chat/report.md' };
+		const n = await adoptFolderFiles(app, index, 'adopted:chat-1:', ['C/Artifacts/Chat', 'C/Attachments/Chat', 'C/Missing/Chat']);
+		expect('adopt files: files lying in the chat\'s folders that the history does not list are kept under their own key, known ones are not listed twice', n === 2 && index['adopted:chat-1:view.png'] === 'C/Artifacts/Chat/view.png' && index['adopted:chat-1:pic.png'] === 'C/Attachments/Chat/pic.png' && Object.keys(index).length === 3, JSON.stringify(index));
+		expect('adopt files: a second look adds nothing', (await adoptFolderFiles(app, index, 'adopted:chat-1:', ['C/Artifacts/Chat', 'C/Attachments/Chat'])) === 0 && Object.keys(index).length === 3);
+	}
+
+	// Result: the "Sync all" line adds up what the parts took over.
+	{
+		const part = (at: number, adopted?: number): LastRun => ({ ...run(at), newCount: 0, ...(adopted ? { adopted } : {}) });
+		const line = allText({ at: 2000, start: 1000, trigger: 'manual' } as never, { a: part(1100, 98), b: part(1200, 19), c: part(1300) }, 3000).text;
+		expect('result: Sync all adds up the chats its parts took over', line.includes('117 taken over'), line);
+		expect('result: one source\'s last-run line names them too', runText(part(1100, 98), 3000).text.includes('98 taken over'), runText(part(1100, 98), 3000).text);
+	}
 	setComputerName(undefined);
 }
 

@@ -9,7 +9,7 @@ import { asNote } from '../prompt-box';
 import { TFile, type App } from 'obsidian';
 import { type ClaudeApi, StopError } from '../api';
 import { relinkMissing, webEntries } from '../reindex';
-import { adoptSaved } from '../adopt';
+import { adoptSaved, heldBy } from '../adopt';
 import { baseName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
 import { masterRaw, mirrorRaw, rawBase, rawLink } from '../raw-folders';
@@ -210,7 +210,7 @@ export async function syncClaudeCloud(c: CloudSyncContext, r: CloudSyncResult): 
 			// An unreadable raw file: the session is fetched again and written into its own note.
 		}
 		return { updated: version, md: found.md, json: found.raw, synced: version, ...(found.versions ? { versions: found.versions } : {}) };
-	}, c.settings.redrawAll)).length;
+	}, c.settings.redrawAll, heldBy(c.settings.claude.filter((a) => a !== account).flatMap((a) => [a.web.index, a.web.cloudIndex])))).length;
 	if (r.adopted) await c.save();
 
 	// Before anything is written: missing sessions are looked for by ID and relinked; many still

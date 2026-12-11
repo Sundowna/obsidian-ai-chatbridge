@@ -1093,6 +1093,19 @@ Prompt ${i}
 		expect('adopt: the desktop log line counts them', (vaultFiles2.get('log.md') ?? '').includes('12 already in this vault (taken over, not saved again)'), (vaultFiles2.get('log.md') ?? '').slice(-300));
 		const again = await runDesktopSync(p, undefined, fs, NOW);
 		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.newCount + again.changedCount === 0 && [...vaultFiles2.keys()].filter((k) => k.endsWith('.md') && k !== 'log.md').length === 12, JSON.stringify({ adopted: again.adopted, new: again.newCount, changed: again.changedCount }));
+		// Added by audit 2026-12-11: "Redraw all notes" asked before the take-over counts as done for adopted sessions.
+		s.claude[0]!.desktop.index = {};
+		s.redrawAll = '2026-12-08T10:00:00.000Z';
+		// One note reads differently from what this version draws (your remark): a redraw would show.
+		const remarked = notesNow[0]!;
+		const remarkedText = vaultFiles2.get(remarked)!;
+		vaultFiles2.set(remarked, `${remarkedText}\nMy remark\n`);
+		const asWritten = new Map(vaultFiles2);
+		const rd = await runDesktopSync(p, undefined, fs, NOW);
+		const rd2 = await runDesktopSync(p, undefined, fs, NOW);
+		expect('adopt: a pending "Redraw all notes" does not redraw adopted sessions', rd.adopted === 12 && !rd.redrawnAll?.length && !rd2.redrawnAll?.length && Object.values(s.claude[0]!.desktop.index).every((e) => e.redrawn === s.redrawAll) && [...asWritten].every(([k, v]) => k === 'log.md' || vaultFiles2.get(k) === v) && vaultFiles2.size === asWritten.size && !rd.edits.copies.length && !rd2.edits.copies.length, JSON.stringify({ adopted: rd.adopted, redrawn: rd.redrawnAll, redrawn2: rd2.redrawnAll, copies: rd.edits.copies, files: [...vaultFiles2.keys()].filter((k) => !asWritten.has(k)) }));
+		vaultFiles2.set(remarked, remarkedText);
+		delete s.redrawAll;
 	}
 
 	// Moving a folder in Obsidian carries a session's saved files along.

@@ -22,7 +22,7 @@ import { BlockedLinkError, ChatDeletedError, GptApi } from './api';
 import { pastedSession } from '../cookies';
 import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone } from './schema';
 import { joinParts, olderPartPath } from './parts';
-import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved } from '../adopt';
+import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved, heldBy } from '../adopt';
 import { readGptChat } from './read-chat';
 import { toListItems } from './select';
 import { gptChatFiles, type GptFileTask } from './files';
@@ -433,7 +433,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			for (let n = 1; findFile(app, olderPartPath(rawDir, rawStem, n)) instanceof TFile; n++) older.push(olderPartPath(rawDir, rawStem, n));
 			adoptedNow.add(found.id);
 			return older.length ? { ...entry, older } : entry;
-		}, s.redrawAll)).length;
+		}, s.redrawAll, heldBy(s.chatgpt.filter((x) => x !== account).flatMap((x) => [x.web.index, x.web.codexCloudIndex])))).length;
 		if (result.adopted) await plugin.saveSettings();
 		/** An adopted chat's saved files are found again under their names, so none is downloaded twice. */
 		const adoptChatFiles = (id: string, chat: GptChat, folder: string, stem: string): void => {
@@ -752,7 +752,8 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			else result.newCount++;
 			progress(`Checking files for ${item.name}`, i + 1, batch.length,
 				position === undefined ? 'checking files for an updated chat' : `checking files for chat ${position}`);
-			adoptChatFiles(item.uuid, saved.chat, dirOf(saved.entry.md), stem);
+			// A chat that went on since is not matched by file names (a new file may bear an old
+			// one's name): its files are asked for, and the same content is never saved twice.
 			await backfill(a, saved.chat, dirOf(saved.entry.md), stem);
 			await refreshView(saved.chat, item, g.index[item.uuid]!);
 		}
