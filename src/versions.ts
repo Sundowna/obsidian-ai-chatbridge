@@ -219,8 +219,8 @@ export interface NoteWriteOptions {
 export interface NoteWrite {
 	/** The fingerprint to save, or undefined when the note was left as you edited it. */
 	hash?: string;
-	/** "kept" = the note was edited and the setting says to leave it. */
-	outcome: 'created' | 'updated' | 'kept';
+	/** "kept" = the note was edited and the setting says to leave it. "same" = it already read exactly so: nothing was written. */
+	outcome: 'created' | 'updated' | 'kept' | 'same';
 	/** Where your edited version was saved first. */
 	copy?: string;
 }
@@ -293,8 +293,9 @@ export async function writeNote(app: App, mdPath: string, transcript: string, o:
 			await createNew(app, copy, current);
 		}
 	}
-	if (next !== current.replace(/\r\n/g, '\n')) await app.vault.modify(file, next);
-	return { hash: noteHash(md), outcome: 'updated', copy };
+	const changed = next !== current.replace(/\r\n/g, '\n');
+	if (changed) await app.vault.modify(file, next);
+	return { hash: noteHash(md), outcome: changed || copy ? 'updated' : 'same', copy };
 }
 
 /** The note text with the yes/no property `key` set (`key: true`, placed before `model` or `raw`) or removed. */

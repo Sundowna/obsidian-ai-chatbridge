@@ -981,6 +981,13 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('#64 redraw: "unread" keeps your value', redrawn.includes('unread: false'));
 	expect('#64 redraw: the log names the note', (files.get('log.md') ?? '').includes('1 older notes redrawn with their pasted text: [[Vault plan (mine)]]'));
 	expect('#64 redraw: only once', e64().pastes === 1 && (await runSync(plugin, account)).redrawn.length === 0 && unboxPrompts(files.get(e64().md)!) === redrawn);
+	// Live test of 0.65.0 in TAlpha, 2026-12-11: a note that already reads as it would be drawn (its mark was lost,
+	// as after an adoption) is checked and marked, but nothing is written, so the result and the log do not name it.
+	delete e64().pastes;
+	const logBeforeSame = files.get('log.md') ?? '';
+	const noteBeforeSame = files.get(e64().md);
+	const sameRun = await runSync(plugin, account);
+	expect('#64 redraw: a note that already reads so is not called redrawn', sameRun.redrawn.length === 0 && e64().pastes === 1 && files.get(e64().md) === noteBeforeSame && !(files.get('log.md') ?? '').slice(logBeforeSame.length).includes('older notes redrawn'), JSON.stringify(sameRun.redrawn));
 	oldPlugin();
 	files.set(e64().md, files.get(e64().md)! + '\nMy own line\n');
 	const edited = await runSync(plugin, account);

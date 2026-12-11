@@ -134,6 +134,9 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		expect('note: created', first.outcome === 'created' && first.hash === noteHash(note('v1')) && files.get('C/T.md') === note('v1'));
 		const second = await writeNote(app, 'C/T.md', note('v2'), { policy: 'copy', lastHash: first.hash });
 		expect('note: updated in place, no copy', second.outcome === 'updated' && !second.copy && files.get('C/T.md') === note('v2') && files.size === 1);
+		const mtimeSame = mtimes.get('C/T.md');
+		const sameWrite = await writeNote(app, 'C/T.md', note('v2'), { policy: 'copy', lastHash: second.hash });
+		expect('note: already reads so, nothing written, outcome "same"', sameWrite.outcome === 'same' && sameWrite.hash === second.hash && !sameWrite.copy && files.get('C/T.md') === note('v2') && mtimes.get('C/T.md') === mtimeSame);
 
 		files.set('C/T.md', note('v2 and my remark', 'tags: [mine]\n'));
 		const third = await writeNote(app, 'C/T.md', note('v3'), { policy: 'copy', lastHash: second.hash, now });
@@ -162,7 +165,7 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		// The same text again (a recovery): nothing is an edit, "unread" can stay.
 		files.set('C/S.md', note('same').replace('unread: true', 'unread: false'));
 		const same = await writeNote(app, 'C/S.md', note('same'), { policy: 'copy', lastHash: 'something else', keep: ['unread'], now });
-		expect('same text: no copy, your "unread" stays', same.outcome === 'updated' && !same.copy && files.get('C/S.md')!.includes('unread: false'));
+		expect('same text: no copy, your "unread" stays', same.outcome === 'same' && !same.copy && files.get('C/S.md')!.includes('unread: false'));
 	}
 
 	// --- Claude's reasoning in the note: only with the account's switch on ---------------------------
