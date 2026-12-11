@@ -352,7 +352,9 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		const twinAccount = addAccount(settings, 'claude', 'Twin') as typeof account;
 		twinAccount.web.index[CHAT] = { updated_at: 'x', json, md, synced: '2026-01-01T00:00:00Z' };
 		const heldRun = await runSync(plugin, account);
-		expect('adopt: a note another account\'s history already holds is not adopted', !heldRun.adopted && account.web.index[CHAT] === undefined, heldRun.stopped ?? JSON.stringify({ adopted: heldRun.adopted, e: account.web.index[CHAT] }));
+		// (Second look, audit 2026-12-11: for claude.ai chats the same-login stop comes first, so the sync never
+		// reaches the adopt step here; `test:gemini` "adopt: a note another account's history holds" checks that step.)
+		expect('adopt: chats another account\'s history already holds stop the sync as that account\'s login, nothing is adopted', (heldRun.stopped ?? '').startsWith('These are the chats of "Twin"') && !heldRun.adopted && account.web.index[CHAT] === undefined, heldRun.stopped ?? JSON.stringify({ adopted: heldRun.adopted, e: account.web.index[CHAT] }));
 		settings.claude.splice(settings.claude.indexOf(twinAccount), 1);
 
 		// A sync tool's conflict copy and your "(my edits …)" copy carry the chat ID too: never taken for the note."

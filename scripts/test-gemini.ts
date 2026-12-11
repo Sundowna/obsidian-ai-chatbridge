@@ -320,6 +320,21 @@ async function saveLoop() {
 		const changed = relItems.map((it, k) => (k === 0 ? { ...it, updated_at: day(28) } : it));
 		const ch = await run(changed, fresh2);
 		expect('adopt: a chat that changed since is fetched and written into its own note', ch.adopted === 12 && ch.changedCount === 1 && ch.newCount === 0 && reads.length === 1 && fresh2[relItems[0]!.uuid]!.md === rIndex[relItems[0]!.uuid]!.md && [...files.keys()].filter((p) => p.endsWith('.md') && p !== settings.logPath && (files.get(p) ?? '').includes(`uuid: ${relItems[0]!.uuid}`)).length === 1, JSON.stringify({ ...ch, reads }));
+		// Second look, audit 2026-12-11: a note another Gemini account's history holds is that account's.
+		// It is not taken over here (the claude.ai check of this never reached the adopt step).
+		for (const [p, text] of before) files.set(p, text);
+		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
+		{
+			const theirs = relItems[2]!.uuid;
+			const otherAccount = structuredClone(settings.gemini[0]!);
+			otherAccount.id = 'g-other';
+			otherAccount.web.index = { [theirs]: { ...rIndex[theirs]! } };
+			settings.gemini.push(otherAccount);
+			const fresh5: Record<string, IndexEntry> = {};
+			const hr = await run(relItems, fresh5);
+			expect('adopt: a note another account\'s history holds is not taken over, the other eleven are', hr.adopted === 11 && fresh5[theirs]?.md !== rIndex[theirs]!.md && relItems.filter((it) => it.uuid !== theirs).every((it) => fresh5[it.uuid]?.md === rIndex[it.uuid]!.md) && files.get(rIndex[theirs]!.md) === before.get(rIndex[theirs]!.md), JSON.stringify({ adopted: hr.adopted, new: hr.newCount, md: fresh5[theirs]?.md, held: rIndex[theirs]!.md }));
+			settings.gemini.pop();
+		}
 		// Added by audit 2026-12-11: a note without its raw file is not enough to go on.
 		for (const [p, text] of before) files.set(p, text);
 		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
