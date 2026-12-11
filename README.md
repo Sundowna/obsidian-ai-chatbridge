@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.65.0:** Chats already in the vault are taken over, not saved again (a backup copied in, a new computer) · several computers on one vault: no file has two writers, the automatic sync waits until your sync tool is done, conflict copies are never taken for a chat's note · update every computer before syncing on two at once
 - **0.64.0:** Earlier versions are kept only when they hold something of their own (old ones that don't go to the trash; hundreds of MB on a busy chat) · Obsidian's settings search finds the AI ChatBridge settings
 - **0.63.2:** Files to save works the same for every provider: a file you allow again is saved at the next sync; a file only the session text holds is never left out; Claude Code and Codex cloud put deleted files back before a redraw ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119))
 - **0.63.1:** **Files to save** - leave out file groups, endings or big files · **Redraw all notes** from their raw files after an update ([#119](https://github.com/Sundowna/obsidian-ai-chatbridge/issues/119)) · no false "(my edits)" copies after a chat is renamed or a pasted text was renamed
