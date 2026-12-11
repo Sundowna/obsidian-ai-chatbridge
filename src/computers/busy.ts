@@ -3,7 +3,10 @@
 // (Proton Drive, Syncthing…) may bring it some minutes late, so it is a safety net: combining
 // what each computer synced (merge.ts) keeps a rare overlap harmless. Pure functions.
 
+/** The one marker file every computer wrote until 0.65: still read (an older build elsewhere), never written. */
 export const BUSY_FILE = 'sync-busy.json';
+/** One marker file per computer, "<computer>.json" in this folder: no file has two writers. */
+export const BUSY_FOLDER = 'busy';
 /** A running sync says it is still alive this often. */
 export const ALIVE_EVERY_MS = 60_000;
 /** A marker with no sign of life for this long was left behind (lid closed, Obsidian killed). */
@@ -46,6 +49,16 @@ export function busyElsewhere(m: BusyMarker | null, here: string, now: number): 
 	const age = now - Date.parse(m.at);
 	// A clock a little ahead on the other computer gives a small negative age: still alive.
 	return age < ABANDONED_AFTER_MS ? m : null;
+}
+
+/** Of several markers, the other computer that is syncing right now with the latest sign of life, or null. */
+export function anyBusyElsewhere(markers: readonly (BusyMarker | null)[], here: string, now: number): BusyMarker | null {
+	let found: BusyMarker | null = null;
+	for (const m of markers) {
+		const busy = busyElsewhere(m, here, now);
+		if (busy && (!found || Date.parse(busy.at) > Date.parse(found.at))) found = busy;
+	}
+	return found;
 }
 
 /** "Laptop is syncing (since 10:02)." */

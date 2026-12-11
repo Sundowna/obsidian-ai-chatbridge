@@ -2325,6 +2325,96 @@ async function testProviderRename() {
 	console.log('Provider rename passed: a chat renamed in ChatGPT renames its note and raw file at the next sync.');
 }
 
+async function testAdoptSaved() {
+	// Adopt (adopt.ts): the notes are in the vault, the history is not (a backup copied into a
+	// vault, a new computer, a history file that did not travel with the vault).
+	const chatId = '55555555-6666-7777-8888-999999999999';
+	const chat = {
+		conversation_id: chatId, title: 'Kept chat', create_time: 1793955600, update_time: 1793955600, gizmo_id: null,
+		messages: [
+			{ id: 'u1', author: { role: 'user' }, create_time: 1793955600, content: { content_type: 'text', parts: ['Keep me'] } },
+			{ id: 'a1', author: { role: 'assistant' }, create_time: 1793955610, content: { content_type: 'text', parts: ['Kept'] }, recipient: 'all', channel: 'final' },
+		],
+		page_info: { has_previous_page: false },
+	};
+	const row = { id: chatId, title: 'Kept chat', create_time: date, update_time: date, gizmo_id: null };
+	const h = harness();
+	const connect = GptApi.connect;
+	let chatReads = 0;
+	GptApi.connect = async () => ({
+		inventoryKey: 'account:adopt-test',
+		listPath: (offset: number, tpp: boolean, archived: boolean, pin = false) => 'list:' + [offset, tpp, archived].join(':') + (pin ? ':pinned' : ''),
+		projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+		chatPath: (id: string) => 'chat:' + id,
+		olderPath: () => 'older',
+		redact: (value: string) => value,
+		get: async (path: string) => {
+			if (path === 'list:0:false:false') return raw({ items: [row], offset: 0, total: 1 });
+			if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+			if (path.startsWith('projects:')) return raw({ items: [] });
+			if (path === 'chat:' + chatId) { chatReads++; return raw(chat); }
+			throw new Error('Unexpected request ' + path);
+		},
+	} as unknown as GptApi);
+	try {
+		const account = h.settings.chatgpt[0]!;
+		const web = account.web;
+		h.settings.maxChatsPerRun = 0;
+		const app = h.plugin.app as unknown as { vault: { getFiles: () => TFile[] }; metadataCache: unknown };
+		const paths = () => [...h.entries.values()].filter((f) => f instanceof TFile).map((f) => f.path);
+		Object.assign(app.vault, { getFiles: () => listFiles(paths()) });
+		app.metadataCache = metadataOver(paths, (p) => (h.contents.has(p) ? h.read(p) : ''));
+		const first = await runGptSync(h.plugin, account);
+		assert.equal(first.stopped, undefined);
+		const { md, json } = web.index[chatId]!;
+		const forget = () => {
+			web.index = {};
+			web.fileIndex = {};
+			delete web.inventories;
+			delete web.chatProgress;
+			web.pendingCaptures = {};
+		};
+		const vaultNow = () => paths().filter((p) => p !== 'Logs/sync.md').sort().join(' | ');
+
+		forget();
+		const before = vaultNow();
+		const noteBefore = h.read(md);
+		const reads = chatReads;
+		const adopted = await runGptSync(h.plugin, account);
+		assert.equal(adopted.stopped, undefined);
+		assert.equal(adopted.adopted, 1, 'the chat is taken over by its chat ID');
+		assert.equal(web.index[chatId]?.md, md);
+		assert.equal(web.index[chatId]?.json, json);
+		assert.equal(web.index[chatId]?.updated_at, date, 'it counts as the version ChatGPT lists');
+		assert.equal(chatReads, reads, 'an adopted chat is not downloaded again');
+		assert.equal(adopted.newCount + adopted.changedCount, 0);
+		assert.equal(adopted.restored.length, 0);
+		assert.equal(vaultNow(), before, 'nothing is saved a second time');
+		assert.equal(h.read(md), noteBefore, 'the note is not rewritten');
+		assert(h.read('Logs/sync.md').includes('1 already in this vault (taken over, not saved again)'), 'the log says so');
+		const quiet = await runGptSync(h.plugin, account);
+		assert.equal(quiet.adopted ?? 0, 0, 'the next sync has nothing to adopt');
+		assert.equal(chatReads, reads);
+
+		// The chat went on in ChatGPT since the backup: its own note is updated, no second note.
+		forget();
+		chat.update_time = 1794042000;
+		chat.messages.push({ id: 'u2', author: { role: 'user' }, create_time: 1794042000, content: { content_type: 'text', parts: ['Asked after the backup'] } });
+		row.update_time = '2026-11-07T09:00:00Z';
+		const changed = await runGptSync(h.plugin, account);
+		assert.equal(changed.stopped, undefined);
+		assert.equal(changed.adopted, 1);
+		assert.equal(changed.changedCount, 1, 'a chat that changed since is an update, not a new chat');
+		assert.equal(changed.newCount, 0);
+		assert.equal(web.index[chatId]?.md, md, 'written into its own note');
+		assert(h.read(md).includes('Asked after the backup'));
+		assert.equal(paths().filter((p) => p.endsWith('.md') && p !== 'Logs/sync.md' && h.read(p).includes(chatId)).length, 1, 'still one note');
+	} finally {
+		GptApi.connect = connect;
+	}
+	console.log('Adopt passed: a ChatGPT chat whose note is in the vault without its history is taken over by chat ID, not downloaded or saved again; a changed one is updated in its own note.');
+}
+
 async function main() {
 	testShownContent();
 	testPluginBrowserWiring();
@@ -2346,6 +2436,7 @@ async function main() {
 	await testLoginCheckSync();
 	await testPinnedProperty();
 	await testProviderRename();
+	await testAdoptSaved();
 	await testLibraryFileSync();
 	await testChatgptPastes();
 	await testFileRulesAfterDownload();

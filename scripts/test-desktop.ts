@@ -1083,6 +1083,18 @@ Prompt ${i}
 	expect('relink: twelve of twelve moved transcripts are found, the guard does not stop, nothing restored or saved twice', !rf.stopped && rf.relinked === 12 && !rf.restored.length && mdNotes.length === 12 && mdNotes.every((k) => k.startsWith('Found/')) && Object.values(s.claude[0]!.desktop.index).every((e) => e.md.startsWith('Found/')), rf.stopped ?? JSON.stringify({ ...rf, written: rf.written.length, mdNotes }));
 	expect('relink: the desktop log line counts them', (vaultFiles2.get('log.md') ?? '').includes('12 found in a new place'), (vaultFiles2.get('log.md') ?? '').slice(-300));
 
+	{
+		// Adopt (adopt.ts): the twelve notes are in the vault, the history is empty (a backup copied
+		// into a vault, a history file that did not travel): taken over by session ID, never saved twice.
+		s.claude[0]!.desktop.index = {};
+		const ad = await runDesktopSync(p, undefined, fs, NOW);
+		const notesNow = [...vaultFiles2.keys()].filter((k) => k.endsWith('.md') && k !== 'log.md');
+		expect('adopt: sessions the history does not know are found by session ID and taken over, none saved twice', !ad.stopped && ad.adopted === 12 && ad.newCount === 0 && !ad.restored.length && notesNow.length === 12 && notesNow.every((k) => k.startsWith('Found/')) && Object.keys(s.claude[0]!.desktop.index).length === 12 && Object.values(s.claude[0]!.desktop.index).every((e) => e.md.startsWith('Found/')), ad.stopped ?? JSON.stringify({ adopted: ad.adopted, new: ad.newCount, notesNow }));
+		expect('adopt: the desktop log line counts them', (vaultFiles2.get('log.md') ?? '').includes('12 already in this vault (taken over, not saved again)'), (vaultFiles2.get('log.md') ?? '').slice(-300));
+		const again = await runDesktopSync(p, undefined, fs, NOW);
+		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.newCount + again.changedCount === 0 && [...vaultFiles2.keys()].filter((k) => k.endsWith('.md') && k !== 'log.md').length === 12, JSON.stringify({ adopted: again.adopted, new: again.newCount, changed: again.changedCount }));
+	}
+
 	// Moving a folder in Obsidian carries a session's saved files along.
 	const s2 = normalizeSettings({ claude: [{}], chatgpt: [{}] }).settings;
 	s2.claude[0]!.desktop.index.x = { updated: 'u', size: 1, mtime: 1, source: 's', md: 'Old/a.md', synced: 'x', files: { k: 'Old/Artifacts/a/Report.md' } };

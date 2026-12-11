@@ -241,6 +241,15 @@ export class RemoteSync {
 
 	// --- Writer -----------------------------------------------------------------
 
+	/** How many other computers on this vault answer a request before this one (0 = this one first). */
+	private async turn(): Promise<number> {
+		try {
+			return (await this.plugin.computers.turnRank?.()) ?? 0;
+		} catch {
+			return 0;
+		}
+	}
+
 	private async serve(): Promise<void> {
 		const text = await this.read(REQUEST_FILE);
 		const request = text === null ? null : parseRequest(text);
@@ -257,8 +266,16 @@ export class RemoteSync {
 		if (!request) return; // none, or half written: the next look gets it
 		const maxAge = plugin.settings.remote.maxAgeHours;
 		const now = Date.now();
-		const d = decide(request, now, { handled: this.handled, lastRunAt: this.lastRunAt, busy: plugin.busy }, maxAge);
+		// One computer answers a request: a status another device wrote for this very request means
+		// it is taken, and the computers that did not sync last give the others time to say so.
+		const answeredBy = this.status?.requestId === request.id && this.status.device !== this.deviceName ? this.status.device : undefined;
+		const turn = answeredBy || this.handled.includes(request.id) ? 0 : await this.turn();
+		const d = decide(request, now, { handled: this.handled, lastRunAt: this.lastRunAt, busy: plugin.busy, answeredBy, turn }, maxAge);
 		if (d.action === 'ignore') return;
+		if (d.action === 'answered') {
+			this.app.saveLocalStorage(KEY.handled, remember(this.handled, request.id));
+			return;
+		}
 		if (d.action === 'too-old') {
 			this.app.saveLocalStorage(KEY.handled, remember(this.handled, request.id));
 			await this.write(STATUS_FILE, refusedStatus(request, this.deviceName, now, d.hours, maxAge));

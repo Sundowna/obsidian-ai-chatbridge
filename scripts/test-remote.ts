@@ -6,7 +6,7 @@
 import { RemoteSync } from '../src/remote/controller';
 import {
 	cleanNote, controlFolder, decide, defaultRole, doneStatus, mayAsk, MIN_GAP_MS, newRequest, onStatus, parseRequest, parseStatus, refusedStatus, remember, REMEMBER_IDS, REQUEST_FILE,
-	roleOf, runningStatus, STATUS_FILE, statusText, type SyncStatus,
+	roleOf, runningStatus, STATUS_FILE, statusText, TURN_GAP_MS, type SyncStatus,
 } from '../src/remote/protocol';
 import type { LastRun } from '../src/last-run';
 
@@ -57,6 +57,15 @@ const soon = decide(req, T0 + 60_000, { ...idle, lastRunAt: T0 }, 12);
 expect('one run per two minutes: wait until they are over', soon.action === 'wait' && soon.at === T0 + MIN_GAP_MS);
 expect('after two minutes it runs', decide(req, T0 + MIN_GAP_MS, { ...idle, lastRunAt: T0 }, 12).action === 'run');
 expect('a phone clock ahead of the computer does not block', decide(newRequest('future-000001', 'Pixel', T0 + 5 * 60_000), T0, idle, 12).action === 'run');
+// One computer answers a request (several computers on one vault).
+const taken = decide(req, T0 + 1000, { ...idle, answeredBy: 'Laptop' }, 12);
+expect('a request another computer answered is never run here too', taken.action === 'answered' && taken.by === 'Laptop');
+expect('answered elsewhere wins over a running sync and over age', decide(req, T0 + 99 * HOUR, { ...idle, busy: true, answeredBy: 'Laptop' }, 12).action === 'answered');
+expect('the computer that synced last answers at once', decide(req, T0 + 1000, { ...idle, turn: 0 }, 12).action === 'run');
+const second = decide(req, T0 + 1000, { ...idle, turn: 1 }, 12);
+const third = decide(req, T0 + 1000, { ...idle, turn: 2 }, 12);
+expect('the next ones wait two minutes each', second.action === 'wait' && second.at === T0 + TURN_GAP_MS && third.action === 'wait' && third.at === T0 + 2 * TURN_GAP_MS);
+expect('when its turn has come and nobody answered, it runs', decide(req, T0 + TURN_GAP_MS, { ...idle, turn: 1 }, 12).action === 'run');
 let list: string[] = [];
 for (let i = 0; i < REMEMBER_IDS + 10; i++) list = remember(list, `id-${i}`);
 expect('only the newest ids are remembered', list.length === REMEMBER_IDS && list[0] === 'id-10' && list.at(-1) === `id-${REMEMBER_IDS + 9}`);
@@ -134,9 +143,9 @@ const adapter = {
 const FOLDER = 'Inbox/ChatBridge';
 function device(role: 'writer' | 'requester', name: string) {
 	const store = new Map<string, unknown>([['ai-chatbridge-role', role], ['ai-chatbridge-device', name]]);
-	const state = { busy: false, synced: 0, fail: false, lastRuns: {} as Record<string, LastRun>, otherComputerBusy: false };
+	const state = { busy: false, synced: 0, fail: false, lastRuns: {} as Record<string, LastRun>, otherComputerBusy: false, turn: 0 };
 	const plugin = {
-		computers: { busyElsewhere: async () => (state.otherComputerBusy ? { v: 1, device: 'Laptop', state: 'running', at: new Date().toISOString() } : null) },
+		computers: { busyElsewhere: async () => (state.otherComputerBusy ? { v: 1, device: 'Laptop', state: 'running', at: new Date().toISOString() } : null), turnRank: async () => state.turn },
 		app: { vault: { adapter }, loadLocalStorage: (k: string) => store.get(k) ?? null, saveLocalStorage: (k: string, v: unknown) => (v === null ? store.delete(k) : store.set(k, v)) },
 		settings: { remote: { folder: FOLDER, maxAgeHours: 12 }, get lastRuns() { return state.lastRuns; } },
 		get busy() { return state.busy; },
@@ -236,6 +245,36 @@ async function devices() {
 	towerLater.state.otherComputerBusy = false;
 	await tower2.check();
 	expect('devices: once it has finished, the request runs', towerLater.state.synced === 2 && readStatus()?.requestId === busyReq.id && readStatus()?.state === 'done');
+
+	// Three computers on one vault: only one answers a request.
+	{
+		const claimReq = newRequest('one-answers-0001', 'Pixel', Date.now());
+		files.set(`${FOLDER}/${REQUEST_FILE}`, JSON.stringify(claimReq));
+		const first = device('writer', 'Tower');
+		const next = device('writer', 'Laptop');
+		const last = device('writer', 'Zenbook');
+		next.state.turn = 1;
+		last.state.turn = 2;
+		// Not their turn yet: the two that did not sync last wait and write nothing.
+		await next.remote.check();
+		await last.remote.check();
+		expect('one answers: the computers further back wait for their turn', next.state.synced === 0 && last.state.synced === 0 && readStatus()?.requestId !== claimReq.id);
+		await first.remote.check();
+		expect('one answers: the computer that synced last runs the request', first.state.synced === 1 && readStatus()?.requestId === claimReq.id && readStatus()?.device === 'Tower');
+		// Its status has arrived on the others: they remember the request as handled and never run it.
+		await next.remote.check();
+		await last.remote.check();
+		const handledOn = (d: ReturnType<typeof device>) => ((d.store.get('ai-chatbridge-requests-handled') as string[] | undefined) ?? []).includes(claimReq.id);
+		expect('one answers: the others see its status and do not run the request too', next.state.synced === 0 && last.state.synced === 0 && handledOn(next) && handledOn(last) && readStatus()?.device === 'Tower', JSON.stringify({ next: next.state.synced, last: last.state.synced, keys: [...next.store.keys()] }));
+		// The first one is off: when its turn has come, the next one answers.
+		const lateReq = newRequest('one-answers-0002', 'Pixel', Date.now() - TURN_GAP_MS - 1000);
+		files.set(`${FOLDER}/${REQUEST_FILE}`, JSON.stringify(lateReq));
+		await last.remote.check();
+		expect('one answers: two back still waits', last.state.synced === 0);
+		await next.remote.check();
+		expect('one answers: with the first computer off, the next one answers when its turn has come', next.state.synced === 1 && readStatus()?.requestId === lateReq.id && readStatus()?.device === 'Laptop');
+		for (const d of [first, next, last]) d.remote.stop();
+	}
 
 	// A computer set to ask does not serve requests.
 	const laptop = device('requester', 'Laptop');

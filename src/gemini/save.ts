@@ -13,6 +13,7 @@ import type AIChatBridge from '../main';
 import { baseName, dailyNoteName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
 import { newestFirst, pickTodo, type Todo } from '../select';
+import { adoptedPart, adoptListed } from '../adopt';
 import type { GeminiAccount } from '../settings';
 import { renderGeminiTranscript, renderStudioTranscript } from './transcript';
 import type { GeminiChat, StudioPrompt } from './types';
@@ -35,6 +36,8 @@ export interface GoogleSyncResult {
 	restored: string[];
 	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
+	/** Chats the history did not know whose notes were in the vault already: taken over (adopt.ts). */
+	adopted?: number;
 	/** Notes whose pinned mark was brought up to date without fetching the chat. */
 	flagChanges: number;
 	/** Chats that could not be read and were left out. */
@@ -211,6 +214,9 @@ export async function saveChats(
 ): Promise<void> {
 	const app = plugin.app;
 	const exists = (path: string): boolean => findFile(app, path) instanceof TFile;
+	// Chats the history does not know but the vault holds: taken over by chat ID (adopt.ts).
+	result.adopted = await adoptListed(app, o.label, index, items, o.fromRaw, plugin.settings.redrawAll);
+	if (result.adopted) await plugin.saveSettings();
 	// Renamed at Google since: the note and its files take the new name (title-follow.ts).
 	const titles = await followTitles(app, plugin.settings, items.map((it) => ({ id: it.uuid, title: it.name })), (id) => index[id], result);
 	if (titles.changed) await plugin.saveSettings();
@@ -352,6 +358,7 @@ export async function writeLog(plugin: AIChatBridge, site: string, account: Gemi
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion`);
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
+	if (r.adopted) parts.push(adoptedPart(r.adopted));
 	if (r.flagChanges) parts.push(`pinned updated on ${r.flagChanges} note${r.flagChanges === 1 ? '' : 's'}`);
 	parts.push(...renamedLog(r));
 	parts.push(...editsLog(r.edits));

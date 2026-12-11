@@ -2,6 +2,7 @@
 
 import { asNote } from './prompt-box';
 import { relinkMissing, webEntries } from './reindex';
+import { adoptedEntry, adoptedPart, adoptFiles, adoptFolderFiles, adoptSaved, pristineHash, sameMoment } from './adopt';
 import type AIChatBridge from './main';
 import { withAccount } from './accounts';
 import type { ClaudeAccount } from './settings';
@@ -100,6 +101,8 @@ export interface SyncResult {
 	restored: string[];
 	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
+	/** Chats the history did not know whose notes were in the vault already: taken over, not saved again (adopt.ts). */
+	adopted?: number;
 	/** Notes drawn before pasted text was shown, redrawn from their saved .json (issue #64). */
 	redrawn: string[];
 	/** Chats saved before issue #119, read once more and redrawn with what their tool steps showed. */
@@ -460,6 +463,49 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		const kept = s.onlyProjects ? filterByProjects(items, s.projects, recent) : items;
 		result.filteredOut = items.length - kept.length;
 
+		// 2b. Chats the history does not know but the vault holds (notes from a backup, a new
+		//     computer, a history file that did not travel): taken over by chat ID, not saved again.
+		const keptById = new Map(kept.map((it) => [it.uuid, it]));
+		const adoptedIds = new Set<string>();
+		result.adopted = (await adoptSaved(app, 'claude.ai chats', s.index, kept.map((it) => it.uuid), async (found) => {
+			if (!found.raw) return null; // a note without its raw file is not enough to go on
+			const item = keptById.get(found.id)!;
+			adoptedIds.add(found.id);
+			const same = sameMoment(found.props.updated, item.updated_at);
+			const entry = adoptedEntry(found, item.updated_at);
+			// Its saved files, so none is downloaded a second time: the chat's own by their names,
+			// the rest (files only the chat view names) as they lie in its folders.
+			let own: FileTask[] = [];
+			let saved: Chat | undefined;
+			let rawText = '';
+			try {
+				rawText = await app.vault.adapter.read(found.raw);
+				saved = checkChat(JSON.parse(rawText), found.id);
+				own = ownFiles(saved, s.pastedText);
+			} catch {
+				// An unreadable raw file: the chat is adopted, its files are looked at when it is next read.
+			}
+			const dirs = Object.values(KIND_FOLDER).map((k) => `${dirOf(found.md)}/${k}/${stemOf(found.raw!)}`);
+			adoptFiles(app, s.fileIndex, own.map((f) => ({ id: f.fileUuid, name: safeFileName(f.name) })), dirs);
+			await adoptFolderFiles(app, s.fileIndex, `adopted:${found.id}:`, dirs);
+			if (same) entry.outputsChecked = item.updated_at;
+			// A note that reads exactly as this version draws it is as the plugin wrote it: it gets its
+			// fingerprint, so a later update (a file added, a redraw) is not taken for an edit by you.
+			if (saved) {
+				const folder = dirOf(found.md);
+				const hash = pristineHash(found, withVersionInfo(transcriptFor(saved, item, found.raw, folder, savedFilesOf(folder, stemOf(found.raw))), found.versions, folder));
+				if (hash) {
+					entry.noteHash = hash;
+					// Drawn as this version draws it: the one-time redraws of older notes have nothing to do.
+					entry.pastes = 1;
+					entry.shown = 1;
+					if (!hasToolPlaceholders(rawText)) entry.tools = 1;
+				}
+			}
+			return entry;
+		}, plugin.settings.redrawAll)).length;
+		if (result.adopted) await plugin.saveSettings();
+
 		// 3. Only new or changed chats.
 		const todoAll = pickTodo(kept, s.index);
 		result.unchanged = kept.length - todoAll.length;
@@ -482,6 +528,11 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			projectRaw: customProjectFolder(item, { ...s, projectFolders: s.projectRawFolders }, recent),
 			active: chatFolders(item, s, folders.chat!, rawSetting.chat, recent, rawRoot),
 		});
+		// An adopted chat that lies in the archive folder is filed there already: it is not moved again.
+		for (const id of adoptedIds) {
+			const e = s.index[id];
+			if (e && !e.archive && e.md.startsWith(`${root}/`)) e.archive = { root, active: filing(keptById.get(id)!).active };
+		}
 		const archived = (item: ListItem) => !!result.archive && targetFor(item) === 'chat' && observations?.get(item.uuid) === true;
 		if (observations) {
 			const webChats = kept.filter((item) => targetFor(item) === 'chat');
@@ -942,6 +993,7 @@ function addCloud(r: SyncResult, c: CloudSyncResult): void {
 	r.restored.push(...c.restored);
 	addRenames(r, c);
 	r.relinked += c.relinked;
+	if (c.adopted) r.adopted = (r.adopted ?? 0) + c.adopted;
 	r.edits.copies.push(...c.edits.copies);
 	r.edits.kept.push(...c.edits.kept);
 	r.filesSaved += c.filesSaved;
@@ -960,6 +1012,7 @@ async function writeLog(plugin: AIChatBridge, account: ClaudeAccount, r: SyncRes
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
+	if (r.adopted) parts.push(adoptedPart(r.adopted));
 	if (r.redrawn.length) parts.push(`${r.redrawn.length} older notes redrawn with their pasted text: ${r.redrawn.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.toolsRedrawn?.length) parts.push(`${r.toolsRedrawn.length} older notes redrawn with the pictures and sources their tool steps showed: ${r.toolsRedrawn.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.redrawnAll?.length) parts.push(redrawnLog(r.redrawnAll));

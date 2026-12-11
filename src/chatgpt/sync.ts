@@ -22,6 +22,7 @@ import { BlockedLinkError, ChatDeletedError, GptApi } from './api';
 import { pastedSession } from '../cookies';
 import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone } from './schema';
 import { joinParts, olderPartPath } from './parts';
+import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved } from '../adopt';
 import { readGptChat } from './read-chat';
 import { toListItems } from './select';
 import { gptChatFiles, type GptFileTask } from './files';
@@ -65,6 +66,8 @@ export interface GptSyncResult {
 	restored: string[];
 	/** Saved chats found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
+	/** Chats the history did not know whose notes were in the vault already: taken over, not saved again (adopt.ts). */
+	adopted?: number;
 	foldersCreated: string[];
 	filesSaved: number;
 	filesDeduped: number;
@@ -415,6 +418,28 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		}, scan);
 
 		pinnedKnown = includePinned;
+		// Chats the history does not know but the vault holds (notes from a backup, a new computer, a
+		// history file that did not travel): taken over by chat ID, not downloaded or saved again
+		// (adopt.ts). The note's time is the chat's own, to the millisecond; the list names it finer.
+		const listedRows = new Map(Object.values(inventory.known).filter((row) => row.generation === inventory.generation).map((row) => [row.item.id, row.item]));
+		const adoptedNow = new Set<string>();
+		result.adopted = (await adoptSaved<IndexEntry>(app, 'ChatGPT chats', g.index, [...listedRows.keys()].filter((id) => !pending[id]), (found) => {
+			if (!found.raw) return null; // a note without its raw file is not enough to go on
+			const entry = adoptedEntry(found, listedRows.get(found.id)!.update_time, 1000);
+			// A long chat's older pages lie beside its main raw file.
+			const older: string[] = [];
+			const rawDir = found.raw.split('/').slice(0, -1).join('/');
+			const rawStem = (found.raw.split('/').pop() ?? '').replace(/\.json$/, '');
+			for (let n = 1; findFile(app, olderPartPath(rawDir, rawStem, n)) instanceof TFile; n++) older.push(olderPartPath(rawDir, rawStem, n));
+			adoptedNow.add(found.id);
+			return older.length ? { ...entry, older } : entry;
+		}, s.redrawAll)).length;
+		if (result.adopted) await plugin.saveSettings();
+		/** An adopted chat's saved files are found again under their names, so none is downloaded twice. */
+		const adoptChatFiles = (id: string, chat: GptChat, folder: string, stem: string): void => {
+			if (!adoptedNow.has(id)) return;
+			adoptFiles(app, g.fileIndex, gptChatFiles(chat).map((f) => ({ id: f.fileUuid, name: safeFileName(f.name) })), Object.values(KIND_FOLDER).map((k) => `${folder}/${k}/${stem}`));
+		};
 		const discovered = [...scan.seen].flatMap((id) => inventory.known[id]?.item ?? []);
 		const completedJobs = Object.values(inventory.queue).filter((row) => !needsCapture(row));
 		for (const row of completedJobs) completeInventoryJob(inventory, row.id, row.update_time);
@@ -691,6 +716,11 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			await plugin.saveSettings();
 		};
 
+		// An adopted chat that lies in the archive folder is filed there already: it is not moved again.
+		for (const item of catalog) {
+			const e = adoptedNow.has(item.uuid) ? g.index[item.uuid] : undefined;
+			if (e && !e.archive && e.md.startsWith(`${root}/`)) e.archive = { root, active: filing(item).active };
+		}
 		// Before anything is written: missing chats are looked for by chat ID and relinked; many
 		// still missing means a wrong sync history or a vault still syncing, not deletions.
 		result.relinked = await relinkMissing(app, 'ChatGPT chats', webEntries(g.index), true, g.fileIndex);
@@ -722,6 +752,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			else result.newCount++;
 			progress(`Checking files for ${item.name}`, i + 1, batch.length,
 				position === undefined ? 'checking files for an updated chat' : `checking files for chat ${position}`);
+			adoptChatFiles(item.uuid, saved.chat, dirOf(saved.entry.md), stem);
 			await backfill(a, saved.chat, dirOf(saved.entry.md), stem);
 			await refreshView(saved.chat, item, g.index[item.uuid]!);
 		}
@@ -758,6 +789,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 				await plugin.saveSettings();
 			}
 			const before = result.filesSaved;
+			adoptChatFiles(item.uuid, chat, dirOf(entry.md), stemOf(entry.json));
 			await backfill(a, chat, dirOf(entry.md), stemOf(entry.json));
 			if (result.filesSaved > before) result.backfilledChats++;
 			await rememberQuick(item, entry, chat, await refreshView(chat, item, entry));
@@ -832,6 +864,7 @@ function addCodexCloud(r: GptSyncResult, c: CloudSyncResult): void {
 	r.restored.push(...c.restored);
 	addRenames(r, c);
 	r.relinked += c.relinked;
+	if (c.adopted) r.adopted = (r.adopted ?? 0) + c.adopted;
 	if (c.filesRuledOut) r.filesRuledOut = (r.filesRuledOut ?? 0) + c.filesRuledOut;
 	if (c.redrawnAll?.length) (r.redrawnAll ??= []).push(...c.redrawnAll);
 	r.edits.copies.push(...c.edits.copies);
@@ -848,6 +881,7 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	if (r.leftForLater) parts.push(`${r.leftForLater} left for next run`);
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
+	if (r.adopted) parts.push(adoptedPart(r.adopted));
 	if (r.filesSaved) parts.push(`${r.filesSaved} files saved${r.backfilledChats ? ` (incl. files for ${r.backfilledChats} older chats)` : ''}`);
 	if (r.pastesRenamed) parts.push(`${r.pastesRenamed} pasted texts made searchable (.txt renamed to .md)`);
 	if (r.filesDeduped) parts.push(`${r.filesDeduped} files already there (not copied)`);

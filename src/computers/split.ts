@@ -33,6 +33,8 @@ type Obj = Record<string, unknown>;
 export interface ComputerFile {
 	v: typeof COMPUTER_FILE_VERSION;
 	computer: string;
+	/** A random ID of the device that writes this file, to tell two computers of one name apart. */
+	device?: string;
 	savedAt: string;
 	/** "<provider>:<account id>" -> that account's own fields, by surface. */
 	accounts: Record<string, { web?: Obj; desktop?: Obj; studio?: Obj }>;

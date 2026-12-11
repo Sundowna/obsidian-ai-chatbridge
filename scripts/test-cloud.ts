@@ -334,6 +334,22 @@ await syncClaudeCloud(ctx(), rRel);
 expect('relink: a transcript renamed elsewhere is found by session ID, not restored', rRel.relinked === 1 && !rRel.restored.length && account.web.cloudIndex![CLOUD]!.md === renamedTo && !files.has(renamedFrom) && [...files.keys()].filter((p) => p.endsWith('.md')).length === notesBefore && !requested.some((p) => p.includes('/events')), JSON.stringify(rRel));
 
 {
+	// Adopt (adopt.ts): the notes are in the vault, the history is empty (a backup copied into a
+	// vault, a new computer, a history file that did not travel): taken over by session ID.
+	const keep = account.web.cloudIndex!;
+	const known = Object.keys(keep).filter((id) => keep[id]!.md);
+	account.web.cloudIndex = {};
+	const before = new Map(files);
+	requested.length = 0;
+	const ad = emptyCloudResult();
+	await syncClaudeCloud(ctx(), ad);
+	const now = account.web.cloudIndex;
+	expect('adopt: sessions the history does not know are found by session ID and taken over', ad.adopted === known.length && known.length > 0 && known.every((id) => now[id]?.md === keep[id]!.md && now[id]!.json === keep[id]!.json && now[id]!.updated === keep[id]!.updated), JSON.stringify({ adopted: ad.adopted, known, now }));
+	expect('adopt: nothing is fetched, written or saved a second time', ad.newCount === 0 && ad.changedCount === 0 && !ad.restored.length && !requested.some((u) => u.includes('/events')) && files.size === before.size && [...before].every(([p, text]) => files.get(p) === text), JSON.stringify({ new: ad.newCount, changed: ad.changedCount, requested, files: [...files.keys()].filter((p) => !before.has(p)) }));
+	account.web.cloudIndex = keep;
+}
+
+{
 	// Claude Code projects (claude.ai/code/project/chan_…): the project's own conversation and each
 	// thread are cloud sessions missing from the session list; they are found through the project.
 	const CHAN = 'chan_01Waydoo';

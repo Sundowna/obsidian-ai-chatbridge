@@ -6,6 +6,7 @@
 import { redrawDue, redrawnLog, redrawWith } from '../restore';
 import { asNote } from '../prompt-box';
 import { localEntries, relinkMissing } from '../reindex';
+import { adoptedNotice, adoptedPart, savedFinder } from '../adopt';
 import { FileSystemAdapter, TFile } from 'obsidian';
 import type AIChatBridge from '../main';
 import { appendLog } from '../log';
@@ -51,6 +52,8 @@ export interface DesktopSyncResult {
 	restored: string[];
 	/** Saved sessions found by ID in a new place (renamed or moved elsewhere) and relinked. */
 	relinked: number;
+	/** Sessions the history did not know whose notes were in the vault already: taken over (adopt.ts). */
+	adopted?: number;
 	/** Pasted images and files Claude made, copied into the vault. */
 	filesSaved: number;
 	/** Files your file rules left out (file-rules.ts). */
@@ -174,6 +177,8 @@ export async function runDesktopSync(
 			result.relinked += await relinkMissing(app, `${APP_LABEL[which]} sessions`, saved, false);
 		}
 		if (result.relinked) await plugin.saveSettings();
+		const findSavedNote = savedFinder(app);
+		const adoptedBy: Partial<Record<DesktopApp, number>> = {};
 		const todo: Todo[] = [];
 		let codexTitleMap: Map<string, string> | null = null;
 		let codexProjects: CodexProjects | null = null;
@@ -322,7 +327,18 @@ export async function runDesktopSync(
 					continue;
 				}
 				const conf = owner.desktop;
-				const entry = conf.index[session.id];
+				let entry = conf.index[session.id];
+				if (!entry) {
+					// Not in the history, but its note may be in the vault (a backup, a history that did not
+					// travel): taken over by session ID, so it is not saved a second time (adopt.ts).
+					const found = await findSavedNote(session.id);
+					if (found) {
+						const noted = found.props.updated ?? '';
+						entry = conf.index[session.id] = { ...(s.redrawAll ? { redrawn: s.redrawAll } : {}), updated: noted, size: file.size, mtime: file.mtime, source: file.path, md: found.md, ...(found.raw ? { raw: found.raw } : {}), synced: noted, ...(found.versions ? { versions: found.versions } : {}) };
+						result.adopted = (result.adopted ?? 0) + 1;
+						adoptedBy[which] = (adoptedBy[which] ?? 0) + 1;
+					}
+				}
 				if (entry && entry.updated === session.updated) {
 					// Same conversation (only moved, or bookkeeping lines added, such as a new title).
 					Object.assign(entry, { size: file.size, mtime: file.mtime, source: file.path });
@@ -377,6 +393,8 @@ export async function runDesktopSync(
 			await plugin.saveSettings();
 		}
 
+		if (result.adopted) await plugin.saveSettings();
+		for (const which of APPS) adoptedNotice(adoptedBy[which] ?? 0, `${APP_LABEL[which]} sessions`);
 		// Newest first, like the web syncs: a limited run saves what you worked on last.
 		todo.sort((a, b) => b.session.updated.localeCompare(a.session.updated));
 		const limit = s.maxChatsPerRun > 0 ? s.maxChatsPerRun : todo.length;
@@ -447,7 +465,7 @@ export async function runDesktopSync(
 
 async function writeLog(plugin: AIChatBridge, r: DesktopSyncResult): Promise<void> {
 	// Quiet runs (nothing written, nothing wrong) leave no log line.
-	if (!r.written.length && !r.restored.length && !r.relinked && !r.renamed?.length && !r.renameFailed?.length && !r.filesSaved && !r.filesRuledOut && !r.redrawnAll?.length && !r.stopped) return;
+	if (!r.written.length && !r.restored.length && !r.relinked && !r.adopted && !r.renamed?.length && !r.renameFailed?.length && !r.filesSaved && !r.filesRuledOut && !r.redrawnAll?.length && !r.stopped) return;
 	const now = new Date();
 	const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 	const parts = [`Desktop apps: ${r.newCount} new`, `${r.changedCount} changed`, `${r.unchanged} unchanged`];
@@ -459,6 +477,7 @@ async function writeLog(plugin: AIChatBridge, r: DesktopSyncResult): Promise<voi
 	if (r.restored.length) parts.push(`${r.restored.length} restored after deletion: ${r.restored.map((w) => `[[${w}]]`).join(', ')}`);
 	parts.push(...renamedLog(r));
 	if (r.relinked) parts.push(`${r.relinked} found in a new place (renamed or moved elsewhere)`);
+	if (r.adopted) parts.push(adoptedPart(r.adopted));
 	parts.push(...editsLog(r.edits));
 	let line = `- [[${dailyNoteName(now)}]] ${time} – ${parts.join(', ')}`;
 	if (r.written.length) {

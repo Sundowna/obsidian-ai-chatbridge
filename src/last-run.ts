@@ -18,6 +18,8 @@ export interface LastRun {
 	unchanged: number;
 	restored: number;
 	leftForLater: number;
+	/** Chats the history did not know whose notes were in the vault already: taken over, not saved again (adopt.ts). */
+	adopted?: number;
 	/** The stop or error reason, or a short extra (Hermes profiles not found). */
 	note?: string;
 	/** The computer that ran it, when that was another one (see computers/merge.ts). */
@@ -66,11 +68,12 @@ export function when(ms: number, now = Date.now()): string {
 }
 
 /** The counts in words, leaving out what is zero: "3 new, 1 changed, 240 unchanged". */
-export function countsText(r: Pick<LastRun, 'newCount' | 'changedCount' | 'unchanged' | 'restored' | 'leftForLater'>): string {
+export function countsText(r: Pick<LastRun, 'newCount' | 'changedCount' | 'unchanged' | 'restored' | 'leftForLater' | 'adopted'>): string {
 	const parts: string[] = [];
 	if (r.newCount) parts.push(t('lastRun.counts.new', { n: r.newCount.toLocaleString() }));
 	if (r.changedCount) parts.push(t('lastRun.counts.changed', { n: r.changedCount.toLocaleString() }));
 	if (r.restored) parts.push(t('lastRun.counts.restored', { n: r.restored.toLocaleString() }));
+	if (r.adopted) parts.push(t('lastRun.counts.adopted', { n: r.adopted.toLocaleString() }));
 	if (r.leftForLater) parts.push(t('lastRun.counts.leftForLater', { n: r.leftForLater.toLocaleString() }));
 	if (r.unchanged || !parts.length) parts.push(t('lastRun.counts.unchanged', { n: r.unchanged.toLocaleString() }));
 	return parts.join(t('lastRun.counts.separator'));
@@ -124,7 +127,7 @@ export function allText(all: LastAll, runs: Record<string, LastRun>, now = Date.
 	let head = t('lastRun.all.head', { when: when(all.at, now) });
 	if (all.trigger !== 'manual') head = t('lastRun.automatic', { head });
 	if (!parts.length) return { text: t('lastRun.all.nothing', { head }), tone: 'warn' };
-	const counts = countsText({ newCount: sum((r) => r.newCount), changedCount: sum((r) => r.changedCount), unchanged: sum((r) => r.unchanged), restored: sum((r) => r.restored), leftForLater: sum((r) => r.leftForLater) });
+	const counts = countsText({ newCount: sum((r) => r.newCount), changedCount: sum((r) => r.changedCount), unchanged: sum((r) => r.unchanged), restored: sum((r) => r.restored), leftForLater: sum((r) => r.leftForLater), adopted: sum((r) => r.adopted ?? 0) });
 	const sentences = [t('lastRun.all.result', { head, counts })];
 	if (all.stopped) sentences.push(t('lastRun.all.stopped'));
 	if (problems.length) sentences.push(t('lastRun.all.problems', { count: problems.length, labels: problems.map((r) => r.label).join(', ') }));

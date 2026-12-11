@@ -7,10 +7,19 @@
 import { normalizeSettings } from '../src/migrate';
 import { DEFAULT_SETTINGS, type Settings } from '../src/settings';
 import { accountKey, hasMachinePart, isUnsplit, joinSaved, machinePart, machinePaths, parseComputerFile, splitSettings, STORAGE_VERSION, withoutMachinePart, type ComputerFile } from '../src/computers/split';
-import { mergeIndex, mergeOthers, mergeRuns, pickEntry } from '../src/computers/merge';
-import { ABANDONED_AFTER_MS, busyElsewhere, busyText, idleMarker, parseBusy, runningMarker } from '../src/computers/busy';
+import { mergeIndex, mergeOthers, mergeRuns, pickEntry, syncedLastHere } from '../src/computers/merge';
+import { ABANDONED_AFTER_MS, anyBusyElsewhere, busyElsewhere, busyText, idleMarker, parseBusy, runningMarker } from '../src/computers/busy';
+import { computerName, setComputerName } from '../src/computer';
+import { DEVICE_KEY } from '../src/computers/store';
+import { Arrivals, ARRIVING_FILES, MAX_WAIT_MS, QUIET_MS } from '../src/computers/arrivals';
+import { isConflictCopy, preferOriginal } from '../src/conflict-copies';
+import { adoptFiles, noteProps, sameMoment, sameSaved } from '../src/adopt';
+import { refreshIndex, reindexText, vaultLookup } from '../src/reindex';
+import { lookupParts } from './fake-vault';
+import { appendLog, logPathFor, setLogComputer } from '../src/log';
+import { TFile } from 'obsidian';
 import { belongsHere, ComputerStore } from '../src/computers/store';
-import { runText, type LastRun } from '../src/last-run';
+import { countsText, runText, type LastRun } from '../src/last-run';
 import type { IndexEntry } from '../src/types';
 
 let failures = 0;
@@ -166,6 +175,86 @@ function towerSettings(): Settings {
 	expect('busy: the message names the computer and when it began', busyText(m, () => '10:10') === 'Laptop is syncing (since 10:10).');
 }
 
+// --- a sync tool's conflict copies are never the chat's note -----------------------------
+{
+	const copies = [
+		'2026-11-06 Plan (conflict from Laptop 2026-01-31 12-00-00)',
+		'2026-11-06 Plan (# Name clash 2026-11-19 a1B2c3 #)',
+		"2026-11-06 Plan (Walter's conflicted copy 2026-11-19)",
+		'2026-11-06 Plan (conflicted copy 2026-11-19 101010)',
+		'2026-11-06 Plan.sync-conflict-20261119-101010-ABCDEFG',
+	];
+	expect('conflict copies: Proton, Dropbox, Nextcloud and Syncthing names are known', copies.every(isConflictCopy), copies.filter((c) => !isConflictCopy(c)).join(' | '));
+	expect('conflict copies: an ordinary note name is not one', ['2026-11-06 Plan', 'Conflict resolution (notes)', 'Plan (2)', 'Plan (my edits 2026-01-31 1200)', 'a sync-conflict story'].every((n) => !isConflictCopy(n)));
+	expect('conflict copies: of two notes with one chat ID the shorter name is the note (OneDrive, iCloud)', preferOriginal('AI/Plan-LAPTOP.md', 'AI/Plan.md') === 'AI/Plan.md' && preferOriginal('AI/Plan.md', 'AI/Plan 2.md') === 'AI/Plan.md' && preferOriginal('A/x.md', 'B/y.md') === 'A/x.md');
+	const note = (id: string) => `---\nuuid: ${id}\n---\nText\n`;
+	const vaultFiles = new Map<string, string>([
+		['AI/Plan (conflict from Laptop 2026-01-31 12-00-00).md', note('c-1')],
+		['AI/Plan-LAPTOP.md', note('c-1')],
+		['AI/Plan.md', note('c-1')],
+		['AI/Plan (my edits 2026-01-31 1200).md', note('c-1')],
+		['AI/Only copy (conflicted copy 2026-11-19).md', note('c-2')],
+	]);
+	const parts = lookupParts(vaultFiles);
+	const app = { vault: { getFiles: parts.getFiles, getAbstractFileByPath: (p: string) => (vaultFiles.has(p) ? new TFile(p, { size: 1 }) : null) }, metadataCache: parts.metadataCache } as never;
+	const look = vaultLookup(app);
+	expect('conflict copies: the look-up by chat ID takes the note, never a copy', look.transcriptOf('c-1') === 'AI/Plan.md' && look.transcriptOf('c-2') === null && look.conflictCopies?.length === 2, JSON.stringify({ one: look.transcriptOf('c-1'), two: look.transcriptOf('c-2'), copies: look.conflictCopies }));
+	const s0 = normalizeSettings({}).settings;
+	const r = refreshIndex(app, s0);
+	expect('conflict copies: Refresh index counts and names them', r.copies === 2 && reindexText(r).includes('Conflict copies of chat notes left by a sync tool: 2'), reindexText(r));
+	expect('conflict copies: none found, the result reads as before', !reindexText({ checked: 3, relinked: 0, missing: 0 }).includes('Conflict'));
+	expect('result: adopted chats are named in the counts', countsText({ newCount: 0, changedCount: 0, unchanged: 5, restored: 0, leftForLater: 0, adopted: 12 }).includes('12 taken over') && !countsText({ newCount: 1, changedCount: 0, unchanged: 5, restored: 0, leftForLater: 0 }).includes('taken over'));
+}
+
+// --- saved files of a chat taken over from the vault ------------------------------------
+void (async () => {
+	const disk = new Map<string, Uint8Array>([
+		['C/Attachments/Chat/pic.png', new Uint8Array([1, 2, 3])],
+		['C/Attachments/Chat/pic (2).png', new Uint8Array([4, 5, 6])],
+		['C/Artifacts/Chat/report.md', new Uint8Array([7])],
+	]);
+	const app = { vault: {
+		getAbstractFileByPath: (p: string) => (disk.has(p) ? new TFile(p, { size: disk.get(p)!.byteLength }) : null),
+		readBinary: async (f: { path: string }) => disk.get(f.path)!.buffer.slice(0),
+	} } as never;
+	expect('adopt files: the same bytes under the same name are found, no second copy', (await sameSaved(app, 'C/Attachments/Chat', 'pic.png', new Uint8Array([1, 2, 3]).buffer)) === 'C/Attachments/Chat/pic.png');
+	expect('adopt files: the second file of that name is found as "(2)"', (await sameSaved(app, 'C/Attachments/Chat', 'pic.png', new Uint8Array([4, 5, 6]).buffer)) === 'C/Attachments/Chat/pic (2).png');
+	expect('adopt files: other bytes, or no file of that name: saved as new', (await sameSaved(app, 'C/Attachments/Chat', 'pic.png', new Uint8Array([9, 9, 9]).buffer)) === null && (await sameSaved(app, 'C/Attachments/Chat', 'other.png', new Uint8Array([1, 2, 3]).buffer)) === null);
+	const index: Record<string, string> = { known: 'C/Artifacts/Chat/report.md' };
+	const n = adoptFiles(app, index, [{ id: 'a', name: 'pic.png' }, { id: 'b', name: 'pic.png' }, { id: 'c', name: 'gone.txt' }, { id: 'known', name: 'report.md' }, { id: 'd', name: 'report.md' }], ['C/Artifacts/Chat', 'C/Attachments/Chat']);
+	expect('adopt files: files are found by name, two of one name in the order they were saved, none claimed twice', n === 2 && index.a === 'C/Attachments/Chat/pic.png' && index.b === 'C/Attachments/Chat/pic (2).png' && index.c === undefined && index.d === undefined && index.known === 'C/Artifacts/Chat/report.md', JSON.stringify(index));
+	expect('adopt: the same moment is the same, however it is written', sameMoment('2026-11-06T10:00:00Z', '2026-11-06T10:00:00.000Z') && sameMoment('2026-11-06T10:00:00.000Z', '2026-11-06T10:00:00.400Z', 1000) && !sameMoment('2026-11-06T10:00:00Z', '2026-11-06T10:00:01Z') && !sameMoment(undefined, '2026-11-06T10:00:00Z') && !sameMoment('x', 'y'));
+	expect('adopt: a note\'s properties are read as written', JSON.stringify(noteProps('---\nuuid: abc\nupdated: 2026-11-06T10:00:00Z\ntitle: "A: \\"b\\""\nearlier_raw:\n  - "[[x]]"\n---\nText')) === JSON.stringify({ uuid: 'abc', updated: '2026-11-06T10:00:00Z', title: 'A: "b"' }) && Object.keys(noteProps('no properties')).length === 0, JSON.stringify(noteProps('---\nuuid: abc\ntitle: "A: \\"b\\""\n---\n')));
+})();
+
+// --- a shared note has one writer at a time ---------------------------------------------
+{
+	const mine = { at: 200, label: 'claude.ai', outcome: 'ok' } as unknown as LastRun;
+	const theirs = { at: 300, label: 'ChatGPT', outcome: 'ok', device: 'Laptop' } as unknown as LastRun;
+	expect('upkeep: no run yet, or the newest run was here: this computer keeps the shared note', syncedLastHere({}) && syncedLastHere({ a: mine }) && syncedLastHere({ a: { ...theirs, at: 100 }, b: mine }));
+	expect('upkeep: another computer synced last: the timed upkeep is left to it', !syncedLastHere({ a: mine, b: theirs }));
+}
+
+// --- a quiet vault before an automatic sync ---------------------------------------------
+{
+	const a = new Arrivals();
+	const t0 = 1_000_000;
+	expect('arrivals: an untouched vault is quiet', a.waitMs(t0) === 0);
+	a.note('Notes/typing.md', t0);
+	a.note('Notes/typing.md', t0 + 500);
+	a.note('Notes/typing.md', t0 + 900);
+	expect('arrivals: you typing in one note is not a delivery', a.waitMs(t0 + 1000) === 0);
+	a.note('AI Chats/a.md', t0 + 1000);
+	a.note('AI Chats/b.md', t0 + 2000);
+	expect('arrivals: three different files changing = files are arriving, wait until 20 s after the last one', a.waitMs(t0 + 3000) === QUIET_MS - 1000 && ARRIVING_FILES === 3);
+	a.note('AI Chats/c.json', t0 + 10_000);
+	expect('arrivals: each new file moves the wait on', a.waitMs(t0 + 10_000) === QUIET_MS);
+	expect('arrivals: 20 s without a change and the vault is quiet again', a.waitMs(t0 + 10_000 + QUIET_MS) === 0 && a.waitMs(t0 + 10_000 + QUIET_MS + 1) === 0);
+	a.note('Notes/later.md', t0 + 100_000);
+	expect('arrivals: old changes are forgotten, one new file is not a delivery', a.waitMs(t0 + 100_001) === 0);
+	expect('arrivals: the automatic sync never waits longer than five minutes', MAX_WAIT_MS === 300_000);
+}
+
 // --- the store, over a fake plugin folder ----------------------------------------------
 async function store() {
 	const files = new Map<string, string>();
@@ -252,6 +341,76 @@ async function store() {
 	expect('store: but it blocks the tower', (await st3.busyElsewhere())?.device === name);
 	await st.markIdle();
 	expect('store: after the sync it blocks nobody', (await st3.busyElsewhere()) === null);
+
+	// One writer per file: each computer has its own marker; the old shared file is read, never written.
+	writes.length = 0;
+	await st.markRunning(Date.now());
+	await st3.markRunning(Date.now());
+	expect('busy: each computer writes only its own marker file', writes.join() === `P/busy/${name}.json,P/busy/Tower.json` && !files.has('P/sync-busy.json'), writes.join());
+	expect('busy: two computers syncing at once see each other', (await st.busyElsewhere())?.device === 'Tower' && (await st3.busyElsewhere())?.device === name);
+	await st.markIdle();
+	await st3.markIdle();
+	files.set('P/sync-busy.json', JSON.stringify(runningMarker('Old laptop', Date.now(), Date.now())));
+	expect('busy: an older build\'s shared marker still blocks', (await st.busyElsewhere())?.device === 'Old laptop');
+	files.set('P/busy/Laptop (conflict from Tower 2026-01-31 12-00-00).json', JSON.stringify(runningMarker('Laptop', Date.now(), Date.now() + 1000)));
+	expect('busy: a sync tool\'s clash copy of a marker is read too, the latest sign of life wins', (await st.busyElsewhere())?.device === 'Laptop');
+	files.delete('P/sync-busy.json');
+	files.delete('P/busy/Laptop (conflict from Tower 2026-01-31 12-00-00).json');
+	expect('busy: anyBusyElsewhere ignores idle, abandoned and our own markers', anyBusyElsewhere([null, idleMarker('A', Date.now()), runningMarker('Me', Date.now(), Date.now()), runningMarker('B', 0, 0)], 'Me', Date.now()) === null);
+
+	// One writer per file: with several computers on one vault each has a log note of its own.
+	expect('log: one computer writes the log note as set', logPathFor('AI Chats/_ai-chatbridge-log.md', undefined) === 'AI Chats/_ai-chatbridge-log.md');
+	expect('log: several computers each write "<log> (<computer>).md" beside it', logPathFor('AI Chats/_ai-chatbridge-log.md', 'Tower') === 'AI Chats/_ai-chatbridge-log (Tower).md' && logPathFor('log', 'Tower') === 'log (Tower)' && logPathFor('a.b/log', 'T') === 'a.b/log (T)');
+	await st.others();
+	expect('log: the store knows whether another computer shares this vault', st.shared === true && (await (async () => { const alone = new ComputerStore(() => ({ ...adapter, list: async () => ({ files: [], folders: [] }) }) as never, () => 'P'); await alone.others(); return alone.shared; })()) === false);
+	{
+		const notes = new Map<string, string>();
+		const app = { vault: {
+			getAbstractFileByPath: (p: string) => (notes.has(p) ? new TFile(p, { size: 1 }) : null),
+			create: async (p: string, d: string) => void notes.set(p, d),
+			createFolder: async () => undefined,
+			process: async (f: { path: string }, fn: (d: string) => string) => void notes.set(f.path, fn(notes.get(f.path) ?? '')),
+		}, fileManager: { processFrontMatter: async () => undefined } } as never;
+		await appendLog(app, 'Logs/log.md', '- alone', new Date(2026, 11, 11));
+		setLogComputer('Tower');
+		await appendLog(app, 'Logs/log.md', '- from the tower', new Date(2026, 11, 11));
+		setLogComputer(undefined);
+		expect('log: this computer\'s lines go to its own note, the shared one is left alone', notes.get('Logs/log.md')!.includes('- alone') && !notes.get('Logs/log.md')!.includes('tower') && (notes.get('Logs/log (Tower).md') ?? '').includes('- from the tower'), [...notes.keys()].join());
+	}
+
+	// A device keeps its name for this vault (Obsidian's local storage), whatever the computer is called later.
+	const local = new Map<string, unknown>();
+	const storage = { load: (k: string) => local.get(k) ?? null, save: (k: string, v: unknown) => void local.set(k, v) };
+	const fresh = new ComputerStore(() => adapter as never, () => 'P');
+	await fresh.identify(storage, undefined, 'Studio');
+	const keptId = (local.get(DEVICE_KEY) as { name: string; id: string }).id;
+	expect('device: the first start keeps the name and a device ID on this device', fresh.here === 'Studio' && (local.get(DEVICE_KEY) as { name: string }).name === 'Studio' && !!keptId);
+	const sFresh = normalizeSettings((await fresh.load(dataJson)).raw).settings;
+	sFresh.claude[0]!.web.index.fromStudio = entry('S.md', '2026-11-20T00:00:00Z');
+	await fresh.save(sFresh, saveData);
+	expect('device: its file carries the device ID', parseComputerFile(files.get('P/computers/Studio.json')!)?.device === keptId);
+	// The computer is renamed in its system settings: the kept name stays, the history is not orphaned.
+	const later = new ComputerStore(() => adapter as never, () => 'P');
+	await later.identify(storage, undefined, 'Renamed-PC');
+	expect('device: after the computer is renamed, the kept name and file stay', later.here === 'Studio' && computerName() === 'Studio' && normalizeSettings((await later.load(dataJson)).raw).settings.claude[0]!.web.index.fromStudio !== undefined);
+	// A second computer with the same network name: told apart by the device ID, it becomes "Studio 2".
+	const local2 = new Map<string, unknown>();
+	const twin = new ComputerStore(() => adapter as never, () => 'P');
+	setComputerName(undefined);
+	const host = computerName();
+	files.set(`P/computers/${host}.json`, JSON.stringify({ ...splitSettings(towerSettings(), host).local, device: 'someone-else' }));
+	await twin.identify({ load: (k) => local2.get(k) ?? null, save: (k, v) => void local2.set(k, v) });
+	expect('device: a second computer of the same name gets its own name and file', twin.here === `${host} 2` && (local2.get(DEVICE_KEY) as { name: string }).name === `${host} 2`, twin.here);
+	// A file from before device IDs with this computer's own folders is taken as ours.
+	const local3 = new Map<string, unknown>();
+	const old = new ComputerStore(() => adapter as never, () => 'P');
+	files.set(`P/computers/${host}.json`, JSON.stringify(splitSettings(towerSettings(), host).local));
+	await old.identify({ load: (k) => local3.get(k) ?? null, save: (k, v) => void local3.set(k, v) }, () => true);
+	expect('device: a file from before device IDs that belongs here is kept', old.here === host);
+	const notOurs = new ComputerStore(() => adapter as never, () => 'P');
+	await notOurs.identify({ load: () => null, save: () => undefined }, () => false);
+	expect('device: a file from before device IDs with another computer\'s folders is left to that computer', notOurs.here === `${host} 2`, notOurs.here);
+	setComputerName(undefined);
 }
 
 void store().then(() => {

@@ -5,6 +5,7 @@
 import { App, TFile } from 'obsidian';
 import { KIND_FOLDER, numbered, safeFileName } from '../files';
 import { createNew, ensureFolder, findFile, freeFileName } from '../vaultio';
+import { sameSaved } from '../adopt';
 import type { SessionFile } from './session-files';
 import { claudeHome, sameOrUnder, type DesktopFs } from './scan';
 import type { DesktopSession } from './types';
@@ -115,7 +116,15 @@ export async function saveSessionFiles(
 			}
 		}
 		const got = await bytesOf(ctx, f);
-		if (!got) continue;
+		if (!got) {
+			// Gone from this computer, and the history does not know the copy saved earlier (a session
+			// taken over from a backup, adopt.ts): the file of that name in the session's folder is it.
+			if (!previous[f.key]) {
+				const kept = findFile(app, `${folder}/${KIND_FOLDER[f.kind]}/${stem}/${safeFileName(f.name)}`);
+				if (kept instanceof TFile) out.files[f.key] = kept.path;
+			}
+			continue;
+		}
 		const { bytes } = got;
 		if (ctx.rules && !got.fromText && ruledOut(ctx.rules, { name: f.name, sizeBytes: bytes.byteLength, bytes: new Uint8Array(bytes.slice(0, 16)) })) {
 			leaveOut();
@@ -128,6 +137,13 @@ export async function saveSessionFiles(
 			continue;
 		}
 		const dir = `${folder}/${KIND_FOLDER[f.kind]}/${stem}`;
+		// In the vault already without the history knowing it (a session taken over from a backup
+		// or another computer, adopt.ts): linked, no second copy.
+		const there = await sameSaved(app, dir, safeFileName(f.name), bytes);
+		if (there) {
+			out.files[f.key] = there;
+			continue;
+		}
 		await ensureFolder(app, dir);
 		const path = `${dir}/${freeFileName(app, dir, safeFileName(f.name), numbered)}`;
 		await createNew(app, path, bytes);

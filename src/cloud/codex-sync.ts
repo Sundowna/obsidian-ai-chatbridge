@@ -9,6 +9,7 @@ import { asNote } from '../prompt-box';
 import { TFile, type App } from 'obsidian';
 import { StopError } from '../api';
 import { relinkMissing, webEntries } from '../reindex';
+import { adoptSaved } from '../adopt';
 import { baseName, tagAccount } from '../naming';
 import type { ProgressFn } from '../progress';
 import { masterRaw, mirrorRaw, rawBase, rawLink } from '../raw-folders';
@@ -135,6 +136,20 @@ export async function syncCodexCloud(c: CodexCloudContext, r: CloudSyncResult): 
 
 	const tasks = await listTasks(c);
 	r.listed = tasks.length;
+
+	// Tasks the history does not know but the vault holds: taken over by task ID (adopt.ts). The
+	// saved raw file says which version it is, so an unchanged task is not fetched again.
+	r.adopted = (await adoptSaved<CloudIndexEntry>(app, 'Codex cloud tasks', index, tasks.map((x) => x.id), async (found) => {
+		if (!found.raw) return null;
+		let version = '';
+		try {
+			version = versionOf(parseCodexRaw(await app.vault.adapter.read(found.raw)).task);
+		} catch {
+			// An unreadable raw file: the task is fetched again and written into its own note.
+		}
+		return { updated: version, md: found.md, json: found.raw, synced: version, ...(found.versions ? { versions: found.versions } : {}) };
+	}, c.settings.redrawAll)).length;
+	if (r.adopted) await c.save();
 
 	// Before anything is written: missing tasks are looked for by ID and relinked; many still
 	// missing means a wrong sync history or a vault still syncing, not deletions.

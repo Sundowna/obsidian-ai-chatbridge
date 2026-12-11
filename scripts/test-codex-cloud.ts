@@ -407,6 +407,22 @@ expect('follow-up: kept version has only the first prompt', (files.get(keptRaw) 
 	threads = [thread(DONE, T0 + 86400)];
 }
 
+{
+	// Adopt (adopt.ts): the notes are in the vault, the history is empty (a backup copied into a
+	// vault, a new computer, a history file that did not travel): taken over by task ID.
+	const keep = account.web.codexCloudIndex!;
+	const known = Object.keys(keep).filter((id) => keep[id]!.md && files.has(keep[id]!.md) && files.has(keep[id]!.json));
+	account.web.codexCloudIndex = {};
+	const before = new Map(files);
+	calls.length = 0;
+	const ad = emptyCloudResult();
+	await syncCodexCloud(ctx(), ad);
+	const now = account.web.codexCloudIndex;
+	expect('adopt: Codex cloud tasks the history does not know are found by task ID and taken over', ad.adopted === known.length && known.length > 0 && known.every((id) => now[id]?.md === keep[id]!.md && now[id]!.json === keep[id]!.json && now[id]!.updated === keep[id]!.updated), JSON.stringify({ adopted: ad.adopted, known, now }));
+	expect('adopt: Codex cloud, nothing is fetched, written or saved a second time', ad.newCount === 0 && ad.changedCount === 0 && !ad.restored.length && !calls.some((c) => c.method === 'thread/turns/list') && files.size === before.size && [...before].every(([p, text]) => files.get(p) === text), JSON.stringify({ new: ad.newCount, changed: ad.changedCount, calls: calls.map((c) => c.method), files: [...files.keys()].filter((p) => !before.has(p)) }));
+	account.web.codexCloudIndex = keep;
+}
+
 // Idle in the list, but the newest turn still runs: wait.
 turnsOf[DONE] = [t1, t2, { ...turn(T0 + 90000, 'One more thing', ''), status: 'inProgress' }];
 threads = [thread(DONE, T0 + 90000)];

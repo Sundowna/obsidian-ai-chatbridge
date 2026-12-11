@@ -192,6 +192,22 @@ async function saveLoop() {
 	}
 	expect('relink: ten of twelve moved to another folder are all found, the guard does not stop, nothing saved twice', !movedStop && rm.relinked === 10 && !rm.restored.length && !reads.length && vaultSize() === settled && movedAway.every((e) => e.md.startsWith('Elsewhere/')), movedStop || JSON.stringify(rm));
 
+	{
+		// Adopt (adopt.ts): the same twelve chats are in the vault, but the history is empty (a backup
+		// copied into a vault, a new computer, a history file that did not travel with the vault).
+		const fresh = structuredClone(account);
+		fresh.web.index = {};
+		const before = new Map(files);
+		const ad = await run(relItems, fresh);
+		expect('adopt: chats the history does not know are found by chat ID and taken over, none read or saved again', ad.adopted === 12 && ad.newCount === 0 && ad.changedCount === 0 && !ad.restored.length && !reads.length && vaultSize() === settled && relItems.every((it) => fresh.web.index[it.uuid]?.md === rel.web.index[it.uuid]!.md && fresh.web.index[it.uuid]!.json === rel.web.index[it.uuid]!.json) && [...before].every(([p, text]) => p === settings.logPath || files.get(p) === text), JSON.stringify({ ...ad, reads }));
+		await writeLog(plugin, fresh, ad);
+		expect('adopt: the sync log line counts them', (files.get(settings.logPath) ?? '').includes('12 already in this vault (taken over, not saved again)'), (files.get(settings.logPath) ?? '').slice(-300));
+		const again = await run(relItems, fresh);
+		expect('adopt: the next sync has nothing to adopt', !again.adopted && again.unchanged === 12 && !reads.length);
+		for (const [p, text] of before) files.set(p, text);
+		for (const p of [...files.keys()]) if (!before.has(p)) files.delete(p);
+	}
+
 	// Safety stop: many saved chats missing stops before anything is read or written.
 	const many: ListItem[] = Array.from({ length: 12 }, (_, i) => ({ uuid: `M${i}`, name: `Many ${i}`, created_at: day(i + 1), updated_at: day(i + 1) }));
 	const other = structuredClone(account);
