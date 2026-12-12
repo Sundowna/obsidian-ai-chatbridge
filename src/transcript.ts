@@ -3,8 +3,9 @@
 import type { Chat, ChatMessage, ContentBlock, FileRef } from './types';
 import { localDateTime, modelProperty } from './naming';
 import { fitsInline, PASTE_PREVIEW_LINES, pastedLines, pastedText, type PastedText, type PasteMode } from './files';
-import { cleanSources, displayStep, galleryLine, isWidgetStep, label, madeDocument, resultItems, sentFileIds, sourcesCallout, webStepSources, widgetFormat, widgetKey, type WebSource } from './tool-content';
+import { chatArtifacts, cleanSources, displayStep, galleryLine, isArtifactStep, isWidgetStep, label, madeDocument, resultItems, sentFileIds, sourcesCallout, webStepSources, widgetFormat, widgetKey, type WebSource } from './tool-content';
 import { noteText } from './note-text';
+import type { ChatArtifact } from './tool-content';
 
 const ROOT_PARENT = '00000000-0000-4000-8000-000000000000';
 
@@ -148,7 +149,14 @@ function attachmentLines(list: FileRef[] | undefined, filePaths: Map<string, str
  * What a tool step shows in the chat (issue #119): a widget, pictures a tool returned, an image
  * search. Null when it shows nothing beyond the tool-step count.
  */
-function shownByTool(b: ContentBlock, filePaths: Map<string, string>, listed: Set<string>): string[] {
+function shownByTool(b: ContentBlock, filePaths: Map<string, string>, listed: Set<string>, artifacts: Map<string, ChatArtifact>): string[] {
+	if (isArtifactStep(b)) {
+		// An artifact written into the chat: its saved file (the latest version), linked at each of its steps.
+		const a = artifacts.get(String((b.input as Record<string, unknown>).id));
+		const path = a ? filePaths.get(a.key) : undefined;
+		if (!a || !path) return [a ? `*[artifact "${label(a.title, 'Artifact')}" – not saved]*` : '*[artifact – not saved]*'];
+		return [a.isImage ? `![[${path}]]` : `📎 [[${path}|${label(a.title, 'Artifact')}]]`];
+	}
 	if (isWidgetStep(b)) {
 		const input = b.input as Record<string, unknown>;
 		const title = label(input.title, 'Widget');
@@ -206,7 +214,7 @@ function sentFiles(b: ContentBlock, results: Map<string, ContentBlock>, filePath
 	});
 }
 
-function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: PasteMode, showReasoning = false, extraPaths: string[] = []): string {
+function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: PasteMode, showReasoning = false, extraPaths: string[] = [], artifacts = new Map<string, ChatArtifact>()): string {
 	const out: string[] = [];
 	let tools = 0; // consecutive tool steps, merged into one line
 	let sources: WebSource[] = []; // web sources of those steps
@@ -223,7 +231,7 @@ function messageBody(m: ChatMessage, filePaths: Map<string, string>, mode: Paste
 	if (Array.isArray(m.content) && m.content.length > 0) {
 		for (const b of m.content) {
 			for (const s of sourcesOf(b, calls)) if (!sources.some((x) => x.url === s.url)) sources.push(s);
-			const shown = [...shownByTool(b, filePaths, listed), ...sentFiles(b, results, filePaths, extraPaths)];
+			const shown = [...shownByTool(b, filePaths, listed, artifacts), ...sentFiles(b, results, filePaths, extraPaths)];
 			const doc = madeDocument(b, results.get(String(b.id)));
 			if (doc && !docs.has(doc.url)) {
 				docs.add(doc.url);
@@ -295,6 +303,7 @@ export function renderTranscript(chat: Chat, meta: TranscriptMeta): string {
 	fm.push(`raw: ${y(`[[${meta.jsonFileName}]]`)}`, 'unread: true', '---', '');
 
 	const { messages, hasOtherBranches } = activeBranch(chat);
+	const artifacts = chatArtifacts(chat);
 	const body: string[] = [];
 	if (hasOtherBranches) {
 		body.push(
@@ -304,7 +313,7 @@ export function renderTranscript(chat: Chat, meta: TranscriptMeta): string {
 	}
 	for (const m of messages) {
 		const when = m.created_at ? ` · ${localDateTime(m.created_at)}` : '';
-		body.push(`## ${speaker(m.sender)}${when}`, '', messageBody(m, meta.filePaths ?? new Map<string, string>(), meta.pasteMode ?? 'file', meta.showReasoning === true, (meta.extraFiles ?? []).map((f) => f.path)), '');
+		body.push(`## ${speaker(m.sender)}${when}`, '', messageBody(m, meta.filePaths ?? new Map<string, string>(), meta.pasteMode ?? 'file', meta.showReasoning === true, (meta.extraFiles ?? []).map((f) => f.path), artifacts), '');
 	}
 	if (meta.extraFiles?.length) {
 		body.push('## Files', '');

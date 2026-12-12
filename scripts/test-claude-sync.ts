@@ -326,7 +326,7 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		expect('adopt: a note that reads as this version draws it gets its fingerprint (no "(my edits …)" copy later)', e.noteHash === noteHash(textBefore), String(e.noteHash));
 		// Added by audit 2026-12-11: what else the take-over remembers, so nothing is fetched or redrawn for it later.
 		expect('adopt: its earlier version comes back from the note\'s earlier_raw link', (e.versions ?? []).length > 0 && (e.versions ?? []).every((v) => v.files.length > 0 && v.files.every((p) => files.has(p))) && (e.versions ?? []).length === (keepWeb.index[CHAT]!.versions ?? []).length, JSON.stringify({ now: e.versions, was: keepWeb.index[CHAT]!.versions }));
-		expect('adopt: an untouched note of the listed version needs no files check and none of the one-time redraws', e.outputsChecked === updated && e.pastes === 1 && e.shown === 1 && e.tools === 1, JSON.stringify({ outputsChecked: e.outputsChecked, pastes: e.pastes, shown: e.shown, tools: e.tools }));
+		expect('adopt: an untouched note of the listed version needs no files check and none of the one-time redraws', e.outputsChecked === updated && e.pastes === 1 && e.shown === 2 && e.tools === 1, JSON.stringify({ outputsChecked: e.outputsChecked, pastes: e.pastes, shown: e.shown, tools: e.tools }));
 		expect('adopt: counted as unchanged and named in the log', a.unchanged >= 1 && (files.get('log.md') ?? '').includes('1 already in this vault (taken over, not saved again)'), (files.get('log.md') ?? '').split('\n').pop());
 		const again = await runSync(plugin, account);
 		expect('adopt: the next sync has nothing to adopt', !again.stopped && !again.adopted && again.newCount + again.changedCount === 0);
@@ -849,6 +849,17 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 				{ type: 'tool_use', id: 't4', name: 'Bash', input: { command: 'cat big.log' } },
 				{ type: 'tool_result', tool_use_id: 't4', name: 'Bash', content: [{ type: 'text', text: LONG119 }, { type: 'map_card', place: 'Orchard' }] },
 				{ type: 'text', text: 'Done.' },
+			] },
+			// claude.ai's own artifacts tool (a research report, a document, code): the content sits in the step.
+			{ uuid: 'a120', sender: 'assistant', text: '', created_at: '2026-11-06T09:05:00Z', content: [
+				{ type: 'text', text: 'Here is the report.' },
+				{ type: 'tool_use', id: 'ar1', name: 'artifacts', input: { command: 'create', id: 'report-1', type: 'text/markdown', title: 'Apple report: [2026]', content: '# Apples\n\nRed and green.\n', md_citations: [] } },
+				{ type: 'tool_result', tool_use_id: 'ar1', name: 'artifacts', content: [{ type: 'text', text: 'OK' }] },
+				{ type: 'tool_use', id: 'ar2', name: 'artifacts', input: { command: 'update', id: 'report-1', old_str: 'Red and green.', new_str: 'Red, green and yellow.' } },
+				{ type: 'tool_use', id: 'ar3', name: 'artifacts', input: { command: 'create', id: 'code-1', type: 'application/vnd.ant.code', language: 'python', title: 'count.py', content: 'print(1)\n' } },
+				{ type: 'tool_use', id: 'ar4', name: 'artifacts', input: { command: 'create', id: 'pic-1', type: 'image/svg+xml', title: 'Apple drawing', content: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"></svg>' } },
+				{ type: 'tool_use', id: 'ar5', name: 'artifacts', input: { command: 'update', id: 'ghost', old_str: 'a', new_str: 'b' } },
+				{ type: 'text', text: 'All done.' },
 			] }] };
 	};
 	chatBody = shownChat;
@@ -879,14 +890,35 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 	expect('#119: a map is shown as its places, linked; odd ones left out', note119.includes('📍 [Old mill](<https://www.openstreetmap.org/?mlat=-22.5&mlon=17.1#map=16/-22.5/17.1>) – Closed Mondays') && !note119.includes('Nowhere'), note119);
 	expect('#119: link previews and starter tasks are listed', note119.includes('- [A link](<https://link.example/a>) – About \\<b>it\\</b>') && note119.includes('- **Try this** – A first step') && !note119.includes('javascript'), note119);
 	expect('#119: a document Claude made is linked once', note119.split('📄 [My doc](<https://claude.ai/artifact/DOC119>)').length === 2 && !note119.includes('TYPE119'), note119);
+	// An artifact written into the chat (found in the owner's vault 2026-12-12: a research report was only "1 tool step").
+	const report = savedAs('artifact:report-1:2');
+	expect('artifact: a report Claude wrote is saved beside the note as a file, in its latest version', report.endsWith('/Artifacts/2026-11-06 Plan the vault/Apple report- -2026-.md') && files.get(report) === '# Apples\n\nRed, green and yellow.\n', `${report} ${files.get(report)}`);
+	expect('artifact: the note links the report where Claude made and changed it', note119.split(`📎 [[${report}|Apple report: 2026]]`).length === 3 && note119.includes(`Here is the report.\n\n*(1 tool step)*\n\n📎 [[${report}|Apple report: 2026]]\n\n*(1 tool step)*\n\n📎 [[${report}|Apple report: 2026]]`), note119.slice(note119.indexOf('Here is the report.')));
+	expect('artifact: code is saved under its own name, the ending not doubled', savedAs('artifact:code-1:1').endsWith('/count.py') && files.get(savedAs('artifact:code-1:1')) === 'print(1)\n' && note119.includes(`📎 [[${savedAs('artifact:code-1:1')}|count.py]]`), savedAs('artifact:code-1:1'));
+	expect('artifact: an SVG is saved as it is and shown as a picture', savedAs('artifact:pic-1:1').endsWith('/Apple drawing.svg') && (files.get(savedAs('artifact:pic-1:1')) ?? '').startsWith('<svg xmlns=') && note119.includes(`![[${savedAs('artifact:pic-1:1')}]]`), savedAs('artifact:pic-1:1'));
+	expect('artifact: a change to an artifact the chat does not hold is named, nothing is made up', note119.includes('*[artifact – not saved]*') && !Object.keys(account.web.fileIndex).some((k) => k.startsWith('artifact:ghost')), note119.slice(-400));
+	expect('artifact: its steps are still counted, each before what it shows', note119.includes('*(1 tool step)*\n\n*[artifact – not saved]*\n\nAll done.'), note119.slice(-400));
 	// A note drawn before plain chats' widgets were known is redrawn once from its saved file.
 	files.set(e119.md, note119.replace(/!\[\[[^\]]*Plain chat drawing\.svg\]\]/, ''));
 	e119.noteHash = undefined as never;
 	delete e119.shown;
 	const asked119 = chatPaths.length;
 	await runSync(plugin, account);
-	expect('#119: an older note gets its widget from the saved file, no chat request', (files.get(e119.md) ?? '').includes('Plain chat drawing.svg]]') && chatPaths.length === asked119 && e119.shown === 1, String(chatPaths.length - asked119));
+	expect('#119: an older note gets its widget from the saved file, no chat request', (files.get(e119.md) ?? '').includes('Plain chat drawing.svg]]') && chatPaths.length === asked119 && e119.shown === 2, String(chatPaths.length - asked119));
 	expect('#119: a chat read with its tool steps is marked as such', e119.tools === 1);
+	// A note drawn before artifacts were known (marker 1) gets its report once, from the saved file.
+	files.set(e119.md, (files.get(e119.md) ?? '').split(`📎 [[${report}|Apple report: 2026]]`).join('*(1 tool step)*'));
+	files.delete(report);
+	delete account.web.fileIndex['artifact:report-1:2'];
+	e119.noteHash = undefined as never;
+	e119.shown = 1;
+	const askedArt = chatPaths.length;
+	await runSync(plugin, account);
+	expect('artifact: an older note gets its report from the saved file, no chat request', files.get(savedAs('artifact:report-1:2')) === '# Apples\n\nRed, green and yellow.\n' && (files.get(e119.md) ?? '').includes(`📎 [[${savedAs('artifact:report-1:2')}|Apple report: 2026]]`) && chatPaths.length === askedArt && (e119.shown as number) === 2, `${savedAs('artifact:report-1:2')} ${chatPaths.length - askedArt} ${e119.shown}`);
+	const askedArt2 = chatPaths.length;
+	const writesArt = files.get(e119.md);
+	await runSync(plugin, account);
+	expect('artifact: done once, the note is not touched again', chatPaths.length === askedArt2 && files.get(e119.md) === writesArt);
 
 	// A chat saved before #119 holds claude.ai's placeholder: it is read once more, its raw file and
 	// note filled in (no new version, your unread mark kept); a saved chat without tool steps is

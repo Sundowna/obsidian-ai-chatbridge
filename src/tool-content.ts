@@ -7,6 +7,9 @@
 //   tool_result.content[] { type: "knowledge", title, url, metadata { site_name, … } }  web search / fetch sources
 //   tool_result.content[] { type: "text", text }  everything else
 //   tool_use { name: "…show_widget", input { title, widget_code } }  a drawn widget (SVG or HTML)
+// Seen 2026-11-05 (a research report, found missing from its note 2026-12-12):
+//   tool_use { name: "artifacts", input { command: "create", id, type: "text/markdown", title, content, language, md_citations } }
+//   an artifact written into the chat; "rewrite" replaces its content, "update" swaps old_str for new_str
 // Which steps are shown is decided by the kind of result, which stays the same whatever the tool
 // is called; only the widget needs its tool name. Unknown kinds are counted, never guessed.
 
@@ -20,6 +23,74 @@ export const KNOWN_RESULT_KINDS = new Set(['text', 'image', 'image_gallery', 'kn
 
 /** Longest string kept inside a tool step in the raw file; longer ones are cut (Codex keeps 50,000 too). */
 export const RAW_TOOL_TEXT_LIMIT = 50_000;
+
+/** A step of claude.ai's own artifacts tool (a report, a document, code, a drawing written into the chat). */
+export function isArtifactStep(b: ContentBlock): boolean {
+	return b.type === 'tool_use' && b.name === 'artifacts' && str(obj(b.input)?.id) !== '';
+}
+
+/** An artifact as the chat holds it after its last step. */
+export interface ChatArtifact {
+	id: string;
+	title: string;
+	/** Its file name beside the note. */
+	name: string;
+	isImage: boolean;
+	content: string;
+	/** Index key of the saved file; a later version of the artifact gets a new key, so it is saved too. */
+	key: string;
+}
+
+const CODE_ENDINGS: Record<string, string> = { python: 'py', javascript: 'js', typescript: 'ts', jsx: 'jsx', tsx: 'tsx', html: 'html', css: 'css', json: 'json', bash: 'sh', shell: 'sh', sql: 'sql', java: 'java', c: 'c', cpp: 'cpp', csharp: 'cs', go: 'go', rust: 'rs', ruby: 'rb', php: 'php', swift: 'swift', kotlin: 'kt', yaml: 'yml', markdown: 'md', xml: 'xml' };
+
+/** The file ending for an artifact's type (claude.ai's own type names), "txt" when unknown. */
+function artifactEnding(type: string, language: string): string {
+	if (type === 'text/markdown') return 'md';
+	if (type === 'text/html') return 'html';
+	if (type === 'image/svg+xml') return 'svg';
+	if (type === 'application/vnd.ant.mermaid') return 'mmd';
+	if (type === 'application/vnd.ant.react') return 'jsx';
+	return CODE_ENDINGS[language.toLowerCase()] ?? 'txt';
+}
+
+/**
+ * The artifacts written into a chat, each as its last step left it (every branch, in the order
+ * stored). "create" and "rewrite" set the content, "update" swaps one piece of it; a step that
+ * cannot be applied (no content yet, the piece not found) changes nothing. Nothing is guessed.
+ */
+export function chatArtifacts(chat: Chat): Map<string, ChatArtifact> {
+	const state = new Map<string, { title: string; type: string; language: string; content: string; versions: number }>();
+	for (const m of chat.chat_messages) {
+		for (const b of m.content ?? []) {
+			if (!isArtifactStep(b)) continue;
+			const input = obj(b.input)!;
+			const id = str(input.id);
+			const had = state.get(id);
+			let content: string | undefined;
+			if (input.command === 'update') {
+				const from = str(input.old_str);
+				if (had && from && typeof input.new_str === 'string' && had.content.includes(from)) content = had.content.replace(from, () => str(input.new_str));
+			} else if (typeof input.content === 'string') {
+				content = input.content;
+			}
+			if (content === undefined) continue;
+			state.set(id, {
+				title: str(input.title).trim() || had?.title || 'Artifact',
+				type: str(input.type) || had?.type || '',
+				language: str(input.language) || had?.language || '',
+				content,
+				versions: (had?.versions ?? 0) + 1,
+			});
+		}
+	}
+	const out = new Map<string, ChatArtifact>();
+	for (const [id, a] of state) {
+		const ending = artifactEnding(a.type, a.language);
+		const name = a.title.toLowerCase().endsWith(`.${ending}`) ? a.title : `${a.title}.${ending}`;
+		out.set(id, { id, title: a.title, name, isImage: ending === 'svg', content: a.content, key: `artifact:${id}:${a.versions}` });
+	}
+	return out;
+}
 
 /** Width of an image-search picture in the note. */
 export const GALLERY_WIDTH = 240;
@@ -111,8 +182,8 @@ export function resultItems(b: ContentBlock): Record<string, unknown>[] {
 
 /**
  * Files the tool steps show: pictures tools returned (fetched by their file ID, like uploads),
- * pictures in a message that are not in its file list, and widgets (saved from the chat
- * itself, no download). Every branch, each once.
+ * pictures in a message that are not in its file list, widgets and artifacts written into the
+ * chat (both saved from the chat itself, no download). Every branch, each once.
  */
 export function toolFiles(chat: Chat): FileTask[] {
 	const seen = new Set<string>();
@@ -144,6 +215,7 @@ export function toolFiles(chat: Chat): FileTask[] {
 			}
 		}
 	}
+	for (const a of chatArtifacts(chat).values()) out.push({ fileUuid: a.key, name: a.name, kind: 'artifact', isImage: a.isImage, text: a.content });
 	return out;
 }
 
