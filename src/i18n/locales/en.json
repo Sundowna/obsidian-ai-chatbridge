@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "AI memory: no source is turned on. Turn one on in the plugin settings (memory tab).",
 	"main.notice.mobileCannotSync": "A phone or tablet cannot sync by itself yet. Use the sync button to ask your computer.",
 	"main.notice.noneLoggedIn": "{{site}}: none of the accounts is logged in. Log in in the plugin settings.",
+	"main.notice.notesEncrypted": "AI ChatBridge is waiting: the notes in this vault are encrypted right now (Protected Note's file encryption), so nothing is written. Unlock the vault; the automatic sync then carries on by itself.",
 	"main.notice.partFailed": "{{label}} sync failed: {{message}} The other sources still sync.",
 	"main.notice.redrawAsked": "AI ChatBridge: every note is redrawn from its saved raw file at the next sync of its provider. A sync starts now.",
 	"main.notice.retryCanceled": "Pending retry canceled. The cooldown still applies.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "AI Studio keeps your chats and prompts as files in your Google Drive. When on, \"Sync\" on this account and \"Sync all\" also save those.",
 	"settings.web.studio.sync.name": "Sync AI Studio",
 	"settings.web.syncNow": "Sync now",
+	"sync.encrypted.stopped": "\"{{note}}\" is encrypted right now (Protected Note's file encryption), so the sync stopped and left the note as it is. Unlock the vault; the next sync carries on.",
 	"sync.missing.stopped": "{{missing}} of {{saved}} saved {{label}} are not in this vault, so nothing was restored or downloaded again. They were looked for by chat ID, as Refresh index does, and not found. If this vault is still syncing from another device, wait until it is done; otherwise check the folder, then sync again."
 }

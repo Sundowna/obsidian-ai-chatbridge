@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "AI-minne: ingen kilde er slått på. Slå på en i innstillingene for utvidelsen (fanen Minne).",
 	"main.notice.mobileCannotSync": "En telefon eller et nettbrett kan ikke synkronisere selv ennå. Bruk synkroniseringsknappen for å spørre datamaskinen din.",
 	"main.notice.noneLoggedIn": "{{site}}: ingen av kontoene er innlogget. Logg inn i innstillingene for utvidelsen.",
+	"main.notice.notesEncrypted": "AI ChatBridge venter: notatene i dette hvelvet er kryptert akkurat nå (filkrypteringen til Protected Note), så ingenting skrives. Lås opp hvelvet; den automatiske synkroniseringen fortsetter da av seg selv.",
 	"main.notice.partFailed": "Synkronisering av {{label}} mislyktes: {{message}} De andre kildene synkroniseres fortsatt.",
 	"main.notice.redrawAsked": "AI ChatBridge: hvert notat tegnes på nytt fra den lagrede råfilen ved neste synkronisering hos leverandøren. En synkronisering starter nå.",
 	"main.notice.retryCanceled": "Ventende nytt forsøk avbrutt. Ventetiden gjelder fortsatt.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "AI Studio lagrer chattene og promptene dine som filer i Google Disk. Når dette er på, lagrer \"Synkroniser\" på denne kontoen og \"Synkroniser alle\" også disse.",
 	"settings.web.studio.sync.name": "Synkroniser AI Studio",
 	"settings.web.syncNow": "Synkroniser nå",
+	"sync.encrypted.stopped": "«{{note}}» er kryptert akkurat nå (filkrypteringen til Protected Note), så synkroniseringen stoppet og lot notatet være som det er. Lås opp hvelvet; neste synkronisering fortsetter.",
 	"sync.missing.stopped": "{{missing}} av {{saved}} lagrede ({{label}}) finnes ikke i dette hvelvet, så ingenting ble gjenopprettet eller lastet ned på nytt. De ble søkt etter med chat-ID, slik «Oppdater indeks» gjør, og ikke funnet. Hvis hvelvet fortsatt synkroniseres fra en annen enhet, vent til det er ferdig; ellers sjekk mappen og synkroniser på nytt."
 }

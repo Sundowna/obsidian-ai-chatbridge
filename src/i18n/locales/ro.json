@@ -156,6 +156,7 @@
 	"main.notice.memoryOff": "Memorie AI: nicio sursă nu este activată. Activați una în setările modulului (fila Memorie).",
 	"main.notice.mobileCannotSync": "Un telefon sau o tabletă nu poate încă sincroniza singur. Folosiți butonul de sincronizare pentru a-i cere computerului.",
 	"main.notice.noneLoggedIn": "{{site}}: niciun cont nu este autentificat. Autentificați-vă în setările modulului.",
+	"main.notice.notesEncrypted": "AI ChatBridge așteaptă: notițele din acest seif sunt criptate în acest moment (criptarea fișierelor din Protected Note), așa că nu se scrie nimic. Deblocați seiful; sincronizarea automată va continua apoi de la sine.",
 	"main.notice.partFailed": "Sincronizarea {{label}} a eșuat: {{message}} Celelalte surse se sincronizează în continuare.",
 	"main.notice.redrawAsked": "AI ChatBridge: fiecare notă este redesenată din fișierul brut salvat la următoarea sincronizare a furnizorului său. O sincronizare pornește acum.",
 	"main.notice.retryCanceled": "Reîncercarea în așteptare a fost anulată. Pauza rămâne valabilă.",
@@ -871,5 +872,6 @@
 	"settings.web.studio.sync.desc": "AI Studio păstrează conversațiile și prompturile dvs. ca fișiere în Google Drive. Când este activat, \"Sincronizați\" pe acest cont și \"Sincronizați tot\" le salvează și pe acestea.",
 	"settings.web.studio.sync.name": "Sincronizați AI Studio",
 	"settings.web.syncNow": "Sincronizați acum",
+	"sync.encrypted.stopped": "„{{note}}” este criptată în acest moment (criptarea fișierelor din Protected Note), așa că sincronizarea s-a oprit și a lăsat notița așa cum este. Deblocați seiful; următoarea sincronizare va continua.",
 	"sync.missing.stopped": "Elemente salvate ({{label}}) care lipsesc din acest seif: {{missing}} din {{saved}}, așa că nu s-a restaurat și nu s-a descărcat nimic din nou. Au fost căutate după ID-ul conversației, ca la „Reîmprospătați indexul”, și nu au fost găsite. Dacă acest seif încă se sincronizează de pe alt dispozitiv, așteptați să termine; altfel verificați dosarul, apoi sincronizați din nou."
 }

@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "Memória das IAs: nenhuma fonte está ativada. Ative uma nas definições do plugin (separador Memória).",
 	"main.notice.mobileCannotSync": "Um telemóvel ou tablet ainda não consegue sincronizar sozinho. Use o botão de sincronização para pedir ao seu computador.",
 	"main.notice.noneLoggedIn": "{{site}}: nenhuma das contas tem sessão iniciada. Inicie sessão nas definições do plugin.",
+	"main.notice.notesEncrypted": "O AI ChatBridge está a aguardar: as notas deste cofre estão encriptadas neste momento (encriptação de ficheiros do Protected Note), por isso nada é escrito. Desbloqueie o cofre; a sincronização automática continuará por si.",
 	"main.notice.partFailed": "A sincronização de {{label}} falhou: {{message}} As outras fontes continuam a sincronizar.",
 	"main.notice.redrawAsked": "AI ChatBridge: cada nota é redesenhada a partir do seu ficheiro bruto guardado na próxima sincronização do seu fornecedor. Uma sincronização começa agora.",
 	"main.notice.retryCanceled": "Nova tentativa pendente cancelada. O período de espera continua a aplicar-se.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "O AI Studio guarda as suas conversas e prompts como ficheiros no seu Google Drive. Quando ativado, \"Sincronizar\" nesta conta e \"Sincronizar tudo\" também os guardam.",
 	"settings.web.studio.sync.name": "Sincronizar AI Studio",
 	"settings.web.syncNow": "Sincronizar agora",
+	"sync.encrypted.stopped": "\"{{note}}\" está encriptada neste momento (encriptação de ficheiros do Protected Note), por isso a sincronização parou e deixou a nota como está. Desbloqueie o cofre; a próxima sincronização continuará.",
 	"sync.missing.stopped": "{{missing}} de {{saved}} itens guardados ({{label}}) não estão neste cofre, por isso nada foi restaurado nem transferido novamente. Foram procurados pelo ID da conversa, como faz \"Atualizar índice\", e não foram encontrados. Se este cofre ainda estiver a sincronizar a partir de outro dispositivo, aguarde até terminar; caso contrário, verifique a pasta e sincronize novamente."
 }

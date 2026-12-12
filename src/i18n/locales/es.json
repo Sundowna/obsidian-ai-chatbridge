@@ -156,6 +156,7 @@
 	"main.notice.memoryOff": "Memoria de las IA: no hay ninguna fuente activada. Active una en los ajustes del complemento (pestaña «Memoria»).",
 	"main.notice.mobileCannotSync": "Un teléfono o tableta todavía no puede sincronizar por sí solo. Use el botón de sincronización para pedírselo a su ordenador.",
 	"main.notice.noneLoggedIn": "{{site}}: ninguna de las cuentas tiene la sesión iniciada. Inicie sesión en los ajustes del complemento.",
+	"main.notice.notesEncrypted": "AI ChatBridge está esperando: las notas de esta bóveda están cifradas en este momento (cifrado de archivos de Protected Note), así que no se escribe nada. Desbloquee la bóveda; la sincronización automática continuará por sí sola.",
 	"main.notice.partFailed": "Falló la sincronización de {{label}}: {{message}} Las demás fuentes siguen sincronizándose.",
 	"main.notice.redrawAsked": "AI ChatBridge: cada nota se redibuja desde su archivo sin procesar guardado en la próxima sincronización de su proveedor. Ahora empieza una sincronización.",
 	"main.notice.retryCanceled": "Reintento pendiente cancelado. El tiempo de espera sigue vigente.",
@@ -871,5 +872,6 @@
 	"settings.web.studio.sync.desc": "AI Studio guarda sus chats y prompts como archivos en su Google Drive. Si está activado, «Sincronizar» en esta cuenta y «Sincronizar todo» también los guardan.",
 	"settings.web.studio.sync.name": "Sincronizar AI Studio",
 	"settings.web.syncNow": "Sincronizar ahora",
+	"sync.encrypted.stopped": "«{{note}}» está cifrada en este momento (cifrado de archivos de Protected Note), así que la sincronización se detuvo y dejó la nota como está. Desbloquee la bóveda; la próxima sincronización continuará.",
 	"sync.missing.stopped": "{{missing}} de {{saved}} elementos guardados ({{label}}) no están en esta bóveda, así que no se restauró ni se volvió a descargar nada. Se buscaron por ID de chat, como hace «Actualizar índice», y no se encontraron. Si esta bóveda aún se está sincronizando desde otro dispositivo, espere a que termine; si no, revise la carpeta y vuelva a sincronizar."
 }

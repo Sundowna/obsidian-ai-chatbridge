@@ -150,6 +150,7 @@
 	"main.notice.memoryOff": "AI 记忆：没有开启任何来源。请在插件设置中开启一个（记忆选项卡）。",
 	"main.notice.mobileCannotSync": "手机或平板目前还不能自行同步。请使用同步按钮请求你的电脑同步。",
 	"main.notice.noneLoggedIn": "{{site}}：没有任何帐户已登录。请在插件设置中登录。",
+	"main.notice.notesEncrypted": "AI ChatBridge 正在等待：此仓库中的笔记目前已加密（Protected Note 的文件加密），因此不会写入任何内容。请解锁仓库；自动同步之后会自行继续。",
 	"main.notice.partFailed": "{{label}} 同步失败：{{message}} 其他来源仍会继续同步。",
 	"main.notice.redrawAsked": "AI ChatBridge：每个笔记将在其服务商下次同步时从已保存的原始文件重新绘制。现在开始同步。",
 	"main.notice.retryCanceled": "已取消待处理的重试。冷却时间仍然有效。",
@@ -791,5 +792,6 @@
 	"settings.web.studio.sync.desc": "AI Studio 将你的对话和提示作为文件保存在你的 Google Drive 中。开启后，此帐户的“同步”和“全部同步”也会保存这些内容。",
 	"settings.web.studio.sync.name": "同步 AI Studio",
 	"settings.web.syncNow": "立即同步",
+	"sync.encrypted.stopped": "“{{note}}”目前已加密（Protected Note 的文件加密），因此同步已停止，笔记保持原样。请解锁仓库；下次同步会继续。",
 	"sync.missing.stopped": "已保存的{{label}}中，{{saved}} 项里有 {{missing}} 项不在此仓库中，因此没有恢复或重新下载任何内容。已按聊天 ID 查找（与“刷新索引”相同），但未找到。如果此仓库仍在从其他设备同步，请等待完成；否则请检查文件夹，然后重新同步。"
 }

@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "AI-minne: ingen källa är påslagen. Slå på en i tilläggets inställningar (fliken Minne).",
 	"main.notice.mobileCannotSync": "En telefon eller surfplatta kan ännu inte synkronisera själv. Använd synkroniseringsknappen för att be din dator.",
 	"main.notice.noneLoggedIn": "{{site}}: inget av kontona är inloggat. Logga in i tilläggets inställningar.",
+	"main.notice.notesEncrypted": "AI ChatBridge väntar: anteckningarna i det här valvet är krypterade just nu (Protected Notes filkryptering), så inget skrivs. Lås upp valvet; den automatiska synkroniseringen fortsätter sedan av sig själv.",
 	"main.notice.partFailed": "Synkroniseringen av {{label}} misslyckades: {{message}} De andra källorna synkroniseras ändå.",
 	"main.notice.redrawAsked": "AI ChatBridge: varje anteckning ritas om från sin sparade råfil vid nästa synkronisering hos dess leverantör. En synkronisering startar nu.",
 	"main.notice.retryCanceled": "Väntande nytt försök avbrutet. Väntetiden gäller fortfarande.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "AI Studio sparar dina chattar och prompter som filer i din Google Drive. När det är på sparar \"Synkronisera\" på det här kontot och \"Synkronisera alla\" även dem.",
 	"settings.web.studio.sync.name": "Synkronisera AI Studio",
 	"settings.web.syncNow": "Synkronisera nu",
+	"sync.encrypted.stopped": "”{{note}}” är krypterad just nu (Protected Notes filkryptering), så synkroniseringen stoppades och lät anteckningen vara som den är. Lås upp valvet; nästa synkronisering fortsätter.",
 	"sync.missing.stopped": "{{missing}} av {{saved}} sparade ({{label}}) finns inte i det här valvet, så inget återställdes eller laddades ner igen. De söktes efter chatt-ID, som ”Uppdatera index” gör, och hittades inte. Om valvet fortfarande synkroniseras från en annan enhet, vänta tills det är klart; annars kontrollera mappen och synkronisera sedan igen."
 }

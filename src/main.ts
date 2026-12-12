@@ -19,6 +19,7 @@ import { mayStartWhileMergeWaits, MERGE_NOT_STARTED_TEXT, MERGE_NOT_STOPPED_TEXT
 import { MergeModal } from './ui/merge-modal';
 import { runSync } from './sync';
 import { diagnoseActiveChat } from './diagnose';
+import { encryptedNote, stoppedByEncryption } from './encrypted-notes';
 import { testMobileConnection } from './mobile/connection-test';
 import { RemoteSync } from './remote/controller';
 import { ComputerStore } from './computers/store';
@@ -1081,6 +1082,12 @@ export default class AIChatBridge extends Plugin {
 			if (!(await this.untilVaultQuiet())) return;
 			if (this.running) return; // something started while we waited
 		}
+		// Notes another plugin holds encrypted right now (Protected Note, issue #162): nothing is
+		// written into them. Said for a run by hand, and once for the automatic ones.
+		if (opts.folderMove) {
+			if ((await encryptedNote(this.app, this.settings)) !== null) throw new StopError(t('main.notice.notesEncrypted'));
+		} else if (await this.notesEncrypted(trigger === 'manual' || !!opts.merge)) return;
+		if (this.running) return; // something started while we looked
 		// Another computer syncing this vault right now would write the same notes. You may still
 		// go ahead by hand; the automatic sync, a retry and another device's request just wait.
 		const other = await this.computers.busyElsewhere();
@@ -1117,6 +1124,22 @@ export default class AIChatBridge extends Plugin {
 		}
 	}
 
+	private encryptedSaid = false;
+	/**
+	 * True while the vault's notes are encrypted by another plugin (encrypted-notes.ts): no sync,
+	 * merge, folder move or Active Context upkeep runs then. `say`: with a notice every time (a
+	 * run by hand); otherwise the notice comes once, until the notes read as usual again.
+	 */
+	private async notesEncrypted(say: boolean): Promise<boolean> {
+		if ((await encryptedNote(this.app, this.settings)) === null) {
+			this.encryptedSaid = false;
+			return false;
+		}
+		if (say || !this.encryptedSaid) new Notice(t('main.notice.notesEncrypted'), 15_000);
+		this.encryptedSaid = true;
+		return true;
+	}
+
 	/** Once per vault, on a device that syncs (two devices renaming at once would clash). */
 	private async renameSystemFiles(): Promise<void> {
 		if (this.unloaded || Platform.isMobile) return;
@@ -1143,6 +1166,7 @@ export default class AIChatBridge extends Plugin {
 		// Several computers on this vault: the timed upkeep is left to the one that synced last, so
 		// the note is not rewritten by two computers at once. By hand it always runs here.
 		if (!byHand && this.computers.shared && !syncedLastHere(this.settings.lastRuns)) return;
+		if (await this.notesEncrypted(byHand)) return;
 		this.handoffBusy = true;
 		try {
 			const today = localDate(new Date().toISOString());
@@ -1381,6 +1405,7 @@ export default class AIChatBridge extends Plugin {
 			progress.update(...args);
 		};
 		let r;
+		const started = Date.now();
 		try {
 			if ((target.kind === 'claude' || target.kind === 'chatgpt') && hasArchiveToRestore(target)) {
 				try {
@@ -1437,7 +1462,9 @@ export default class AIChatBridge extends Plugin {
 				new Notice(t('main.result.waiting', { label, reason: r.stopped }), 15_000);
 				return false;
 			}
-			this.paused.set(key, label);
+			// The lock came while it ran (encrypted-notes.ts): nothing is wrong with this source, so
+			// the automatic sync takes it up again once the notes read as usual.
+			if (!stoppedByEncryption(started)) this.paused.set(key, label);
 			new Notice(t('main.result.syncStopped', { label, reason: r.stopped }), 15_000);
 			return false;
 		}

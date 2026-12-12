@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "Tekoälyn muisti: yksikään lähde ei ole käytössä. Ota jokin käyttöön lisäosan asetuksissa (Muisti-välilehti).",
 	"main.notice.mobileCannotSync": "Puhelin tai tabletti ei vielä voi synkronoida itse. Pyydä tietokonettasi synkronointipainikkeella.",
 	"main.notice.noneLoggedIn": "{{site}}: millään tilillä ei ole kirjauduttu. Kirjaudu lisäosan asetuksissa.",
+	"main.notice.notesEncrypted": "AI ChatBridge odottaa: tämän holvin muistiinpanot ovat juuri nyt salattuina (Protected Noten tiedostojen salaus), joten mitään ei kirjoiteta. Avaa holvin lukitus; automaattinen synkronointi jatkuu sen jälkeen itsestään.",
 	"main.notice.partFailed": "{{label}} – synkronointi epäonnistui: {{message}} Muut lähteet synkronoidaan silti.",
 	"main.notice.redrawAsked": "AI ChatBridge: jokainen muistiinpano piirretään uudelleen tallennetusta raakatiedostostaan palvelunsa seuraavassa synkronoinnissa. Synkronointi alkaa nyt.",
 	"main.notice.retryCanceled": "Odottava uusi yritys peruttu. Odotusaika on yhä voimassa.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "AI Studio säilyttää keskustelusi ja kehotteesi tiedostoina Google Drivessasi. Kun tämä on päällä, tämän tilin \"Synkronoi\" ja \"Synkronoi kaikki\" tallentavat myös ne.",
 	"settings.web.studio.sync.name": "Synkronoi AI Studio",
 	"settings.web.syncNow": "Synkronoi nyt",
+	"sync.encrypted.stopped": "”{{note}}” on juuri nyt salattu (Protected Noten tiedostojen salaus), joten synkronointi pysähtyi ja jätti muistiinpanon ennalleen. Avaa holvin lukitus; seuraava synkronointi jatkaa.",
 	"sync.missing.stopped": "Tallennetuista kohteista ({{label}}) {{missing}}/{{saved}} puuttuu tästä holvista, joten mitään ei palautettu eikä ladattu uudelleen. Niitä etsittiin chat-ID:n perusteella, kuten ”Päivitä hakemisto” tekee, eikä niitä löytynyt. Jos holvi synkronoituu vielä toiselta laitteelta, odota että se on valmis; muuten tarkista kansio ja synkronoi sitten uudelleen."
 }

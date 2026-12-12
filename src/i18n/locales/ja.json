@@ -150,6 +150,7 @@
 	"main.notice.memoryOff": "AI メモリ：オンになっているソースがありません。プラグイン設定（メモリタブ）でオンにしてください。",
 	"main.notice.mobileCannotSync": "スマートフォンやタブレットはまだ単独で同期できません。同期ボタンを使ってパソコンに依頼してください。",
 	"main.notice.noneLoggedIn": "{{site}}：どのアカウントもログインしていません。プラグイン設定でログインしてください。",
+	"main.notice.notesEncrypted": "AI ChatBridge は待機中です：この保管庫のノートは現在暗号化されているため（Protected Note のファイル暗号化）、何も書き込みません。保管庫のロックを解除してください。自動同期はその後自動的に再開します。",
 	"main.notice.partFailed": "{{label}} の同期に失敗しました：{{message}} 他のソースは引き続き同期されます。",
 	"main.notice.redrawAsked": "AI ChatBridge：各ノートは、プロバイダーの次回の同期で保存済みの生データファイルから再描画されます。今から同期を開始します。",
 	"main.notice.retryCanceled": "保留中の再試行をキャンセルしました。クールダウンは引き続き適用されます。",
@@ -791,5 +792,6 @@
 	"settings.web.studio.sync.desc": "AI Studio はチャットとプロンプトをファイルとして Google Drive に保存しています。オンにすると、このアカウントの「同期」と「すべて同期」でそれらも保存されます。",
 	"settings.web.studio.sync.name": "AI Studio を同期",
 	"settings.web.syncNow": "今すぐ同期",
+	"sync.encrypted.stopped": "「{{note}}」は現在暗号化されているため（Protected Note のファイル暗号化）、同期を停止し、ノートはそのままにしました。保管庫のロックを解除してください。次回の同期で続行します。",
 	"sync.missing.stopped": "保存済みの{{label}} {{saved}} 件のうち {{missing}} 件がこの保管庫にないため、何も復元・再ダウンロードしませんでした。「インデックスを更新」と同じくチャット ID で探しましたが、見つかりませんでした。この保管庫がまだ別のデバイスから同期中なら、完了するまで待ってください。そうでなければフォルダを確認してから、もう一度同期してください。"
 }

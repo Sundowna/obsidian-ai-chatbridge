@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "AI-hukommelse: ingen kilde er slået til. Slå en til i pluginindstillingerne (fanen Hukommelse).",
 	"main.notice.mobileCannotSync": "En telefon eller tablet kan endnu ikke synkronisere selv. Brug synkroniseringsknappen til at spørge din computer.",
 	"main.notice.noneLoggedIn": "{{site}}: ingen af kontiene er logget ind. Log ind i pluginindstillingerne.",
+	"main.notice.notesEncrypted": "AI ChatBridge venter: noterne i denne boks er krypteret lige nu (Protected Notes filkryptering), så der skrives ikke noget. Lås boksen op; den automatiske synkronisering fortsætter så af sig selv.",
 	"main.notice.partFailed": "Synkronisering af {{label}} mislykkedes: {{message}} De andre kilder synkroniseres stadig.",
 	"main.notice.redrawAsked": "AI ChatBridge: hver note tegnes igen ud fra dens gemte rå fil ved næste synkronisering hos dens udbyder. En synkronisering starter nu.",
 	"main.notice.retryCanceled": "Ventende nyt forsøg annulleret. Ventetiden gælder stadig.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "AI Studio gemmer dine chats og prompts som filer i dit Google Drev. Når det er slået til, gemmer \"Synkroniser\" på denne konto og \"Synkroniser alle\" også dem.",
 	"settings.web.studio.sync.name": "Synkroniser AI Studio",
 	"settings.web.syncNow": "Synkroniser nu",
+	"sync.encrypted.stopped": "\"{{note}}\" er krypteret lige nu (Protected Notes filkryptering), så synkroniseringen stoppede og lod noten være, som den er. Lås boksen op; den næste synkronisering fortsætter.",
 	"sync.missing.stopped": "{{missing}} af {{saved}} gemte ({{label}}) findes ikke i denne boks, så intet blev gendannet eller hentet igen. De blev søgt efter chat-ID, ligesom \"Opdater indeks\" gør, og ikke fundet. Hvis boksen stadig synkroniseres fra en anden enhed, så vent til den er færdig; ellers tjek mappen og synkroniser igen."
 }
