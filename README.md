@@ -717,6 +717,8 @@ Tests run offline with made-up samples: `npm run test:gemini`, `test:lumo`, `tes
 4. Push the commit and tag: `git push --follow-tags`
 5. The **Release Obsidian plugin** workflow builds the plugin and creates a draft GitHub release with `main.js`, `manifest.json` and `styles.css`, and this version's changelog as notes. Review it and publish
 
+Without a tag it works too: once a commit with a new version in `manifest.json` is on `main` (a merged pull request), the workflow creates the same draft release for that commit; publishing it creates the tag. A push to `main` whose version already has a tag or a release does nothing.
+
 Or make the release on github.com with a new tag `x.y.z` on `main` and publish it: publishing creates the tag, and the workflow then attaches `main.js`, `manifest.json` and `styles.css` to that release and adds the changelog as notes if it has none
 
 ## Support
