@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **No sync while Protected Note holds the notes encrypted** - with the Protected Note plugin's "File encryption" on, a sync that ran while the vault was locked added its line to the encrypted log note, which Protected Note then could no longer decrypt, and took every encrypted chat note for one you had edited ("(my edits …)" copies). Now no sync, merge, folder move or Active Context upkeep starts while the notes are encrypted; one notice says so, and the automatic sync carries on by itself after you unlock. A lock that comes while a sync is running stops it at the first encrypted note, which stays exactly as it is (#162)
+
 ## 0.65.3 - 2026-12-12
 
 ### Fixed

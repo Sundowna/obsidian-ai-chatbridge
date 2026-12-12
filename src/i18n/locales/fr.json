@@ -156,6 +156,7 @@
 	"main.notice.memoryOff": "Mémoire des IA : aucune source n'est activée. Activez-en une dans les paramètres du module (onglet « Mémoire »).",
 	"main.notice.mobileCannotSync": "Un téléphone ou une tablette ne peut pas encore synchroniser seul. Utilisez le bouton de synchronisation pour le demander à votre ordinateur.",
 	"main.notice.noneLoggedIn": "{{site}} : aucun des comptes n'est connecté. Connectez-vous dans les paramètres du module.",
+	"main.notice.notesEncrypted": "AI ChatBridge attend : les notes de ce coffre sont chiffrées en ce moment (chiffrement des fichiers de Protected Note), donc rien n’est écrit. Déverrouillez le coffre ; la synchronisation automatique reprendra d’elle-même.",
 	"main.notice.partFailed": "Échec de la synchronisation de {{label}} : {{message}} Les autres sources continuent de se synchroniser.",
 	"main.notice.redrawAsked": "AI ChatBridge : chaque note est redessinée à partir de son fichier brut enregistré lors de la prochaine synchronisation de son fournisseur. Une synchronisation démarre maintenant.",
 	"main.notice.retryCanceled": "Nouvelle tentative en attente annulée. Le délai d'attente s'applique toujours.",
@@ -871,5 +872,6 @@
 	"settings.web.studio.sync.desc": "AI Studio conserve vos chats et prompts sous forme de fichiers dans votre Google Drive. Si activé, « Synchroniser » sur ce compte et « Tout synchroniser » les enregistrent aussi.",
 	"settings.web.studio.sync.name": "Synchroniser AI Studio",
 	"settings.web.syncNow": "Synchroniser maintenant",
+	"sync.encrypted.stopped": "« {{note}} » est chiffrée en ce moment (chiffrement des fichiers de Protected Note), donc la synchronisation s’est arrêtée et a laissé la note telle quelle. Déverrouillez le coffre ; la prochaine synchronisation reprendra.",
 	"sync.missing.stopped": "{{missing}} sur {{saved}} éléments enregistrés ({{label}}) ne sont pas dans ce coffre, donc rien n’a été restauré ni retéléchargé. Ils ont été recherchés par ID de conversation, comme le fait « Actualiser l’index », sans être trouvés. Si ce coffre se synchronise encore depuis un autre appareil, attendez la fin ; sinon, vérifiez le dossier, puis synchronisez à nouveau."
 }

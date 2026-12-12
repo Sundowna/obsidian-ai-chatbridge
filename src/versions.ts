@@ -10,6 +10,7 @@ import { localStamp } from './naming';
 import { covers, itemsOfAll } from './raw-items';
 import { asNote, boxPrompts, unboxPrompts } from './prompt-box';
 import { dirOf, rawLink } from './raw-folders';
+import { EncryptedNotesError, isEncryptedText } from './encrypted-notes';
 import type { NoteState, RawVersion } from './types';
 import { createNew, ensureFolder, findFile, writeOver } from './vaultio';
 
@@ -283,6 +284,8 @@ export async function writeNote(app: App, mdPath: string, transcript: string, o:
 		return { hash: noteHash(md), outcome: 'created' };
 	}
 	const current = await app.vault.read(file);
+	// Encrypted by another plugin right now: not "edited by you", and not to be written over.
+	if (isEncryptedText(current)) throw new EncryptedNotesError(mdPath);
 	const next = carryProperties(current, md, o.keep);
 	const sameText = bodyOf(current) === bodyOf(md);
 	let copy: string | undefined;

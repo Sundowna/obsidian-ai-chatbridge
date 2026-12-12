@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "KI-Gedächtnis: Keine Quelle ist eingeschaltet. Schalte eine in den Erweiterungs-Einstellungen ein (Tab „Gedächtnis“).",
 	"main.notice.mobileCannotSync": "Ein Smartphone oder Tablet kann noch nicht selbst synchronisieren. Bitte über den Sync-Button deinen Computer darum.",
 	"main.notice.noneLoggedIn": "{{site}}: Keines der Konten ist angemeldet. Melde dich in den Erweiterungs-Einstellungen an.",
+	"main.notice.notesEncrypted": "AI ChatBridge wartet: Die Notizen in diesem Vault sind gerade verschlüsselt (Dateiverschlüsselung von Protected Note), deshalb wird nichts geschrieben. Entsperre den Vault; die automatische Synchronisierung macht dann von selbst weiter.",
 	"main.notice.partFailed": "Synchronisierung von {{label}} fehlgeschlagen: {{message}} Die anderen Quellen werden weiter synchronisiert.",
 	"main.notice.redrawAsked": "AI ChatBridge: Jede Notiz wird bei der nächsten Synchronisierung ihres Anbieters aus ihrer gespeicherten Rohdatei neu gezeichnet. Eine Synchronisierung startet jetzt.",
 	"main.notice.retryCanceled": "Ausstehender Wiederholungsversuch abgebrochen. Die Wartezeit gilt weiterhin.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "AI Studio speichert deine Chats und Prompts als Dateien in deinem Google Drive. Wenn eingeschaltet, speichern „Synchronisieren“ bei diesem Konto und „Alle synchronisieren“ auch diese.",
 	"settings.web.studio.sync.name": "AI Studio synchronisieren",
 	"settings.web.syncNow": "Jetzt synchronisieren",
+	"sync.encrypted.stopped": "„{{note}}“ ist gerade verschlüsselt (Dateiverschlüsselung von Protected Note), deshalb wurde die Synchronisierung angehalten und die Notiz so gelassen, wie sie ist. Entsperre den Vault; die nächste Synchronisierung macht weiter.",
 	"sync.missing.stopped": "{{missing}} von {{saved}} gespeicherten Einträgen ({{label}}) sind nicht in diesem Vault, daher wurde nichts wiederhergestellt oder erneut heruntergeladen. Sie wurden wie bei „Index aktualisieren“ über die Chat-ID gesucht und nicht gefunden. Wenn dieser Vault noch von einem anderen Gerät synchronisiert wird, warte, bis das fertig ist; sonst prüfe den Ordner und synchronisiere dann erneut."
 }
