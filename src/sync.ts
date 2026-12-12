@@ -45,6 +45,9 @@ import { isRuledMark, ruledMark, ruledOut, stillRuledOut, type FileRules } from 
  * The chat's own files: downloadable ones, long pasted texts kept in its JSON (issue #64), and
  * what its tool steps show: pictures tools returned and widgets (issue #119).
  */
+/** What a note drawn now knows how to show (types.ts `shown`). */
+const SHOWN = 2 as const;
+
 const ownFiles = (chat: Chat, mode?: PasteMode): FileTask[] => mergeFiles(chatFiles(chat), pastedFiles(chat, mode), toolFiles(chat));
 
 /** Chats saved before issue #119 read once more per run, to fill in what their tool steps showed. */
@@ -498,7 +501,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 					entry.noteHash = hash;
 					// Drawn as this version draws it: the one-time redraws of older notes have nothing to do.
 					entry.pastes = 1;
-					entry.shown = 1;
+					entry.shown = SHOWN;
 					if (!hasToolPlaceholders(rawText)) entry.tools = 1;
 				}
 			}
@@ -624,7 +627,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const archive = before ? before.archive : archived(item) ? { root, active: filing(item).active } : undefined;
 			const observed = observations?.get(item.uuid);
 			const archiveObservation = observed !== undefined ? observed : typeof chat.is_archived === 'boolean' ? chat.is_archived : before?.archiveObservation;
-			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, title: (chat.name || item.name).trim() || undefined, flagged: chat.is_starred === true, archiveObservation, pastes: 1, tools: 1, shown: 1, ...(archive ? { archive } : {}), ...(outputsChecked ? { ruled: ruledOf(visible) } : before?.ruled ? { ruled: before.ruled } : {}) };
+			s.index[item.uuid] = { updated_at: item.updated_at, json: jsonPath, md: mdPath, synced: new Date().toISOString(), outputsChecked, versions, noteHash: note.hash, title: (chat.name || item.name).trim() || undefined, flagged: chat.is_starred === true, archiveObservation, pastes: 1, tools: 1, shown: SHOWN, ...(archive ? { archive } : {}), ...(outputsChecked ? { ruled: ruledOf(visible) } : before?.ruled ? { ruled: before.ruled } : {}) };
 			await plugin.saveSettings();
 			result.written.push(stemOf(mdPath));
 			if (isUpdate) result.changedCount++;
@@ -710,7 +713,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				drawn = 1;
 			}
 
-			s.index[item.uuid] = { ...entry, json: jsonPath, md: mdPath, outputsChecked, noteHash: restoredHash, ...(drawn ? { pastes: drawn } : {}), ...(rawBytes ? { tools: 1 as const, shown: 1 as const } : {}) };
+			s.index[item.uuid] = { ...entry, json: jsonPath, md: mdPath, outputsChecked, noteHash: restoredHash, ...(drawn ? { pastes: drawn } : {}), ...(rawBytes ? { tools: 1 as const, shown: SHOWN } : {}) };
 			await plugin.saveSettings();
 			result.restored.push(stem);
 			done.add(item.uuid);
@@ -873,7 +876,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			recordEdit(result.edits, note, entry.md);
 			entry.noteHash = note.hash;
 			entry.tools = 1;
-			entry.shown = 1;
+			entry.shown = SHOWN;
 			if (note.outcome === 'updated') (result.toolsRedrawn ??= []).push(stemOf(entry.md));
 			unmarked = 0;
 			await plugin.saveSettings(); // right away: the new fingerprint must not be lost
@@ -885,13 +888,15 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		unmarked = 0;
 		for (const item of kept) {
 			const entry = s.index[item.uuid];
-			if (!entry || entry.shown || !entry.tools || entry.archiveMove || done.has(item.uuid) || !exists(entry.json) || !exists(entry.md)) continue;
+			if (!entry || entry.shown === SHOWN || !entry.tools || entry.archiveMove || done.has(item.uuid) || !exists(entry.json) || !exists(entry.md)) continue;
 			let chat: Chat;
 			try {
 				const text = await app.vault.adapter.read(entry.json);
 				chat = checkChat(JSON.parse(text), item.uuid);
-				if (!/"(visualize:show_widget|WebSearch|WebFetch|SendUserFile|[\w:]*_display_v\d+)"/.test(text)) {
-					entry.shown = 1;
+				// A note already drawn for widgets and sources (1) only lacks the artifacts written into the chat.
+				const lacks = entry.shown === 1 ? /"artifacts"/ : /"(visualize:show_widget|WebSearch|WebFetch|SendUserFile|artifacts|[\w:]*_display_v\d+)"/;
+				if (!lacks.test(text)) {
+					entry.shown = SHOWN;
 					if (++unmarked >= QUICK_SAVE_EVERY) {
 						unmarked = 0;
 						await plugin.saveSettings();
@@ -904,13 +909,13 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			progress(`adding widgets and sources: ${chat.name || item.name}`);
 			const folder = dirOf(entry.md);
 			const stem = stemOf(entry.json);
-			// Widgets (held by the chat itself) and the files Claude sent.
+			// Widgets and artifacts (held by the chat itself) and the files Claude sent.
 			if (s.downloadFiles) await saveFiles(await fetchFiles(api, ownFiles(chat, s.pastedText).filter((f) => (f.text !== undefined || f.sent) && isMissing(f)), delayMs, result, s.fileIndex, plugin.settings.fileRules), folder, stem);
 			const md = withVersionInfo(transcriptFor(chat, item, entry.json, folder, savedFilesOf(folder, stem)), entry.versions, folder);
 			const note = await writeNote(app, entry.md, md, { policy: plugin.settings.editedNotes, lastHash: entry.noteHash, lastSynced: entry.synced, keep: ['unread'] });
 			recordEdit(result.edits, note, entry.md);
 			entry.noteHash = note.hash;
-			entry.shown = 1;
+			entry.shown = SHOWN;
 			if (note.outcome === 'updated') (result.toolsRedrawn ??= []).push(stemOf(entry.md));
 			unmarked = 0;
 			await plugin.saveSettings(); // right away: the new fingerprint must not be lost

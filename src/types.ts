@@ -139,6 +139,9 @@ export interface IndexEntry extends NoteState {
 	pastes?: 1;
 	/** Claude: the raw file holds every tool step (issue #119); older chats are read once more and redrawn. */
 	tools?: 1;
-	/** Claude: the note was drawn knowing plain chats' widgets and web steps' sources (issue #119); older notes are redrawn once. */
-	shown?: 1;
+	/**
+	 * Claude: what the note was drawn knowing. 1 = plain chats' widgets and web steps' sources (issue #119);
+	 * 2 = also the artifacts written into the chat (a research report, 2026-12-12). Older notes are redrawn once.
+	 */
+	shown?: 1 | 2;
 }
