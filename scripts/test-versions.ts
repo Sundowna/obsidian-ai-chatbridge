@@ -99,6 +99,7 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 		expect('edited, no fingerprint: file changed later, only the drawing differs -> not edited', !wasEdited(note(oldDraw), late, legacy, note(newDraw)));
 		expect('edited, no fingerprint: a remark of yours in an old drawing -> edited', wasEdited(note(oldDraw.replace('It works', 'It works, my remark')), late, legacy, note(newDraw)) && wasEdited(note(`${oldDraw}\nok then\n`), late, legacy, note(newDraw)));
 		expect('edited, no fingerprint: a highlight of yours in an old drawing -> edited', wasEdited(note(oldDraw.replace('It works', 'It <mark style="background: #FFF3A3A6;">works</mark>')), late, legacy, note(newDraw)));
+		expect('edited, no fingerprint: a sign the plugin escapes now (N$ -> N\\$, a_b -> a\\_b) is not an edit', !wasEdited(note(`${oldDraw}\nThe price is "N$ 17,500" for plot a_b.\n`), late, legacy, note(`${newDraw}\nThe price is "N\\$ 17,500" for plot a\\_b.\n`)));
 		expect('edited, no fingerprint: a word of yours that is only part of a longer word -> edited', wasEdited(note(`${oldDraw}\nwork\n`), late, legacy, note(newDraw)));
 	}
 	expect('edited: nothing known -> not edited', !wasEdited('x', undefined, {}) && !wasEdited('x', 9e15, { lastSynced: '2026-11-07T10:00:00Z', unedited: true }));

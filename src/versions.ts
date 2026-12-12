@@ -262,7 +262,8 @@ function wordLines(md: string): string[] {
 		if (!l || OWN_LINES.some((p) => p.test(l))) continue;
 		l = l.replace(/!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, (_m, label: string) => label.split('/').pop() ?? '');
 		l = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
-		l = l.replace(/[#>*_`|[\]()!\\~-]/g, ' ').replace(/\s+/g, ' ').trim();
+		// An escaped sign ("N\$", "a\_b") reads as the sign itself: the plugin escapes more signs now than it did.
+		l = l.replace(/\\/g, '').replace(/[#>*_`|[\]()!~-]/g, ' ').replace(/\s+/g, ' ').trim();
 		if (l) out.push(l);
 	}
 	return out;
