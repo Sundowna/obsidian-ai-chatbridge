@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.65.3 - 2026-12-12
 
 ### Fixed
 - **Claude's reports and other artifacts are kept** - a research report, document, code or drawing that Claude wrote into a claude.ai chat as an artifact showed only as "1 tool step" in the note. It is now saved beside the note in `Artifacts/` (a report as a Markdown note of its own) and linked where Claude made it. Chats already saved get theirs on the next sync, from the saved raw file
