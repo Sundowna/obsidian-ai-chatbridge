@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **No "(my edits …)" copies of old notes you never edited** - a note saved before version 0.32 has no fingerprint, so the plugin could only guess whether you had edited it. When such a note was drawn again in today's style, the guess was often wrong and a "(my edits …)" copy was saved. The plugin now compares the words: when every line of words in the old note is still in the new one, no copy is made. A remark, a changed word or a highlight of yours still gets its copy
+
 ## 0.65.4 - 2026-12-12
 
 ### Fixed

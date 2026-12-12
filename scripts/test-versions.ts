@@ -11,7 +11,7 @@ import { renderTranscript } from '../src/transcript';
 import { hermesRawMoves, googleRawMoves } from '../src/raw-move';
 import { allEntries, refreshEntries, relinkMissing, webEntries } from '../src/reindex';
 import type { IndexEntry, ListItem } from '../src/types';
-import { addVersion, bodyOf, carryProperties, continues, withFlag, keepNoteAsVersion, keepVersion, noteHash, splitNote, versionPath, wasEdited, withVersionInfo, writeNote } from '../src/versions';
+import { addVersion, bodyOf, carryProperties, continues, holdsAllWords, withFlag, keepNoteAsVersion, keepVersion, noteHash, splitNote, versionPath, wasEdited, withVersionInfo, writeNote } from '../src/versions';
 import { findFile, freeFileName } from '../src/vaultio';
 import { retrofitPromptBoxes } from '../src/prompt-box-retrofit';
 import { boxPrompts, FOLD_TITLE, isBoxedYouHeading, LONG_CHARS, LONG_LINES, setPromptBox, unboxPrompts } from '../src/prompt-box';
@@ -91,6 +91,16 @@ const note = (body: string, extra = '') => `---\nuuid: abc\nupdated: 2026-11-07T
 	expect('edited, no fingerprint: file changed later but the text is all still there -> not edited', !wasEdited(note(t1), late, legacy, note(t2)));
 	expect('edited, no fingerprint: file changed later and the text differs -> edited', wasEdited(note(t1.replace('Hello', 'Hello, my remark')), late, legacy, note(t2)));
 	expect('edited, no fingerprint: text differs but the file was never touched -> not edited (rendered differently now)', !wasEdited(note(t1.replace('Hello', 'Hallo')), Date.parse('2026-11-07T10:01:00Z'), legacy, note(t2)));
+	{
+		// Notes from before fingerprints, drawn the way the plugin drew them then, against today's drawing.
+		const oldDraw = '## Human · 2026-11-05 12:40\n\nPlease look at [[30 Sources/x/Pasted text.txt|Pasted text.txt]]\n\n*Attachment: 1_image.png*\n\n## Claude · 2026-11-05 12:41\n\n*(2 tool steps)*\n\n## What I found\n\nIt works, see [the page](https://example.com/a).\n\n*[image – see raw JSON]*\n\n## Files\n\n📎 [[a.png]]\n';
+		const newDraw = '## You · 2026-11-05 12:40\n\n> [!prompt]\n> Please look at [[Pasted text|Pasted text.txt]]\n> ![[1_image.png]]\n\n## Claude · 2026-11-05 12:41\n\n### What I found\n\nIt works, see [the page](https://example.com/b).\n\n![[a.png]]\n';
+		expect('holdsAllWords: an old drawing of the same chat holds no words of its own', !continues(note(oldDraw), note(newDraw)) && holdsAllWords(note(oldDraw), note(newDraw)));
+		expect('edited, no fingerprint: file changed later, only the drawing differs -> not edited', !wasEdited(note(oldDraw), late, legacy, note(newDraw)));
+		expect('edited, no fingerprint: a remark of yours in an old drawing -> edited', wasEdited(note(oldDraw.replace('It works', 'It works, my remark')), late, legacy, note(newDraw)) && wasEdited(note(`${oldDraw}\nok then\n`), late, legacy, note(newDraw)));
+		expect('edited, no fingerprint: a highlight of yours in an old drawing -> edited', wasEdited(note(oldDraw.replace('It works', 'It <mark style="background: #FFF3A3A6;">works</mark>')), late, legacy, note(newDraw)));
+		expect('edited, no fingerprint: a word of yours that is only part of a longer word -> edited', wasEdited(note(`${oldDraw}\nwork\n`), late, legacy, note(newDraw)));
+	}
 	expect('edited: nothing known -> not edited', !wasEdited('x', undefined, {}) && !wasEdited('x', 9e15, { lastSynced: '2026-11-07T10:00:00Z', unedited: true }));
 	expect('versions list: the same version is listed once', addVersion({ versions: v.slice(0, 1) }, v[0]!)!.length === 1 && addVersion({ versions: v.slice(0, 1) }, v[1]!)!.length === 2 && addVersion(undefined, null) === undefined);
 }

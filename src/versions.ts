@@ -242,11 +242,49 @@ export function continues(oldMd: string, newMd: string): boolean {
 	return turns(bodyOf(unboxPrompts(oldMd))).every((t) => kept.has(t));
 }
 
+/** Lines the plugin itself drew in earlier versions and draws differently now: they are never your words. */
+const OWN_LINES: readonly RegExp[] = [
+	/^## .{1,40} · \d{4}-\d\d-\d\d \d\d:\d\d$/,
+	/^\*\(\d+ tool steps?\)\*$/,
+	/^\*\[[^\]]*\]\*$/,
+	/^\*Attachment: .*\*$/,
+	/^## Files$/,
+	/^📎 /u,
+	/^<\/?pasted_content[^>]*>$/,
+	/^\[!\w+\][-+]?( Reasoning)?$/,
+];
+
+/** A note's lines as plain words: no quote marks, no link targets, no Markdown signs, no lines of the plugin's own. */
+function wordLines(md: string): string[] {
+	const out: string[] = [];
+	for (const raw of bodyOf(md).split('\n')) {
+		let l = raw.replace(/^(\s*>)+\s?/, '').trim();
+		if (!l || OWN_LINES.some((p) => p.test(l))) continue;
+		l = l.replace(/!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, (_m, label: string) => label.split('/').pop() ?? '');
+		l = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+		l = l.replace(/[#>*_`|[\]()!\\~-]/g, ' ').replace(/\s+/g, ' ').trim();
+		if (l) out.push(l);
+	}
+	return out;
+}
+
+/**
+ * Does the new transcript hold every line of words of the old note? Then the old note has
+ * nothing of yours in it, however differently the plugin drew it then (speaker headings,
+ * placeholders, links, boxes). A remark, a highlight or a changed word of yours is not found.
+ * (Seen in Brain 2026-11-30 and 2026-12-08: 99 "(my edits …)" copies of notes nobody edited.)
+ */
+export function holdsAllWords(oldMd: string, newMd: string): boolean {
+	const all = ` ${wordLines(newMd).join(' ')} `;
+	return wordLines(oldMd).every((l) => all.includes(` ${l} `));
+}
+
 /**
  * Was this note changed by hand since the plugin wrote it? With a saved fingerprint that is
  * exact. A note saved before fingerprints existed counts as edited only if its file changed
  * after its sync AND the new transcript no longer holds all of its text: file times alone are
- * not enough (moving folders, sync tools and ticking "unread" all change them).
+ * not enough (moving folders, sync tools and ticking "unread" all change them), and neither is
+ * a different drawing of the same words (holdsAllWords).
  */
 export function wasEdited(current: string, mtime: number | undefined, o: Pick<NoteWriteOptions, 'lastHash' | 'lastSynced' | 'unedited'>, next?: string): boolean {
 	if (o.unedited) return false;
@@ -256,7 +294,7 @@ export function wasEdited(current: string, mtime: number | undefined, o: Pick<No
 	}
 	const synced = o.lastSynced ? Date.parse(o.lastSynced) : NaN;
 	const touched = mtime !== undefined && !Number.isNaN(synced) && mtime > synced + LEGACY_MARGIN_MS;
-	return touched && !(next !== undefined && continues(current, next));
+	return touched && !(next !== undefined && (continues(current, next) || holdsAllWords(current, next)));
 }
 
 /** A free "<stem> (my edits <stamp>).md" next to the note. */
