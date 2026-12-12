@@ -159,6 +159,7 @@
 	"main.notice.memoryOff": "Pamäť AI: žiadny zdroj nie je zapnutý. Zapnite zdroj v nastaveniach pluginu (karta Pamäť).",
 	"main.notice.mobileCannotSync": "Telefón ani tablet zatiaľ nevie synchronizovať sám. Tlačidlom synchronizácie požiadajte počítač.",
 	"main.notice.noneLoggedIn": "{{site}}: žiadny z účtov nie je prihlásený. Prihláste sa v nastaveniach pluginu.",
+	"main.notice.notesEncrypted": "AI ChatBridge čaká: poznámky v tomto trezore sú práve zašifrované (šifrovanie súborov pluginu Protected Note), preto sa nič nezapisuje. Odomknite trezor; automatická synchronizácia potom bude sama pokračovať.",
 	"main.notice.partFailed": "{{label}} – synchronizácia zlyhala: {{message}} Ostatné zdroje sa synchronizujú ďalej.",
 	"main.notice.redrawAsked": "AI ChatBridge: každá poznámka sa prekreslí zo svojho uloženého surového súboru pri ďalšej synchronizácii svojho poskytovateľa. Synchronizácia sa spúšťa teraz.",
 	"main.notice.retryCanceled": "Čakajúce opakovanie zrušené. Čakacia doba stále platí.",
@@ -911,5 +912,6 @@
 	"settings.web.studio.sync.desc": "AI Studio uchováva vaše chaty a prompty ako súbory na vašom Disku Google. Keď je zapnuté, „Synchronizovať“ pri tomto účte aj „Synchronizovať všetko“ ich uložia tiež.",
 	"settings.web.studio.sync.name": "Synchronizovať AI Studio",
 	"settings.web.syncNow": "Synchronizovať teraz",
+	"sync.encrypted.stopped": "„{{note}}“ je práve zašifrovaná (šifrovanie súborov pluginu Protected Note), preto sa synchronizácia zastavila a poznámku nechala tak, ako je. Odomknite trezor; ďalšia synchronizácia bude pokračovať.",
 	"sync.missing.stopped": "{{missing}} z {{saved}} uložených položiek ({{label}}) v tomto trezore nie je, preto sa nič neobnovilo ani znova nestiahlo. Hľadali sa podľa ID chatu, rovnako ako pri príkaze „Obnoviť index“, a nenašli sa. Ak sa tento trezor ešte synchronizuje z iného zariadenia, počkajte, kým to skončí; inak skontrolujte priečinok a potom synchronizujte znova."
 }

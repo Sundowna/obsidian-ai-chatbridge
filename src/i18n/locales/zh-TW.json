@@ -150,6 +150,7 @@
 	"main.notice.memoryOff": "AI 記憶：沒有開啟任何來源。請在外掛程式設定中開啟一個（記憶分頁）。",
 	"main.notice.mobileCannotSync": "手機或平板目前還無法自行同步。請使用同步按鈕請你的電腦同步。",
 	"main.notice.noneLoggedIn": "{{site}}：沒有任何帳號已登入。請在外掛程式設定中登入。",
+	"main.notice.notesEncrypted": "AI ChatBridge 正在等待：此儲存庫中的筆記目前已加密（Protected Note 的檔案加密），因此不會寫入任何內容。請解鎖儲存庫；自動同步之後會自行繼續。",
 	"main.notice.partFailed": "{{label}} 同步失敗：{{message}} 其他來源仍會繼續同步。",
 	"main.notice.redrawAsked": "AI ChatBridge：每則筆記將在其服務供應商下次同步時從已儲存的原始檔案重新繪製。現在開始同步。",
 	"main.notice.retryCanceled": "已取消待處理的重試。冷卻時間仍然有效。",
@@ -791,5 +792,6 @@
 	"settings.web.studio.sync.desc": "AI Studio 將你的對話和提示詞作為檔案存放在你的 Google Drive 中。開啟後，此帳號的「同步」和「全部同步」也會儲存這些內容。",
 	"settings.web.studio.sync.name": "同步 AI Studio",
 	"settings.web.syncNow": "立即同步",
+	"sync.encrypted.stopped": "「{{note}}」目前已加密（Protected Note 的檔案加密），因此同步已停止，筆記保持原樣。請解鎖儲存庫；下次同步會繼續。",
 	"sync.missing.stopped": "已儲存的{{label}}中，{{saved}} 項裡有 {{missing}} 項不在此儲存庫中，因此沒有還原或重新下載任何內容。已依聊天 ID 尋找（與「重新整理索引」相同），但未找到。如果此儲存庫仍在從其他裝置同步，請等待完成；否則請檢查資料夾，然後重新同步。"
 }

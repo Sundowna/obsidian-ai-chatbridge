@@ -159,6 +159,7 @@
 	"main.notice.memoryOff": "Pamięć AI: żadne źródło nie jest włączone. Włącz źródło w ustawieniach wtyczki (karta Pamięć).",
 	"main.notice.mobileCannotSync": "Telefon ani tablet nie może jeszcze synchronizować samodzielnie. Użyj przycisku synchronizacji, aby poprosić komputer.",
 	"main.notice.noneLoggedIn": "{{site}}: żadne konto nie jest zalogowane. Zaloguj się w ustawieniach wtyczki.",
+	"main.notice.notesEncrypted": "AI ChatBridge czeka: notatki w tym sejfie są teraz zaszyfrowane (szyfrowanie plików wtyczki Protected Note), więc nic nie jest zapisywane. Odblokuj sejf; automatyczna synchronizacja sama ruszy dalej.",
 	"main.notice.partFailed": "{{label}} – synchronizacja nie powiodła się: {{message}} Pozostałe źródła nadal się synchronizują.",
 	"main.notice.redrawAsked": "AI ChatBridge: każda notatka zostanie przerysowana z zapisanego surowego pliku przy następnej synchronizacji jej dostawcy. Synchronizacja rusza teraz.",
 	"main.notice.retryCanceled": "Anulowano oczekującą ponowną próbę. Okres oczekiwania nadal obowiązuje.",
@@ -911,5 +912,6 @@
 	"settings.web.studio.sync.desc": "AI Studio przechowuje twoje czaty i prompty jako pliki na Dysku Google. Gdy to jest włączone, „Synchronizuj” na tym koncie i „Synchronizuj wszystko” zapisują także je.",
 	"settings.web.studio.sync.name": "Synchronizuj AI Studio",
 	"settings.web.syncNow": "Synchronizuj teraz",
+	"sync.encrypted.stopped": "„{{note}}” jest teraz zaszyfrowana (szyfrowanie plików wtyczki Protected Note), więc synchronizacja zatrzymała się i zostawiła notatkę bez zmian. Odblokuj sejf; następna synchronizacja będzie kontynuować.",
 	"sync.missing.stopped": "Brak w tym sejfie zapisanych elementów ({{label}}): {{missing}} z {{saved}}, więc niczego nie przywrócono ani nie pobrano ponownie. Szukano ich po ID czatu, tak jak robi to „Odśwież indeks”, i nie znaleziono. Jeśli ten sejf nadal synchronizuje się z innego urządzenia, poczekaj, aż skończy; w przeciwnym razie sprawdź folder i zsynchronizuj ponownie."
 }

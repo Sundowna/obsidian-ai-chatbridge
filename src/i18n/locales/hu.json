@@ -153,6 +153,7 @@
 	"main.notice.memoryOff": "MI-memória: egy forrás sincs bekapcsolva. Kapcsoljon be egyet a bővítmény beállításaiban (Memória lap).",
 	"main.notice.mobileCannotSync": "Telefon vagy táblagép egyelőre nem tud önállóan szinkronizálni. A szinkronizálás gombbal kérje meg a számítógépét.",
 	"main.notice.noneLoggedIn": "{{site}}: egyik fiók sincs bejelentkezve. Jelentkezzen be a bővítmény beállításaiban.",
+	"main.notice.notesEncrypted": "Az AI ChatBridge vár: a széf jegyzetei jelenleg titkosítva vannak (a Protected Note fájltitkosítása), ezért semmit sem ír. Oldja fel a széfet; az automatikus szinkronizálás utána magától folytatódik.",
 	"main.notice.partFailed": "Sikertelen szinkronizálás ({{label}}): {{message}} A többi forrás továbbra is szinkronizálódik.",
 	"main.notice.redrawAsked": "AI ChatBridge: minden jegyzet újrarajzolódik a mentett nyers fájljából a szolgáltatója következő szinkronizálásakor. Egy szinkronizálás most indul.",
 	"main.notice.retryCanceled": "Függőben lévő újrapróbálkozás megszakítva. A várakozási idő továbbra is érvényes.",
@@ -831,5 +832,6 @@
 	"settings.web.studio.sync.desc": "Az AI Studio fájlként tárolja a csevegéseit és promptjait a Google Drive-ján. Bekapcsolva ennél a fióknál a \"Szinkronizálás\" és az \"Összes szinkronizálása\" ezeket is menti.",
 	"settings.web.studio.sync.name": "AI Studio szinkronizálása",
 	"settings.web.syncNow": "Szinkronizálás most",
+	"sync.encrypted.stopped": "„{{note}}” jelenleg titkosítva van (a Protected Note fájltitkosítása), ezért a szinkronizálás leállt, és a jegyzetet változatlanul hagyta. Oldja fel a széfet; a következő szinkronizálás folytatja.",
 	"sync.missing.stopped": "A mentett elemek ({{label}}) közül {{missing}} / {{saved}} nincs ebben a széfben, ezért semmi sem lett visszaállítva vagy újra letöltve. A csevegés-azonosító alapján kerestük őket, ahogy az „Index frissítése” is teszi, de nem találtuk. Ha ez a széf még szinkronizál egy másik eszközről, várd meg, amíg befejeződik; különben ellenőrizd a mappát, majd szinkronizálj újra."
 }
