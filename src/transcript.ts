@@ -9,11 +9,12 @@ import { noteText } from './note-text';
 const ROOT_PARENT = '00000000-0000-4000-8000-000000000000';
 
 /**
- * A chat with edited or regenerated messages is a tree. The version you see in
+ * A written chat with edited or regenerated messages is a tree. The version you see in
  * claude.ai is the path from the root to `current_leaf_message_uuid`.
  */
 export function activeBranch(chat: Chat): { messages: ChatMessage[]; hasOtherBranches: boolean } {
 	const all = chat.chat_messages;
+	if (all.some((m) => m.input_mode === 'voice')) return { messages: voiceOrder(all), hasOtherBranches: false };
 	const byId = new Map(all.map((m) => [m.uuid, m]));
 	const leaf = chat.current_leaf_message_uuid ? byId.get(chat.current_leaf_message_uuid) : undefined;
 	if (!leaf) {
@@ -32,6 +33,36 @@ export function activeBranch(chat: Chat): { messages: ChatMessage[]; hasOtherBra
 	}
 	path.reverse();
 	return { messages: path, hasOtherBranches: path.length < all.length };
+}
+
+/** A message's own words, to tell a copy from its original. */
+function words(m: ChatMessage): string {
+	const blocks = (m.content ?? []).map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
+	return (blocks || (typeof m.text === 'string' ? m.text : '')).trim();
+}
+
+/**
+ * A voice chat (seen 2026-12-08) is not a tree of versions. claude.ai hangs what is spoken on a
+ * thread of its own (`input_mode: "voice"`) beside the written one, starts a new thread for each
+ * voice session, and leaves `current_leaf_message_uuid` on the written thread: the path to the
+ * leaf held 2 of 60 messages. The conversation is every message in the order it happened
+ * (`index`). When voice hands work to the written chat, claude.ai copies your request into both
+ * threads: the copy right after its original is left out, unless it carries a file of its own.
+ */
+function voiceOrder(all: ChatMessage[]): ChatMessage[] {
+	const sorted = all
+		.map((m, at) => ({ m, at }))
+		.sort((a, b) => (a.m.index ?? a.at) - (b.m.index ?? b.at) || a.at - b.at)
+		.map((x) => x.m);
+	const out: ChatMessage[] = [];
+	for (const m of sorted) {
+		const before = out[out.length - 1];
+		const text = words(m);
+		const ownFiles = (m.files?.length ?? 0) + (m.attachments?.length ?? 0) > 0;
+		if (before && text && !ownFiles && before.sender === m.sender && words(before) === text) continue;
+		out.push(m);
+	}
+	return out;
 }
 
 // Without render_all_tools (chats saved before issue #119), claude.ai sent each tool step

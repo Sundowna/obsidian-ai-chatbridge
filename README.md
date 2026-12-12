@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.65.2:** Claude voice chats are saved in full; run **Redraw all notes from their saved raw files** once for the chats already saved
 - **0.65.1:** The log no longer says "older notes redrawn" for notes that did not change
 - **0.65.0:** Chats already in the vault are taken over, not saved again (a backup copied in, a new computer) · several computers on one vault: no file has two writers, the automatic sync waits until your sync tool is done, conflict copies are never taken for a chat's note · update every computer before syncing on two at once
 - **0.64.0:** Earlier versions are kept only when they hold something of their own (old ones that don't go to the trash; hundreds of MB on a busy chat) · Obsidian's settings search finds the AI ChatBridge settings
