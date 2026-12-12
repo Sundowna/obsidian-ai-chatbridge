@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65.6 - 2026-12-12
+
+### Fixed
+- **Old notes with a price or an underscore no longer get a "(my edits …)" copy** - 0.65.5 still saved a copy of an old, unedited note when its text held a sign the plugin writes differently now, such as "N$" (now "N\$"). Found in a live test. Such signs now count as the same words
+
 ## 0.65.5 - 2026-12-12
 
 ### Fixed
