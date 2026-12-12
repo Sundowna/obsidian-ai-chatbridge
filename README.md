@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.65.4:** No sync while the Protected Note plugin holds the notes encrypted; the log note and your chat notes stay as they are until you unlock
 - **0.65.3:** Reports and other artifacts Claude writes into a chat are saved beside the note and linked
 - **0.65.2:** Claude voice chats are saved in full; run **Redraw all notes from their saved raw files** once for the chats already saved
 - **0.65.1:** The log no longer says "older notes redrawn" for notes that did not change
