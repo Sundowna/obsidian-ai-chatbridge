@@ -179,6 +179,84 @@ if (existsSync('samples/chat-with-files.json')) {
 	for (const part of trapMd.split(/\n## (?:You|Claude)/).slice(1)) for (const [label, ok] of trapChecks(part)) expect(`claude text as written: ${label}`, ok, ok ? '' : part);
 	expect('claude text as written: reasoning too, plugin lines untouched', trapMd.includes('> Think about \\<div> and \\$5') && trapMd.includes('> [!note]- Reasoning') && trapMd.includes('*(1 tool step)*') && trapMd.includes('raw: "[[trap.json]]"'), trapMd);
 }
+// --- claude.ai: voice chats are saved in full (found in the owner's vault 2026-12-12) ----
+// claude.ai hangs what is spoken on a side thread and leaves `current_leaf_message_uuid` on the
+// written thread, so the path to the leaf holds only a part of the conversation.
+{
+	type Chat = Parameters<typeof renderTranscript>[0];
+	let n = 0;
+	const msg = (uuid: string, sender: string, text: string, parent: string | undefined, input_mode?: string, extra: object = {}) =>
+		({ uuid, sender, index: n++, created_at: `2026-12-08T15:${String(10 + n).padStart(2, '0')}:00Z`, parent_message_uuid: parent ?? '00000000-0000-4000-8000-000000000000', content: [{ type: 'text', text }], ...(input_mode ? { input_mode } : {}), ...extra });
+	const chat = (leaf: string, messages: object[]) => ({ uuid: 'c-voice', name: 'Voice', created_at: '2026-12-08T15:10:00Z', updated_at: '2026-12-08T15:30:00Z', current_leaf_message_uuid: leaf, chat_messages: messages }) as unknown as Chat;
+	const turns = (md: string) => md.split(/\n## /).slice(1).map((t) => `${t.slice(0, t.indexOf(' · '))}: ${t.slice(t.indexOf('\n')).replace(/^> \[!prompt\]\n/m, '').replace(/^> /gm, '').trim()}`);
+	const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+	const CALLOUT = 'This chat has edited or regenerated messages';
+
+	// 1. One written question, then the rest by voice: the leaf stays on the written answer.
+	n = 0;
+	const spoken = chat('a1', [
+		msg('h0', 'human', 'How do I descale it?', undefined, 'speech_input'),
+		msg('a1', 'assistant', 'Hold the right-hand button.', 'h0'),
+		msg('h2', 'human', 'Please read that to me.', 'a1', 'voice'),
+		msg('a3', 'assistant', 'Hold the right-hand button for three seconds.', 'h2', 'voice'),
+		msg('h4', 'human', 'And then?', 'a3', 'voice'),
+		msg('a5', 'assistant', 'Then let it run through.', 'h4', 'voice'),
+	]);
+	const spokenMd = renderTranscript(spoken, { jsonFileName: 'voice.json' });
+	expect('claude voice chat: everything said after the written start is in the note, in order', same(turns(spokenMd), [
+		'You: How do I descale it?', 'Claude: Hold the right-hand button.', 'You: Please read that to me.',
+		'Claude: Hold the right-hand button for three seconds.', 'You: And then?', 'Claude: Then let it run through.',
+	]), turns(spokenMd).join(' | '));
+	expect('claude voice chat: all 6 messages count as the conversation, none as another version', activeBranch(spoken).messages.length === 6 && !activeBranch(spoken).hasOtherBranches && !spokenMd.includes(CALLOUT));
+
+	// 2. Voice hands work to the written chat: two threads side by side, the request copied into both.
+	n = 0;
+	const twoThreads = chat('a6', [
+		msg('h0', 'human', 'Hello.', undefined, 'voice'),
+		msg('a1', 'assistant', 'Hi, what can I do?', 'h0', 'voice'),
+		msg('h2', 'human', 'Look in the brain for the test.', 'a1', 'voice'),
+		msg('h3', 'human', 'Look in the brain for the test.', 'a1'),
+		msg('a4', 'assistant', 'I will look.', 'h2', 'voice'),
+		msg('a5', 'assistant', 'Found the note "Converters". Reading it.', 'h3'),
+		msg('a6', 'assistant', 'Chandra is the standard since 20 November.', 'a5'),
+		msg('a7', 'assistant', 'Yes: Chandra is the standard.', 'a4', 'voice'),
+		msg('h8', 'human', 'Yes.', 'a7', 'voice'),
+		msg('a9', 'assistant', 'Good.', 'h8', 'voice'),
+		msg('h10', 'human', 'Yes.', 'a9', 'voice'),
+	]);
+	const twoMd = renderTranscript(twoThreads, { jsonFileName: 'voice.json' });
+	expect('claude voice chat: spoken and written threads are one conversation in order of time, the copied request once', same(turns(twoMd), [
+		'You: Hello.', 'Claude: Hi, what can I do?', 'You: Look in the brain for the test.', 'Claude: I will look.',
+		'Claude: Found the note "Converters". Reading it.', 'Claude: Chandra is the standard since 20 November.',
+		'Claude: Yes: Chandra is the standard.', 'You: Yes.', 'Claude: Good.', 'You: Yes.',
+	]), turns(twoMd).join(' | '));
+	expect('claude voice chat: the same words said again later stay (only the copy next to its original goes)', turns(twoMd).filter((t) => t === 'You: Yes.').length === 2 && !twoMd.includes(CALLOUT));
+
+	// 3. A copied request that carries its own file is kept.
+	n = 0;
+	const withFile = chat('h1', [
+		msg('h0', 'human', 'What is this?', undefined, 'voice'),
+		msg('h1', 'human', 'What is this?', undefined, undefined, { files: [{ file_uuid: 'f-1', file_name: 'photo.jpg', file_kind: 'image' }] }),
+	]);
+	expect('claude voice chat: a repeated message with its own file is kept', activeBranch(withFile).messages.length === 2);
+
+	// 4. Messages out of order in the data are put in order (index, the way claude.ai numbers them).
+	n = 0;
+	const a = msg('h0', 'human', 'First.', undefined, 'voice');
+	const b = msg('a1', 'assistant', 'Second.', 'h0', 'voice');
+	const c = msg('h2', 'human', 'Third.', 'a1', 'voice');
+	expect('claude voice chat: messages are ordered by their number', same(turns(renderTranscript(chat('a1', [c, a, b]), { jsonFileName: 'voice.json' })), ['You: First.', 'Claude: Second.', 'You: Third.']));
+
+	// 5. A written chat is unchanged: a regenerated answer shows the current version only, with the note line.
+	n = 0;
+	const regenerated = chat('a2', [
+		msg('h0', 'human', 'Name a colour.', undefined, 'speech_input'),
+		msg('a1', 'assistant', 'Red.', 'h0'),
+		msg('a2', 'assistant', 'Blue.', 'h0'),
+	]);
+	const regenMd = renderTranscript(regenerated, { jsonFileName: 'chat.json' });
+	expect('claude written chat (dictated, not voice): still only the current version, with the "edited or regenerated" line', same(turns(regenMd), ['You: Name a colour.', 'Claude: Blue.']) && regenMd.includes(CALLOUT), turns(regenMd).join(' | '));
+}
 expect('safeFileName keeps extension', safeFileName('my: file?.py') === 'my- file-.py', safeFileName('my: file?.py'));
 expect('safeFileName no extension', safeFileName('README') === 'README');
 expect('numbered', numbered('check_fit.py', 2) === 'check_fit (2).py');

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Claude voice chats are saved in full** - a chat you held by voice on claude.ai could show only its first few messages in the note (2 of 60 in one case), because claude.ai keeps what is spoken apart from the written chat. The note now holds everything said and written, in the order it happened. Nothing was lost: the raw file always had it all. To get the chats already saved in full at once, run **Redraw all notes from their saved raw files**; otherwise a chat is redrawn the next time it goes on
+
 ## 0.65.1 - 2026-12-11
 
 ### Fixed

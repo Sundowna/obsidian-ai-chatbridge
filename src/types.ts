@@ -57,6 +57,8 @@ export interface ChatMessage {
 	created_at?: string;
 	index?: number;
 	parent_message_uuid?: string;
+	/** How the message came in: "voice" in a voice chat, "speech_input" when dictated, "text" or absent when written. */
+	input_mode?: string;
 	attachments?: FileRef[];
 	files?: FileRef[];
 }
