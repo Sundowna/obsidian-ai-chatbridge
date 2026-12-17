@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65.7 - 2026-12-17
+
+### Fixed
+- **Gemini sync no longer stops at a picture the browser cannot open** - with the Browser link, a picture Gemini made that the browser could not open (for example because Google showed its sign-in page in the picture's tab) stopped the whole Gemini sync with "The browser could not open the site", before a single chat was saved. Now only that picture is left out: the chats are saved, the pictures keep their links, the Error logs tab says why, and the rest of that sync's pictures are left for later. The Browser link extension (0.2.8) also notices such a tab after 5 seconds instead of waiting 45 (#170)
+
 ## 0.65.6 - 2026-12-12
 
 ### Fixed

@@ -32,6 +32,7 @@ import type { PanelContext } from '../src/ui/fields';
 import { StudioApi } from '../src/studio/api';
 import { FULL_LIST_EVERY, listFailed, readList, type ListHolder } from '../src/quick-list';
 import { errorEntries, initErrorLog } from '../src/error-log';
+import { BrowserLinkUnavailable } from '../src/link/errors';
 
 let failures = 0;
 function expect(label: string, ok: boolean, detail = '') {
@@ -876,6 +877,50 @@ async function blockedPanelAndDialog() {
 	expect('link dialog (#135, audit): while that account syncs, the chat is added but no second sync starts', home.web.linkedChats?.join() === 'c_1a2b3c4d5e6f7a8c' && synced.length === 1, synced.join());
 }
 
+/**
+ * #170: through the Browser link a picture tab that would not open (or that Google sent to a
+ * sign-in page) used to stop the whole Gemini sync with "The browser could not open the site",
+ * before a single chat was saved. The real GeminiApi.picture and saveChats, on a fake browser.
+ */
+async function pictureTabFails() {
+	await initErrorLog({} as never, undefined, 'test');
+	const G = 'https://lh3.googleusercontent.com';
+	const turn = (n: number) => ({ rid: `r${n}`, createdAt: '2026-03-01T10:00:00.000Z', prompt: 'Draw', answer: `http://googleusercontent.com/image_generation_content/${n}`, generated: [{ placeholder: `http://googleusercontent.com/image_generation_content/${n}`, url: `${G}/gg/Pic${n}=s1408` }] });
+	const chatOf = (id: string, title: string, n: number) => ({ id, title, createdAt: '2026-03-01T10:00:00.000Z', updatedAt: '2026-03-01T10:00:00.000Z', turns: [turn(n)] } as unknown as GeminiChat);
+	const chats = [chatOf('c_a1', 'First', 1), chatOf('c_b2', 'Second', 2)];
+	for (const reason of ['tab-failed', 'not-logged-in'] as const) {
+		const source = { provider: 'gemini' as const, accountId: `pic-${reason}` };
+		let asked = 0;
+		const transport = { canFetchInBrowser: () => true, fetchInBrowser: async () => { asked++; throw new BrowserLinkUnavailable(reason); } };
+		const api = new (GeminiApi as unknown as new (page: unknown, source: unknown, transport: unknown) => GeminiApi)(null, source, transport);
+		const { settings } = normalizeSettings({});
+		const { files, vault } = fakeVault();
+		const plugin = { app: { vault, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings, saveSettings: async () => undefined } as never;
+		const index: Record<string, IndexEntry> = {};
+		const items: ListItem[] = chats.map((c) => ({ uuid: c.id, name: c.title, created_at: c.createdAt, updated_at: c.updatedAt }));
+		const read = async (item: ListItem): Promise<Saved> => {
+			const chat = chats.find((c) => c.id === item.uuid)!;
+			return { createdAt: chat.createdAt, json: '{}', md: (link, pics) => renderGeminiTranscript(chat, link, true, pics), pictures: chatPictures(chat) };
+		};
+		const r = emptyResult();
+		let thrown: unknown = null;
+		try {
+			await saveChats(plugin, items, index, 'G/Chat', 'Raw/G', read, () => undefined, r, { label: 'Gemini chats', fromRaw: geminiFromRaw('Main'), pictures: (url) => api.picture(url) });
+		} catch (e) {
+			thrown = e;
+		}
+		const notes = chats.map((c) => files.get(index[c.id]?.md ?? '') ?? '');
+		expect(`#170 picture tab (${reason}): the sync goes on and every chat is saved`, !thrown && notes.every((n) => n.includes('Draw')), String(thrown));
+		expect(`#170 picture tab (${reason}): the pictures keep their links and are counted as not saved`, notes[0]!.includes(`${G}/gg/Pic1=s1408`) && notes[1]!.includes(`${G}/gg/Pic2=s1408`) && r.picturesSkipped === 2 && !r.picturesSaved, `${r.picturesSkipped}`);
+		expect(`#170 picture tab (${reason}): after one failed tab the rest of the run's pictures are not asked for`, asked === 1, `asked ${asked}`);
+		expect(`#170 picture tab (${reason}): the Error logs say why, without the picture's address`, errorEntries(source).some((e) => e.message.includes('could not open it') && !e.message.includes('Pic1')), JSON.stringify(errorEntries(source).map((e) => e.message)));
+	}
+	// The browser closed or not paired: still the whole sync waits for it, as before.
+	const closed = new (GeminiApi as unknown as new (page: unknown, source: unknown, transport: unknown) => GeminiApi)(null, { provider: 'gemini', accountId: 'pic-closed' }, { canFetchInBrowser: () => true, fetchInBrowser: async () => { throw new BrowserLinkUnavailable('browser-closed'); } });
+	const err = await closed.picture(`${G}/gg/Pic1=s1408`).then(() => null, (e: unknown) => e);
+	expect('#170 picture tab: a closed browser still stops the sync (skipped, as before)', err instanceof BrowserLinkUnavailable && err.reason === 'browser-closed');
+}
+
 /** Pictures Gemini made: saved beside the chat, shown in the note (pictureUrl, chatPictures, saveChats). */
 async function geminiPictures() {
 	const G = 'https://lh3.googleusercontent.com';
@@ -1301,6 +1346,7 @@ async function main() {
 	reasoningSwitch();
 	textAsWritten();
 	await geminiPictures();
+	await pictureTabFails();
 	studioCode();
 	await redrawRulesSync();
 

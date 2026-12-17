@@ -29,6 +29,7 @@ import { fakeElectron } from './fake-electron';
 import { loginStatusText } from '../src/ui/login-status';
 import { isLinkOpenPage, LINK_OPEN_PATH } from '../src/link/sites';
 import { pageCall, pageRead, readyCheck } from '../extension/src/page';
+import { HIDDEN_GRACE_MS, lookAtTab, newWatch, type TabWatch } from '../extension/src/tab-watch';
 import { GeminiApi, geminiBase } from '../src/gemini/api';
 import { checkLogin, forgetLogin } from '../src/login-check';
 import { StopError } from '../src/api';
@@ -1038,8 +1039,34 @@ async function testStudioSyncWiring() {
 	}
 }
 
+/**
+ * #170: a background tab the extension opened that Google sends to a page the extension may not
+ * see (its sign-in or account choice, no address for us) is reported after a short grace, not
+ * waited out for 45 s as "could not open the site". extension/src/tab-watch.ts, as handle.ts uses it.
+ */
+function testTabWatch() {
+	const site = 'https://lh3.googleusercontent.com';
+	const look = (w: TabWatch, tab: { url?: string; pendingUrl?: string; status?: string }, at: number) => lookAtTab(w, tab, site, at);
+	let w = newWatch();
+	expect('tab watch (#170): still loading is a wait', look(w, { pendingUrl: `${site}/gg/A=s0`, status: 'loading' }, 0) === 'wait');
+	expect('tab watch (#170): loaded on the site asked for runs the ready check', look(w, { url: `${site}/gg/A=s0`, status: 'complete' }, 500) === 'check' && w.loadedThere);
+	w = newWatch();
+	look(w, { url: `${site}/gg/A=s0`, status: 'loading' }, 0);
+	expect('tab watch (#170): a loaded page it cannot see is a wait at first', look(w, { status: 'complete' }, 1_000) === 'wait');
+	expect('tab watch (#170): still a wait just inside the grace', look(w, { status: 'complete' }, 1_000 + HIDDEN_GRACE_MS - 1) === 'wait');
+	expect('tab watch (#170): after the grace it counts as sent away', look(w, { status: 'complete' }, 1_000 + HIDDEN_GRACE_MS) === 'hidden');
+	w = newWatch();
+	look(w, { status: 'complete' }, 0);
+	expect('tab watch (#170): a short stop there on the way back starts the grace again', look(w, { url: `${site}/gg/A=s0`, status: 'complete' }, 3_000) === 'check' && look(w, { status: 'complete' }, 4_000) === 'wait' && look(w, { status: 'complete' }, 4_000 + HIDDEN_GRACE_MS - 1) === 'wait');
+	w = newWatch();
+	expect('tab watch (#170): no address while a new address is pending is a wait, never sent away', look(w, { pendingUrl: `${site}/x`, status: 'complete' }, 0) === 'wait' && look(w, { pendingUrl: `${site}/x`, status: 'complete' }, 60_000) === 'wait');
+	w = newWatch();
+	expect('tab watch: another supported site seen is a wait and remembered (said "not logged in" at the end, as before)', look(w, { url: 'https://gemini.google.com/app', status: 'complete' }, 0) === 'wait' && w.lastOrigin === 'https://gemini.google.com' && !w.loadedThere);
+}
+
 async function main() {
 	testSwitch();
+	testTabWatch();
 	await testGeminiLoginCheck();
 	await testStudioSyncWiring();
 	await testTransport();

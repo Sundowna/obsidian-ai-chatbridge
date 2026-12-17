@@ -52,6 +52,8 @@ const retryAfter = (headers: Record<string, string> | undefined): string => head
 export class GeminiApi {
 	/** Set by listChats where Google would not list a chat: which list, the chat read just before it, and Google's words (#135). */
 	listCuts: ListCut[] = [];
+	/** Set once a picture tab of the Browser link would not open (#170): the rest of this run's pictures are left for later. */
+	private picturesHeld = false;
 
 	private constructor(private readonly page: SitePage, private readonly source: ErrorSource, private readonly transport?: Transport, private readonly googleUser?: number, private readonly login?: LoginRef) {}
 
@@ -163,14 +165,23 @@ export class GeminiApi {
 	 */
 	async picture(url: string): Promise<{ bytes: ArrayBuffer; type: string } | null> {
 		const full = pictureUrl(url);
-		if (!full || !this.transport?.canFetchInBrowser()) return null;
+		if (!full || !this.transport?.canFetchInBrowser() || this.picturesHeld) return null;
 		// Why a picture was not saved goes to the Error logs tab; its address never does (it is a key to the picture).
 		const shown = 'https://lh3.googleusercontent.com/(picture)';
 		let res: Response;
 		try {
 			res = await this.transport.fetchInBrowser(full, { method: 'GET', credentials: 'include' }, 60_000);
 		} catch (e) {
-			if (e instanceof BrowserLinkUnavailable) throw e;
+			// The browser closed or was never paired: the whole sync waits, as before.
+			if (e instanceof BrowserLinkUnavailable && e.reason !== 'tab-failed' && e.reason !== 'not-logged-in') throw e;
+			// A picture tab that would not open, or that Google sent to a sign-in page (#170): only the
+			// pictures are left out. They keep their links and the chats are still saved; each try costs
+			// up to 45 s, so the rest of this run's pictures are not asked for.
+			if (e instanceof BrowserLinkUnavailable) {
+				this.picturesHeld = true;
+				recordError(this.source, { service: 'Gemini picture', method: 'GET', url: shown, status: null, message: `picture not fetched: the browser could not open it (${e.reason}); this run's other pictures are left for later` });
+				return null;
+			}
 			recordError(this.source, { service: 'Gemini picture', method: 'GET', url: shown, status: null, message: `picture not fetched: ${e instanceof Error ? e.message.slice(0, 200) : 'unknown error'}` });
 			return null;
 		}
