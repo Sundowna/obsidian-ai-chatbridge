@@ -22,7 +22,7 @@ import { noteRuled, ruledAgain } from '../file-rules';
 import { codexTitles, parseCodexSession } from './codex';
 import { findLatestJson } from './leveldb';
 import { renderDesktopTranscript, sessionFolderName } from './render';
-import { claudeDesktopMetaFiles, claudeLocalStorageFiles, codexHomes, listSessionFiles, nodeDesktopFs, sameOrUnder, typedFolder, type DesktopFs, type SourceFile } from './scan';
+import { claudeDesktopMetaFiles, claudeLocalStorageFiles, codexHomes, listSessionFiles, nodeDesktopFs, sameOrUnder, sessionStem, typedFolder, type DesktopFs, type SourceFile } from './scan';
 import { claudeGroups, claudePlacement, codexProjectFor, parseClaudeMeta, parseCodexState, type ClaudeDesktopMeta, type CodexProjects } from './sections';
 import { APP_LABEL, type DesktopApp, type DesktopIndexEntry, type DesktopSession } from './types';
 import type { DesktopAccount } from '../accounts';
@@ -300,7 +300,7 @@ export async function runDesktopSync(
 				if (which === 'claude') {
 					claude ??= await loadClaude();
 					const titles = new Map([...claude.byCli].flatMap(([id, m]) => (m.title ? [[id, m.title] as [string, string]] : [])));
-					session = parseClaudeSession(text, (file.path.split('/').pop() ?? '').replace(/\.jsonl$/, ''), titles, d.toolPictures);
+					session = parseClaudeSession(text, sessionStem(file.path.split('/').pop() ?? ''), titles, d.toolPictures);
 					if (session) session.ownerId = claude.orgByCli.get(session.id);
 				} else {
 					if (!codexTitleMap || !codexProjects) {

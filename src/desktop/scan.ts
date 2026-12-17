@@ -28,6 +28,34 @@ const SKIP_DIRS = new Set(['subagents', 'node_modules', '.git']);
 
 const join = (a: string, b: string) => `${a.replace(/[\\/]+$/, '')}/${b}`;
 
+/**
+ * Codex packs its older session files with zstd (seen 2026-12-12: every
+ * `rollout-….jsonl` in ~/.codex/sessions had become `rollout-….jsonl.zst`, the
+ * file's time kept). A packed file is read like the plain one, unpacked.
+ */
+export const isPackedSession = (path: string): boolean => /\.jsonl\.zst$/i.test(path);
+const isSessionName = (name: string): boolean => name.endsWith('.jsonl') || isPackedSession(name);
+/** The file name without `.jsonl` or `.jsonl.zst`. */
+export const sessionStem = (name: string): string => name.replace(/\.jsonl(?:\.zst)?$/i, '');
+
+/** Node's zlib, as far as it is used here (zstd came with Node 22.15; Obsidian's Electron 43 has it). */
+export interface Unzstd { zstdDecompressSync?: (data: Uint8Array) => Uint8Array }
+
+/**
+ * A session file's text from its bytes: unpacked first when the file is packed. Null when
+ * it cannot be unpacked here (an Obsidian too old for zstd, or a broken file): the file is
+ * then tried again at the next sync, like one that is locked.
+ */
+export function sessionText(path: string, bytes: Uint8Array, zlib: Unzstd | null): string | null {
+	if (!isPackedSession(path)) return new TextDecoder().decode(bytes);
+	if (typeof zlib?.zstdDecompressSync !== 'function') return null;
+	try {
+		return new TextDecoder().decode(zlib.zstdDecompressSync(bytes));
+	} catch {
+		return null;
+	}
+}
+
 /** A folder you typed, as the scanner reads it: "~" is the home folder, slashes forward. */
 export function typedFolder(fs: Pick<DesktopFs, 'home'>, folder: string): string {
 	return expandHome(folder, fs.home).replace(/\\/g, '/');
@@ -73,7 +101,7 @@ async function walk(fs: DesktopFs, dir: string, depth: number, out: string[]): P
 		const p = join(dir, e.name);
 		if (e.dir) {
 			if (!SKIP_DIRS.has(e.name)) await walk(fs, p, depth + 1, out);
-		} else if (e.name.endsWith('.jsonl')) out.push(p);
+		} else if (isSessionName(e.name)) out.push(p);
 	}
 }
 
@@ -84,10 +112,14 @@ export async function listSessionFiles(fs: DesktopFs, app: DesktopApp, extraFold
 	for (const root of new Set(roots)) await walk(fs, root, 0, paths);
 	const out: SourceFile[] = [];
 	const seen = new Set<string>();
+	// While Codex packs a file, the plain one and the packed one can both be there for a moment:
+	// the plain one is the session, the packed one is left out.
+	const plain = new Set(paths.filter((p) => !isPackedSession(p)).map((p) => p.toLowerCase()));
 	for (const path of paths) {
 		const key = path.toLowerCase();
 		if (seen.has(key)) continue;
 		seen.add(key);
+		if (isPackedSession(path) && plain.has(key.replace(/\.zst$/, ''))) continue;
 		// Codex keeps its title index next to the sessions; it is not a session.
 		if (app === 'codex' && /\/session_index\.jsonl$/i.test(path)) continue;
 		const st = await fs.stat(path);
@@ -165,6 +197,7 @@ export function nodeDesktopFs(): DesktopFs | null {
 		readFile(p: string, enc?: 'utf8'): Promise<string & Uint8Array>;
 	} }).promises;
 	const os = req('os') as { homedir(): string };
+	const zlib = req('zlib') as Unzstd;
 	const proc = (req('process') as { env: Record<string, string | undefined> });
 	return {
 		home: os.homedir().replace(/\\/g, '/'),
@@ -186,7 +219,7 @@ export function nodeDesktopFs(): DesktopFs | null {
 		},
 		readText: async (p) => {
 			try {
-				return await fsp.readFile(p, 'utf8');
+				return isPackedSession(p) ? sessionText(p, new Uint8Array(await fsp.readFile(p)), zlib) : await fsp.readFile(p, 'utf8');
 			} catch {
 				return null;
 			}

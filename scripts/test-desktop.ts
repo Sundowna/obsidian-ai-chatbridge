@@ -7,7 +7,8 @@ import { unboxPrompts } from '../src/prompt-box';
 import { parseClaudeSession, cleanClaudePrompt } from '../src/desktop/claude-code';
 import { codexTitles, parseCodexSession } from '../src/desktop/codex';
 import { renderDesktopTranscript, sessionFolderName } from '../src/desktop/render';
-import { claudeAppDataRoots, claudeHome, codexHomes, defaultRoots, listSessionFiles, sameOrUnder, typedFolder, type DesktopFs } from '../src/desktop/scan';
+import { claudeAppDataRoots, claudeHome, codexHomes, defaultRoots, isPackedSession, listSessionFiles, sameOrUnder, sessionStem, sessionText, typedFolder, type DesktopFs } from '../src/desktop/scan';
+import * as zlib from 'node:zlib';
 import { inTempFolder } from '../src/desktop/session-save';
 import { dialogStartPath, vaultRelative } from '../src/folder-dialog';
 import { hostLabel } from '../src/computer';
@@ -481,6 +482,7 @@ const plugin = { app: { vault, metadataCache: lookupParts(vaultFiles).metadataCa
 	await filesTest();
 	await codexFilesTest();
 	await guardTest();
+	await packedCodexTest();
 	if (process.env.DESKTOP_LIVE) await live();
 	console.log(failures ? `\n${failures} FAILED` : '\nAll desktop tests passed.');
 	process.exit(failures ? 1 : 0);
@@ -1044,6 +1046,128 @@ async function codexFilesTest() {
 	}
 }
 
+/**
+ * Codex packs its older session files (rollout-….jsonl -> rollout-….jsonl.zst, seen 2026-12-12).
+ * The plugin only looked for .jsonl, so it could no longer see any of them: saved notes were never
+ * updated or redrawn, and a session packed before its first sync was never saved. Real zstd here.
+ */
+async function packedCodexTest() {
+	const NOW = Date.parse('2026-12-17T12:00:00Z');
+	const T = (s: number) => `2026-12-05T10:00:${String(s).padStart(2, '0')}.000Z`;
+	const thread = (id: string, ask: string) => jl(
+		{ timestamp: T(0), type: 'session_meta', payload: { id, timestamp: T(0), cwd: 'C:\\Work' } },
+		{ timestamp: T(1), type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: ask }] } },
+		{ timestamp: T(2), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Answer to ${ask}` }] } },
+	);
+	const pack = (text: string) => new Uint8Array(zlib.zstdCompressSync(Buffer.from(text, 'utf8')));
+
+	expect('packed: a .jsonl.zst file is a packed session, a .jsonl one is not', isPackedSession('C:/x/rollout-a.jsonl.zst') && isPackedSession('C:/x/A.JSONL.ZST') && !isPackedSession('C:/x/rollout-a.jsonl') && !isPackedSession('C:/x/a.zst'));
+	expect('packed: the stem drops .jsonl and .jsonl.zst', sessionStem('abc.jsonl') === 'abc' && sessionStem('abc.jsonl.zst') === 'abc');
+	const sample = thread('01a2-x', 'Hello ünïcode');
+	expect('packed: unpacked text is the session as written', sessionText('a.jsonl.zst', pack(sample), zlib) === sample);
+	expect('packed: a plain file is read as it is', sessionText('a.jsonl', new TextEncoder().encode(sample), zlib) === sample);
+	expect('packed: an Obsidian without zstd gives no text (tried again next sync)', sessionText('a.jsonl.zst', pack(sample), {}) === null && sessionText('a.jsonl.zst', pack(sample), null) === null);
+	expect('packed: a broken packed file gives no text', sessionText('a.jsonl.zst', new Uint8Array([1, 2, 3, 4]), zlib) === null);
+
+	// A fake disk where some files are packed: read through the plugin's own sessionText.
+	class PackedFs extends FakeFs {
+		packed = new Map<string, { bytes: Uint8Array; mtime: number }>();
+		canUnpack = true;
+		putPacked(path: string, text: string, mtime: number) {
+			this.packed.set(path, { bytes: pack(text), mtime });
+		}
+		override async readDir(dir: string) {
+			const pre = dir.replace(/\/$/, '') + '/';
+			const out = new Map((await super.readDir(dir)).map((e) => [e.name, e.dir]));
+			for (const p of this.packed.keys()) {
+				if (!p.startsWith(pre)) continue;
+				const rest = p.slice(pre.length).split('/');
+				out.set(rest[0]!, rest.length > 1);
+			}
+			return [...out].map(([name, isDir]) => ({ name, dir: isDir }));
+		}
+		override async stat(p: string) {
+			const f = this.packed.get(p);
+			return f ? { size: f.bytes.byteLength, mtimeMs: f.mtime } : super.stat(p);
+		}
+		override async readText(p: string) {
+			const f = this.packed.get(p);
+			return f ? sessionText(p, f.bytes, this.canUnpack ? zlib : {}) : super.readText(p);
+		}
+	}
+	const dir = 'C:/Users/W/.codex/sessions/2026/12/05';
+	const A = '01a24624-f00e-7683-9bd4-6bfe839f6393';
+	const B = '01a246af-6618-7712-9e57-0872edb1117a';
+	const C = '01a246a2-ad5a-7ed3-9955-34fef08b090b';
+	const fileA = `${dir}/rollout-2026-12-05T10-00-00-${A}.jsonl`;
+	const fs = new PackedFs();
+	fs.put(fileA, thread(A, 'Plan the garden'), NOW - 7 * 86_400_000);
+
+	const files = new Map<string, string>();
+	const v = {
+		...readWrite<string | ArrayBuffer>(files as Map<string, string | ArrayBuffer>, false),
+		getAbstractFileByPath: (p: string) => (files.has(p) ? Object.assign(new TFile(p, { size: 0 }), { path: p }) : null),
+		createFolder: async () => undefined,
+		create: async (p: string, d: string) => void files.set(p, d),
+		createBinary: async (p: string) => void files.set(p, '(binary)'),
+		getFiles: () => [],
+		process: async () => undefined,
+	};
+	const s = normalizeSettings({ maxChatsPerRun: 0, chatFolder: 'AI/Claude Chat', logPath: 'log.md', desktop: { quietMinutes: 0, keepRaw: true } }).settings;
+	const p = { app: { vault: v, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
+	const notes = () => [...files.keys()].filter((x) => x.endsWith('.md') && x.includes('Codex-Local')).sort();
+	const index = () => s.chatgpt[0]!.desktop.index;
+
+	const r1 = await runDesktopSync(p, undefined, fs, NOW);
+	const mdA = notes()[0] ?? '';
+	expect('packed: set-up, the plain session is saved', !r1.stopped && r1.newCount === 1 && notes().length === 1 && files.get(mdA)!.includes('Plan the garden'), JSON.stringify(r1));
+
+	// Codex packs it: the plain file goes, the packed one keeps its time.
+	fs.files.delete(fileA);
+	fs.putPacked(`${fileA}.zst`, thread(A, 'Plan the garden'), NOW - 7 * 86_400_000);
+	const r2 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('packed: a saved session that Codex packed stays one note (found by its ID, no copy)', !r2.stopped && r2.newCount === 0 && notes().length === 1 && notes()[0] === mdA && Object.keys(index()).length === 1, JSON.stringify({ r2, notes: notes() }));
+	expect('packed: its index entry now points at the packed file', index()[A]?.source === `${fileA}.zst`, index()[A]?.source);
+	const r3 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('packed: the next sync leaves it alone (unchanged)', r3.unchanged === 1 && !r3.newCount && !r3.changedCount && !r3.written.length, JSON.stringify(r3));
+
+	// Continued in Codex after it was packed: the note is updated.
+	fs.putPacked(`${fileA}.zst`, thread(A, 'Plan the garden') + jl({ timestamp: '2026-12-06T09:00:00.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'And the roses?' }] } }), NOW - 86_400_000);
+	const r4 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('packed: a packed session that grew updates its note', r4.changedCount === 1 && files.get(mdA)!.includes('And the roses?') && notes().length === 1, JSON.stringify(r4));
+	const raw = [...files.keys()].find((x) => x.endsWith('.jsonl') && files.get(x)!.includes(A)) ?? '';
+	expect('packed: the raw copy is the unpacked text, saved as .jsonl', raw.endsWith('.jsonl') && files.get(raw)!.includes('And the roses?') && files.get(raw)!.startsWith('{'), raw);
+
+	// A session packed before it was ever synced is saved.
+	fs.putPacked(`${dir}/rollout-2026-12-05T15-50-29-${B}.jsonl.zst`, thread(B, 'Fix the pump'), NOW - 7 * 86_400_000);
+	const r5 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('packed: a session packed before its first sync is saved', r5.newCount === 1 && notes().some((x) => files.get(x)!.includes('Fix the pump')), JSON.stringify(r5));
+
+	// For a moment both files of one session: the plain one is the session, listed once.
+	fs.put(`${dir}/rollout-2026-12-05T15-36-36-${C}.jsonl`, thread(C, 'Check the boat'), NOW - 7 * 86_400_000);
+	fs.putPacked(`${dir}/rollout-2026-12-05T15-36-36-${C}.jsonl.zst`, thread(C, 'Check the boat'), NOW - 7 * 86_400_000);
+	const listed = (await listSessionFiles(fs, 'codex', [])).map((f) => f.path).filter((x) => x.includes(C));
+	expect('packed: plain and packed copy of one session are listed once, the plain one', listed.length === 1 && listed[0]!.endsWith('.jsonl'), listed.join());
+	const r6 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('packed: ...and saved once', r6.newCount === 1 && notes().filter((x) => files.get(x)!.includes('Check the boat')).length === 1, JSON.stringify(r6));
+
+	// An Obsidian that cannot unpack: the packed session is left for later, nothing stops or breaks.
+	const D = '01a24627-83e8-76a2-81c0-7f0e92591b3e';
+	fs.canUnpack = false;
+	fs.putPacked(`${dir}/rollout-2026-12-05T13-22-04-${D}.jsonl.zst`, thread(D, 'Late question'), NOW - 7 * 86_400_000);
+	const before = notes().length;
+	const r7 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('packed: cannot unpack -> not saved, no stop, other notes untouched', !r7.stopped && !r7.newCount && notes().length === before && !index()[D], JSON.stringify(r7));
+	fs.canUnpack = true;
+	const r8 = await runDesktopSync(p, undefined, fs, NOW);
+	expect('packed: ...and saved once it can be unpacked', r8.newCount === 1 && !!index()[D], JSON.stringify(r8));
+
+	// Claude Code: a packed file's session ID comes from its name without .jsonl.zst too.
+	const cfs = new PackedFs();
+	cfs.putPacked(`C:/Users/W/.claude/projects/D--Work/${SID}.jsonl.zst`, claudeFile, NOW - 3600_000);
+	expect('packed: Claude Code finds a packed session as well', (await listSessionFiles(cfs, 'claude', [])).length === 1);
+}
+
 /** Safety stops: many saved chats missing, and moves that must carry saved files along. */
 async function guardTest() {
 	expect('guard: a few missing chats are restored as before', !massMissing(100, 9) && !massMissing(20, 4));
@@ -1124,7 +1248,7 @@ async function live() {
 		env: (n) => process.env[n],
 		readDir: async (d) => (await nodeFs.readdir(d, { withFileTypes: true }).catch(() => [])).map((e) => ({ name: e.name, dir: e.isDirectory() })),
 		stat: async (p) => nodeFs.stat(p).then((s) => ({ size: s.size, mtimeMs: s.mtimeMs })).catch(() => null),
-		readText: async (p) => nodeFs.readFile(p, 'utf8').catch(() => null),
+		readText: async (p) => (isPackedSession(p) ? nodeFs.readFile(p).then((b) => sessionText(p, new Uint8Array(b), zlib)) : nodeFs.readFile(p, 'utf8')).catch(() => null),
 		readBytes: async (p) => nodeFs.readFile(p).then((b) => new Uint8Array(b)).catch(() => null),
 	};
 	const files = new Map<string, string>();
