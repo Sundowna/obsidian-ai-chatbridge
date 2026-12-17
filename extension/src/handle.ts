@@ -7,6 +7,7 @@
 import { fromBase64, MAX_BODY_BYTES, type LinkAnswer, type LinkRequest } from '../../src/link/protocol';
 import { isLinkImage, isLinkPage, isLinkTarget } from '../../src/link/sites';
 import { pageCall, pageFetch, pageRead, readyCheck } from './page';
+import { lookAtTab, newWatch } from './tab-watch';
 
 const READY_CHECKS = new Set(['gemini-signed-in', 'studio-ready', 'loaded']);
 const PAGE_VALUES = new Set(['google-account-id']);
@@ -71,22 +72,25 @@ async function openTab(url: string, ready: string, timeoutMs: number): Promise<n
 	const tab = await chrome.tabs.create({ url, active: false });
 	const id = tab.id!;
 	const until = Date.now() + timeoutMs;
-	let lastOrigin: string | null = null;
-	let loadedThere = false;
+	const w = newWatch();
 	while (Date.now() < until) {
 		await sleep(500);
 		const t = await chrome.tabs.get(id).catch(() => null);
 		if (!t) throw new LinkFail('no-tab', 'the tab was closed');
-		lastOrigin = originOf(t.url) ?? lastOrigin;
-		if (lastOrigin !== origin || t.status !== 'complete') continue; // loading, or sent to a sign-in page
-		loadedThere = true;
+		const look = lookAtTab(w, t, origin, Date.now());
+		if (look === 'hidden') {
+			// On a page this extension cannot see, such as Google's sign-in (#170).
+			await chrome.tabs.remove(id).catch(() => undefined);
+			throw new LinkFail('not-logged-in', 'the site sent the tab to a page outside the supported sites');
+		}
+		if (look === 'wait') continue; // loading, or sent to a sign-in page
 		if (await inPage(id, readyCheck, [ready]).catch(() => false)) return id;
 	}
 	await chrome.tabs.remove(id).catch(() => undefined);
 	// Sent to a sign-in page, or the site loaded but never showed a login (Gemini can be used
 	// signed out): both mean "not logged in". Only a page that never loaded is a timeout.
-	if (lastOrigin && lastOrigin !== origin) throw new LinkFail('not-logged-in', 'the site sent the tab to a sign-in page');
-	if (loadedThere && ready !== 'loaded') throw new LinkFail('not-logged-in', 'the site loaded without a login');
+	if (w.lastOrigin && w.lastOrigin !== origin) throw new LinkFail('not-logged-in', 'the site sent the tab to a sign-in page');
+	if (w.loadedThere && ready !== 'loaded') throw new LinkFail('not-logged-in', 'the site loaded without a login');
 	throw new LinkFail('timeout', 'the page did not become ready');
 }
 
