@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65.8 - 2026-12-17
+
+### Fixed
+- **Codex chats on this computer are synced again** - Codex now packs its older session files (`.jsonl.zst`), and the plugin only looked for the unpacked ones, so it no longer saw any of them: saved Codex notes were not updated, and a chat Codex packed before its first sync was never saved. Packed session files are now read too. Notes you already have stay where they are and are not copied; a chat that grows after Codex packed it is updated
+
 ## 0.65.7 - 2026-12-17
 
 ### Fixed
