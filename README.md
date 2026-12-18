@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.65.9:** A Codex chat kept in two files no longer swaps at every sync, and old Codex notes you never edited no longer get "(my edits …)" copies
 - **0.65.8:** Codex chats on this computer are synced again, now that Codex packs its older session files
 - **0.65.7:** Gemini sync no longer stops when the browser cannot open one of its pictures: the chats are saved, the picture keeps its link (browser extension 0.2.8)
 - **0.65.6:** Old, unedited notes with a price like "N$" in them no longer get a "(my edits …)" copy either

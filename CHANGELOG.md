@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.65.9 - 2026-12-18
+
+### Fixed
+- **A Codex chat kept in two files no longer swaps at every sync** - Codex sometimes keeps the start of a chat and its continuation in two files with the same session ID. The plugin wrote the note from one file, then the other, at every sync, and piled up copies of an earlier version (68 for one chat). It now uses the fuller file only, so the note shows the whole chat and stays put. Two such files found in the same sync no longer make a second note either
+- **No "(my edits …)" copies of old Codex notes you never edited** - an old Codex note showed Codex's own block around the files you attached ("Files mentioned by the user:", "My request:") and links to files on your computer; the plugin now draws these as links to the saved files, and took the missing words for your edits. These are no longer counted as edits; a remark of yours still is
+
 ## 0.65.8 - 2026-12-17
 
 ### Fixed

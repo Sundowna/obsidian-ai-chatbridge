@@ -328,6 +328,18 @@ export async function runDesktopSync(
 				}
 				const conf = owner.desktop;
 				let entry = conf.index[session.id];
+				if (entry?.source && entry.source.toLowerCase() !== key) {
+					// One session in two of the app's files (seen 2026-12-17: Codex kept a chat's start and,
+					// a minute later, its continuation, both with the same session ID). Only the fuller file
+					// is the session; otherwise the note swaps between the two at every sync. The other one
+					// is left out until it changes. A saved file that is gone (moved, packed) does not count.
+					const other = await fs.readText(entry.source);
+					if (other !== null && other.length >= text.length) {
+						ignored[key] = file.mtime;
+						result.empty++;
+						continue;
+					}
+				}
 				if (!entry) {
 					// Not in the history, but its note may be in the vault (a backup, a history that did not
 					// travel): taken over by session ID, so it is not saved a second time (adopt.ts).
@@ -389,6 +401,21 @@ export async function runDesktopSync(
 					continue;
 				}
 				todo.push({ file, session, text, isUpdate: !!entry, owner });
+			}
+			// The same session in two files that are both new or changed in this run: only the fuller
+			// one is written (as above), so it never gets a second note of its own.
+			const fullest = new Map<string, Todo>();
+			for (const t of todo) {
+				if (t.file.app !== which) continue;
+				const had = fullest.get(t.session.id);
+				if (!had || t.text.length > had.text.length) fullest.set(t.session.id, t);
+			}
+			for (let i = todo.length - 1; i >= 0; i--) {
+				const t = todo[i]!;
+				if (t.file.app !== which || fullest.get(t.session.id) === t) continue;
+				ignored[t.file.path.toLowerCase()] = t.file.mtime;
+				result.empty++;
+				todo.splice(i, 1);
 			}
 			await plugin.saveSettings();
 		}
