@@ -167,6 +167,13 @@ export function allEntries(s: Settings): IndexedPaths[] {
 export const NEXUS_MARK = 'nexus-ai-chat-importer';
 
 /**
+ * Nexus' own properties that are out of date once the plugin rewrites the note (issue #173): the
+ * plugin writes the same facts itself (uuid, created, updated, model). `aliases` stays: it is the
+ * chat's title, and links may use it.
+ */
+export const NEXUS_PROPS = ['nexus', 'plugin_version', 'provider', 'conversation_id', 'create_time', 'update_time', 'models'] as const;
+
+/**
  * The ChatGPT chat ID of a note Nexus AI Chat Importer made (issue #173): its `conversation_id:`,
  * only on a note that carries Nexus' own mark and says it is a ChatGPT chat, so no other note is
  * taken for a chat by mistake.

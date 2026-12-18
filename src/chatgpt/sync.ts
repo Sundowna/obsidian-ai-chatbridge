@@ -1,7 +1,7 @@
 // Preserve each conversation capture before downloading its assets. The saved
 // index and capture journal let the next run continue after a stop.
 
-import { relinkMissing, webEntries } from '../reindex';
+import { NEXUS_PROPS, relinkMissing, webEntries } from '../reindex';
 import { TFile, TFolder } from 'obsidian';
 import type AIChatBridge from '../main';
 import { loginRef, withAccount } from '../accounts';
@@ -635,7 +635,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			const observed = observations ? archiveState(item.uuid) : observeArchive?.get(item.uuid);
 			const archiveObservation = observed !== undefined ? observed : typeof chat.is_archived === 'boolean' ? chat.is_archived : before?.archiveObservation;
 			const view = withVersionInfo(await transcript(chat, item, entry), entry.versions, dirOf(entry.md));
-			const note = await writeNote(app, entry.md, view, { policy: s.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced, unedited: await asWritten(before), keep: before?.updated_at === item.updated_at ? ['unread'] : [] });
+			const note = await writeNote(app, entry.md, view, { policy: s.editedNotes, lastHash: before?.noteHash, lastSynced: before?.synced, unedited: await asWritten(before), keep: before?.updated_at === item.updated_at ? ['unread'] : [], ...(before?.foreign ? { drop: NEXUS_PROPS } : {}) });
 			recordEdit(result.edits, note, entry.md);
 			// An unpin since the last version must not stay in the note as if you had added it (as Claude's starred).
 			await setNoteFlag(app, entry.md, 'pinned', isPinned(item.uuid));
@@ -663,7 +663,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 					return hash;
 				}
 			}
-			const note = await writeNote(app, entry.md, view, { policy: s.editedNotes, lastHash: entry.noteHash, lastSynced: entry.synced, unedited: await asWritten(entry), keep: ['unread'] });
+			const note = await writeNote(app, entry.md, view, { policy: s.editedNotes, lastHash: entry.noteHash, lastSynced: entry.synced, unedited: await asWritten(entry), keep: ['unread'], ...(entry.foreign ? { drop: NEXUS_PROPS } : {}) });
 			recordEdit(result.edits, note, entry.md);
 			await setNoteFlag(app, entry.md, 'pinned', isPinned(item.uuid));
 			if (note.outcome === 'created') result.restored.push(stemOf(entry.md));

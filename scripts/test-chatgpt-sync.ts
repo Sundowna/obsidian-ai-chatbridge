@@ -2445,7 +2445,7 @@ async function testAdoptNexus() {
 	// Dated, as Nexus names notes with its date prefix on: the name title-follow would rename.
 	const md = 'Nexus/Conversations/chatgpt/2026/11/2026-11-06 Old chat.md';
 	const nexusNote = (id: string, mark = 'nexus: nexus-ai-chat-importer\n') =>
-		`---\n${mark}plugin_version: "1.7.0"\nprovider: chatgpt\naliases: Old chat\nconversation_id: ${id}\ncreate_time: 2026-11-06T09:00:00.000Z\nupdate_time: 2026-11-06T09:00:00.000Z\n---\n\n# Old chat\n\nMy own words from the Nexus layout. See [[Nexus/Attachments/chatgpt/images/pic.png]]\n`;
+		`---\n${mark}plugin_version: "1.7.0"\nprovider: chatgpt\naliases: Old chat\nconversation_id: ${id}\ncreate_time: 2026-11-06T09:00:00.000Z\nupdate_time: 2026-11-06T09:00:00.000Z\nmodels:\n  - "gpt-6"\nrating: 5\n---\n\n# Old chat\n\nMy own words from the Nexus layout. See [[Nexus/Attachments/chatgpt/images/pic.png]]\n`;
 	const h = harness();
 	const connect = GptApi.connect;
 	let chatReads = 0;
@@ -2527,6 +2527,14 @@ async function testAdoptNexus() {
 		assert.equal(changed.newCount, 0);
 		assert.equal(web.index[chatId]?.md, md, 'written into the Nexus note at its path');
 		assert(h.read(md).includes('Asked after the import'));
+		// Nexus' own properties are out of date now and go; its alias (the title) and a property you added stay.
+		const props = h.read(md).split('\n---\n')[0]!;
+		for (const key of ['nexus', 'plugin_version', 'provider', 'conversation_id', 'create_time', 'update_time', 'models']) {
+			assert(!new RegExp(`^${key}:`, 'm').test(props), `the stale Nexus property ${key}: is gone`);
+		}
+		assert(/^aliases: Old chat$/m.test(props), 'the alias stays');
+		assert(/^rating: 5$/m.test(props), 'a property you added stays');
+		assert(new RegExp(`^uuid: ${chatId}$`, 'm').test(props), 'the note carries the plugin\'s own chat ID');
 		const json = web.index[chatId]!.json;
 		assert(json.endsWith('/2026-11-06 Old chat.json') && h.contents.has(json), 'it now has its first raw file, named after the note');
 		const copies = paths().filter((p) => p.startsWith('Nexus/Conversations/chatgpt/2026/11/2026-11-06 Old chat (my edits '));

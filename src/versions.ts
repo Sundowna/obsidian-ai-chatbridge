@@ -83,9 +83,10 @@ export const noteHash = (md: string): string => fingerprintText(bodyOf(md));
 /**
  * The new note with the properties you added to the old one (tags, aliases, your own keys).
  * Properties the new note has win; `keep` names ones whose old value stays (e.g. "unread"
- * when the chat itself did not change).
+ * when the chat itself did not change); `drop` names old ones that go all the same (another
+ * importer's own properties, now out of date).
  */
-export function carryProperties(oldMd: string, newMd: string, keep: readonly string[] = []): string {
+export function carryProperties(oldMd: string, newMd: string, keep: readonly string[] = [], drop: readonly string[] = []): string {
 	const before = splitNote(oldMd);
 	const next = splitNote(newMd);
 	if (!before || !next) return newMd;
@@ -94,7 +95,7 @@ export function carryProperties(oldMd: string, newMd: string, keep: readonly str
 	const has = new Set(fresh.map(([k]) => k));
 	const kept = new Map(old.filter(([k]) => keep.includes(k) && has.has(k)));
 	const fm = fresh.flatMap(([k, lines]) => kept.get(k) ?? lines);
-	for (const [k, lines] of old) if (!has.has(k) && !OWN_KEYS.has(k)) fm.push(...lines);
+	for (const [k, lines] of old) if (!has.has(k) && !OWN_KEYS.has(k) && !drop.includes(k)) fm.push(...lines);
 	return joinNote({ fm, body: next.body });
 }
 
@@ -214,6 +215,8 @@ export interface NoteWriteOptions {
 	unedited?: boolean;
 	/** Properties whose value in the old note stays (see carryProperties). */
 	keep?: readonly string[];
+	/** Properties of the old note that go, though the plugin did not write them (see carryProperties). */
+	drop?: readonly string[];
 	now?: Date;
 }
 
@@ -325,7 +328,7 @@ export async function writeNote(app: App, mdPath: string, transcript: string, o:
 	const current = await app.vault.read(file);
 	// Encrypted by another plugin right now: not "edited by you", and not to be written over.
 	if (isEncryptedText(current)) throw new EncryptedNotesError(mdPath);
-	const next = carryProperties(current, md, o.keep);
+	const next = carryProperties(current, md, o.keep, o.drop);
 	const sameText = bodyOf(current) === bodyOf(md);
 	let copy: string | undefined;
 	if (!sameText && wasEdited(current, file.stat?.mtime, o, md)) {
