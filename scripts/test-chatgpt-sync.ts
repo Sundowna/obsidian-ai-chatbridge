@@ -20,6 +20,8 @@ import { hasArchiveToRestore, restoreSavedChats, separateSavedChats } from '../s
 import { noteHash } from '../src/versions';
 import { ARRIVING_FILES, MAX_WAIT_MS, QUIET_MS } from '../src/computers/arrivals';
 import { appendLog, setLogComputer } from '../src/log';
+import { emptyArchiveReport, moveArchivedChats } from '../src/archive-move';
+import { planChatFolderMove } from '../src/chat-folder-move';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const date = '2026-11-06T09:00:00Z';
@@ -2427,6 +2429,164 @@ async function testAdoptSaved() {
 	console.log('Adopt passed: a ChatGPT chat whose note is in the vault without its history is taken over by chat ID, not downloaded or saved again; a changed one is updated in its own note.');
 }
 
+async function testAdoptNexus() {
+	// Issue #173: notes Nexus AI Chat Importer made (conversation_id:, no raw file) are taken over
+	// where they lie, by chat ID; an unchanged chat is never fetched, a changed one updates its own note.
+	const chatId = '77777777-6666-7777-8888-999999999999';
+	const chat = {
+		conversation_id: chatId, title: 'Old chat', create_time: 1793955600, update_time: 1793955600, gizmo_id: null,
+		messages: [
+			{ id: 'u1', author: { role: 'user' }, create_time: 1793955600, content: { content_type: 'text', parts: ['From the export'] } },
+			{ id: 'a1', author: { role: 'assistant' }, create_time: 1793955610, content: { content_type: 'text', parts: ['Imported'] }, recipient: 'all', channel: 'final' },
+		],
+		page_info: { has_previous_page: false },
+	};
+	const row = { id: chatId, title: 'Old chat', create_time: date, update_time: date, gizmo_id: null };
+	// Dated, as Nexus names notes with its date prefix on: the name title-follow would rename.
+	const md = 'Nexus/Conversations/chatgpt/2026/11/2026-11-06 Old chat.md';
+	const nexusNote = (id: string, mark = 'nexus: nexus-ai-chat-importer\n') =>
+		`---\n${mark}plugin_version: "1.7.0"\nprovider: chatgpt\naliases: Old chat\nconversation_id: ${id}\ncreate_time: 2026-11-06T09:00:00.000Z\nupdate_time: 2026-11-06T09:00:00.000Z\n---\n\n# Old chat\n\nMy own words from the Nexus layout. See [[Nexus/Attachments/chatgpt/images/pic.png]]\n`;
+	const h = harness();
+	const connect = GptApi.connect;
+	let chatReads = 0;
+	GptApi.connect = async () => ({
+		inventoryKey: 'account:nexus-test',
+		listPath: (offset: number, tpp: boolean, archived: boolean, pin = false) => 'list:' + [offset, tpp, archived].join(':') + (pin ? ':pinned' : ''),
+		projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+		chatPath: (id: string) => 'chat:' + id,
+		olderPath: () => 'older',
+		redact: (value: string) => value,
+		get: async (path: string) => {
+			if (path === 'list:0:false:false') return raw({ items: [row], offset: 0, total: 1 });
+			if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+			if (path.startsWith('projects:')) return raw({ items: [] });
+			if (path === 'chat:' + chatId) { chatReads++; return raw(chat); }
+			throw new Error('Unexpected request ' + path);
+		},
+	} as unknown as GptApi);
+	try {
+		const account = h.settings.chatgpt[0]!;
+		const web = account.web;
+		h.settings.maxChatsPerRun = 0;
+		const app = h.plugin.app as unknown as { vault: { getFiles: () => TFile[]; create: (p: string, t: string) => Promise<TFile> }; metadataCache: unknown };
+		const paths = () => [...h.entries.values()].filter((f) => f instanceof TFile).map((f) => f.path);
+		Object.assign(app.vault, { getFiles: () => listFiles(paths()) });
+		app.metadataCache = metadataOver(paths, (p) => (h.contents.has(p) ? h.read(p) : ''));
+		const vaultNow = () => paths().filter((p) => p !== 'Logs/sync.md').sort().join(' | ');
+		const drop = (p: string) => { h.entries.delete(p); h.contents.delete(p); };
+		const forget = () => {
+			web.index = {};
+			web.fileIndex = {};
+			delete web.inventories;
+			delete web.chatProgress;
+			web.pendingCaptures = {};
+		};
+		await app.vault.create(md, nexusNote(chatId));
+		const noteBefore = h.read(md);
+		const before = vaultNow();
+
+		// Unchanged since the Nexus import: taken over, not fetched, nothing written in the vault.
+		const adopted = await runGptSync(h.plugin, account);
+		assert.equal(adopted.stopped, undefined);
+		assert.equal(adopted.adopted, 1, 'the Nexus note is taken over by its conversation_id');
+		assert.equal(web.index[chatId]?.md, md, 'at the path Nexus gave it');
+		assert.equal(web.index[chatId]?.json, '', 'without a raw file');
+		assert.equal(web.index[chatId]?.foreign, 'nexus');
+		assert.equal(web.index[chatId]?.updated_at, date, 'it counts as the version ChatGPT lists');
+		assert.equal(chatReads, 0, 'an unchanged chat is not downloaded');
+		assert.equal(adopted.newCount + adopted.changedCount + adopted.restored.length, 0);
+		assert.equal(vaultNow(), before, 'no file is added, moved or removed');
+		assert.equal(h.read(md), noteBefore, 'the note is not rewritten');
+		const quiet = await runGptSync(h.plugin, account);
+		assert.equal(quiet.stopped, undefined);
+		assert.equal(quiet.adopted ?? 0, 0);
+		assert.equal(chatReads, 0, 'later syncs do not fetch it just to make a raw file');
+		assert.equal(quiet.restored.length, 0);
+		assert.equal(vaultNow(), before);
+		assert.equal(h.read(md), noteBefore);
+
+		// Nexus counts a chat as unchanged within the same minute: so does the take-over.
+		forget();
+		row.update_time = '2026-11-06T09:00:40.250Z';
+		const minute = await runGptSync(h.plugin, account);
+		assert.equal(minute.adopted, 1);
+		assert.equal(chatReads, 0, 'a list time within a minute of the note is the same version');
+		assert.equal(h.read(md), noteBefore);
+		row.update_time = date;
+
+		// The chat went on in ChatGPT: fetched once, its own note updated in place, the Nexus text kept as a copy.
+		forget();
+		chat.update_time = 1794042000;
+		chat.messages.push({ id: 'u2', author: { role: 'user' }, create_time: 1794042000, content: { content_type: 'text', parts: ['Asked after the import'] } });
+		row.update_time = '2026-11-07T09:00:00Z';
+		const changed = await runGptSync(h.plugin, account);
+		assert.equal(changed.stopped, undefined);
+		assert.equal(changed.adopted, 1);
+		assert.equal(chatReads, 1, 'a changed chat is fetched once');
+		assert.equal(changed.changedCount, 1, 'an update, not a new chat');
+		assert.equal(changed.newCount, 0);
+		assert.equal(web.index[chatId]?.md, md, 'written into the Nexus note at its path');
+		assert(h.read(md).includes('Asked after the import'));
+		const json = web.index[chatId]!.json;
+		assert(json.endsWith('/2026-11-06 Old chat.json') && h.contents.has(json), 'it now has its first raw file, named after the note');
+		const copies = paths().filter((p) => p.startsWith('Nexus/Conversations/chatgpt/2026/11/2026-11-06 Old chat (my edits '));
+		assert.equal(copies.length, 1, 'the Nexus text is kept as a "(my edits …)" copy');
+		assert.equal(h.read(copies[0]!), noteBefore, 'word for word');
+		assert.equal(paths().filter((p) => p.endsWith('.md') && p !== 'Logs/sync.md' && !p.includes('(my edits ') && h.read(p).includes(chatId)).length, 1, 'still one note');
+		assert.equal(web.index[chatId]?.foreign, 'nexus', 'it stays marked as a note that keeps its path');
+
+		// Renamed at ChatGPT: the note keeps the path other tools link to.
+		row.title = 'New title';
+		const renamed = await runGptSync(h.plugin, account);
+		assert.equal(renamed.stopped, undefined);
+		assert.equal(web.index[chatId]?.md, md, 'not renamed after the chat');
+		assert(h.contents.has(md));
+		row.title = 'Old chat';
+
+		// The Nexus note deleted while the chat is unchanged: restored at its path from ChatGPT, as any deleted note.
+		const reads = chatReads;
+		forget();
+		for (const p of paths()) if (p !== md && p !== 'Logs/sync.md') drop(p);
+		h.contents.set(md, bytes(noteBefore.replace('update_time: 2026-11-06T09:00:00.000Z', 'update_time: 2026-11-07T09:00:00.000Z')));
+		const again = await runGptSync(h.plugin, account);
+		assert.equal(again.adopted, 1);
+		assert.equal(chatReads, reads, 'an up-to-date Nexus note is not fetched');
+		drop(md);
+		const restored = await runGptSync(h.plugin, account);
+		assert.equal(restored.stopped, undefined);
+		assert.equal(chatReads, reads + 1, 'a deleted note is fetched again');
+		assert(h.contents.has(md) && h.read(md).includes('Asked after the import'), 'and written at its own path');
+
+		// A note with conversation_id: but without Nexus' mark is not taken for the chat.
+		forget();
+		for (const p of paths()) if (p !== 'Logs/sync.md') drop(p);
+		await app.vault.create(md, nexusNote(chatId, ''));
+		const unmarked = await runGptSync(h.plugin, account);
+		assert.equal(unmarked.adopted ?? 0, 0, 'no Nexus mark: not taken over');
+		assert.equal(unmarked.newCount, 1, 'saved like new, as before');
+		assert.notEqual(web.index[chatId]?.md, md);
+		assert.equal(h.read(md), nexusNote(chatId, ''), 'and the unmarked note is left alone');
+
+		// Archive filing and a chat-folder move leave a Nexus note where it lies (the paths other tools link to).
+		const folder = 'Nexus/Conversations/chatgpt/2026/11';
+		// Once changed, it has a raw file: the move would no longer be blocked by a missing one.
+		await app.vault.create('Raw/2026-11-06 Old chat.json', '{}');
+		const nexus = { updated_at: date, json: 'Raw/2026-11-06 Old chat.json', md, synced: date, foreign: 'nexus' as const };
+		const report = emptyArchiveReport();
+		await moveArchivedChats(h.plugin, web, [{ entry: nexus, name: 'Old chat', filing: { base: 'Nexus', root: 'Nexus/Archived', projectSubfolders: false, active: { md: folder, raw: folder } } }], () => {}, report, true);
+		assert.equal(report.moved, 0, 'archive filing does not move a Nexus note');
+		assert.deepEqual([report.skipped, report.failed], [[], []], 'nor names it as skipped every sync');
+		assert.equal(nexus.md, md);
+		assert(h.contents.has(md));
+		const plan = planChatFolderMove(h.settings, { folder: 'Nexus', setFolder: () => {}, entries: () => [nexus] }, 'Elsewhere');
+		assert.equal(plan.chats.length, 0, 'a chat-folder move leaves a Nexus note out');
+		assert.equal(plan.moves.length, 0);
+	} finally {
+		GptApi.connect = connect;
+	}
+	console.log('Adopt Nexus passed: Nexus AI Chat Importer notes are taken over by conversation_id at their own path; unchanged chats are never fetched, a changed one updates its own note (Nexus text kept as a copy), never renamed; a deleted one is restored; an unmarked note is not taken.');
+}
+
 async function testQuietVaultWait() {
 	// Quiet vault (FEATURES.md section 11; main.ts `guarded` -> `untilVaultQuiet`). Added by audit
 	// 2026-12-11: the ledger said "the wiring in main.ts is not covered by a test". The real plugin
@@ -2669,6 +2829,7 @@ async function main() {
 	await testPinnedProperty();
 	await testProviderRename();
 	await testAdoptSaved();
+	await testAdoptNexus();
 	await testLibraryFileSync();
 	await testChatgptPastes();
 	await testFileRulesAfterDownload();

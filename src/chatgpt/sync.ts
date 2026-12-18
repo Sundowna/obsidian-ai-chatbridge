@@ -22,7 +22,7 @@ import { BlockedLinkError, ChatDeletedError, GptApi } from './api';
 import { pastedSession } from '../cookies';
 import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone } from './schema';
 import { joinParts, olderPartPath } from './parts';
-import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved, heldBy } from '../adopt';
+import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved, heldBy, nexusEntry } from '../adopt';
 import { readGptChat } from './read-chat';
 import { toListItems } from './select';
 import { gptChatFiles, type GptFileTask } from './files';
@@ -424,7 +424,13 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		const listedRows = new Map(Object.values(inventory.known).filter((row) => row.generation === inventory.generation).map((row) => [row.item.id, row.item]));
 		const adoptedNow = new Set<string>();
 		result.adopted = (await adoptSaved<IndexEntry>(app, 'ChatGPT chats', g.index, [...listedRows.keys()].filter((id) => !pending[id]), (found) => {
-			if (!found.raw) return null; // a note without its raw file is not enough to go on
+			if (!found.raw) {
+				// A note Nexus AI Chat Importer made (issue #173) is taken over where it lies, without a
+				// raw file; any other note without its raw file is not enough to go on.
+				const nexus = nexusEntry(found, listedRows.get(found.id)!.update_time);
+				if (nexus) adoptedNow.add(found.id);
+				return nexus;
+			}
 			const entry = adoptedEntry(found, listedRows.get(found.id)!.update_time, 1000);
 			// A long chat's older pages lie beside its main raw file.
 			const older: string[] = [];
@@ -581,6 +587,13 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 					if (before) {
 						json = before.json;
 						md = before.md;
+						if (!json) {
+							// A note another importer made (issue #173) gets its first raw file now, named
+							// after the note, in the raw folder this chat would use.
+							const { raw: rawFolder } = foldersFor(item);
+							await ensureFolder(app, rawFolder);
+							json = `${rawFolder}/${freeStem(app, rawFolder, stemOf(md), item.uuid)}.json`;
+						}
 					} else {
 						const { md: folder, raw: rawFolder } = foldersFor(item);
 						await ensureFolder(app, folder);
@@ -590,7 +603,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 						md = `${folder}/${stem}.md`;
 					}
 					// The earlier version: its main file and its older parts, kept together.
-					const kept = before ? await keepVersion(app, [before.json, ...(before.older ?? [])], before.updated_at, loaded.bytes) : null;
+					const kept = before?.json ? await keepVersion(app, [before.json, ...(before.older ?? [])], before.updated_at, loaded.bytes) : null;
 					const archive = before ? before.archive : archiveState(item.uuid) === true ? { root, active: filing(item).active } : undefined;
 					entry = {
 						updated_at: item.updated_at,
@@ -626,7 +639,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			recordEdit(result.edits, note, entry.md);
 			// An unpin since the last version must not stay in the note as if you had added it (as Claude's starred).
 			await setNoteFlag(app, entry.md, 'pinned', isPinned(item.uuid));
-			g.index[item.uuid] = { ...entry, view: entry.md, viewHash: await viewHash(view), noteHash: note.hash, title: item.name.trim() || undefined, archiveObservation, ...(s.redrawAll ? { redrawn: s.redrawAll } : {}) };
+			g.index[item.uuid] = { ...entry, view: entry.md, viewHash: await viewHash(view), noteHash: note.hash, title: item.name.trim() || undefined, archiveObservation, ...(s.redrawAll ? { redrawn: s.redrawAll } : {}), ...(before?.foreign ? { foreign: before.foreign } : {}) };
 			if (!before && catalogIds.has(item.uuid)) counts.saved++;
 			delete pending[item.uuid];
 			await plugin.saveSettings();
@@ -726,7 +739,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		result.relinked = await relinkMissing(app, 'ChatGPT chats', webEntries(g.index), true, g.fileIndex);
 		// Renamed on chatgpt.com since: the note and its files take the new name (title-follow.ts).
 		// After the look-up, like the other providers: a chat found again has its new title at once.
-		const titles = await followTitles(app, plugin.settings, kept.map((it) => ({ id: it.uuid, title: it.name })), (id) => (g.index[id]?.archiveMove ? undefined : g.index[id]), result);
+		const titles = await followTitles(app, plugin.settings, kept.map((it) => ({ id: it.uuid, title: it.name })), (id) => (g.index[id]?.archiveMove || g.index[id]?.foreign ? undefined : g.index[id]), result);
 		if (result.relinked || titles.changed) await plugin.saveSettings();
 		if (observations && result.archive) {
 			await reconcileArchived(plugin, { items: catalog.filter((item) => !pending[item.uuid]), web: g, state: archiveState, filing, progress, rememberView: true }, result.archive);
@@ -765,6 +778,9 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 			if (k % 25 === 0) progress(`checking older chats… ${k} of ${kept.length}`, k, kept.length, 'checking saved chats');
 			let entry = g.index[item.uuid];
 			if (!entry || entry.archiveMove || done.has(item.uuid) || entry.updated_at !== item.updated_at) continue;
+			// A note another importer made, unchanged and still there (issue #173): there is no raw
+			// file to check it against, and it is not fetched just to make one.
+			if (entry.foreign && !entry.json && exists(entry.md)) continue;
 			requestChat = { item, position: `saved chat ${k + 1} of ${kept.length}` };
 			if (redrawDue(entry, s.redrawAll)) {
 				// "Redraw all notes" (issue #119): the note is compared with how it is drawn now and,

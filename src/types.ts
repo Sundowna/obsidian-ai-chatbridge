@@ -144,4 +144,11 @@ export interface IndexEntry extends NoteState {
 	 * 2 = also the artifacts written into the chat (a research report, 2026-12-12). Older notes are redrawn once.
 	 */
 	shown?: 1 | 2;
+	/**
+	 * ChatGPT (issue #173): a note another importer made (Nexus AI Chat Importer), taken over where
+	 * it lies. Until the chat changes it has no raw file on purpose (`json` empty), so it is never
+	 * fetched just to fill one in. It keeps its path for good: never renamed after the chat, never
+	 * moved by archive filing or a chat-folder move.
+	 */
+	foreign?: 'nexus';
 }

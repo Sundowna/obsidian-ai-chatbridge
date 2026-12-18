@@ -163,6 +163,20 @@ export function allEntries(s: Settings): IndexedPaths[] {
 	return out;
 }
 
+/** What Nexus AI Chat Importer writes into `nexus:` on every note it makes. */
+export const NEXUS_MARK = 'nexus-ai-chat-importer';
+
+/**
+ * The ChatGPT chat ID of a note Nexus AI Chat Importer made (issue #173): its `conversation_id:`,
+ * only on a note that carries Nexus' own mark and says it is a ChatGPT chat, so no other note is
+ * taken for a chat by mistake.
+ */
+export function nexusChatId(fm: Record<string, unknown> | undefined): string | undefined {
+	if (fm?.nexus !== NEXUS_MARK || typeof fm.provider !== 'string' || fm.provider.toLowerCase() !== 'chatgpt') return undefined;
+	const id = fm.conversation_id;
+	return typeof id === 'string' && id ? id : undefined;
+}
+
 /** The vault as VaultLookup, read once from Obsidian's metadata cache. */
 export function vaultLookup(app: App): VaultLookup {
 	const byId = new Map<string, string>();
@@ -174,7 +188,8 @@ export function vaultLookup(app: App): VaultLookup {
 		// Your edited version saved as a copy carries the chat's ID too; it is never the chat's note.
 		if (/ \(my edits [^)]*\)$/.test(f.basename)) continue;
 		const fm: Record<string, unknown> | undefined = app.metadataCache.getFileCache(f)?.frontmatter;
-		const id: unknown = fm?.uuid ?? fm?.session ?? fm?.session_id; // session_id: Hermes
+		// session_id: Hermes; conversation_id: a ChatGPT note Nexus AI Chat Importer made (issue #173).
+		const id: unknown = fm?.uuid ?? fm?.session ?? fm?.session_id ?? nexusChatId(fm);
 		if (typeof id !== 'string' || !id) continue;
 		// A sync tool's copy of a note both devices changed carries the ID too (conflict-copies.ts).
 		if (isConflictCopy(f.basename)) {

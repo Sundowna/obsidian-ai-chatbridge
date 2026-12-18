@@ -9,7 +9,7 @@
 
 import { Notice, TFile, type App } from 'obsidian';
 import { t } from './i18n';
-import { vaultLookup } from './reindex';
+import { NEXUS_MARK, vaultLookup } from './reindex';
 import { findFile } from './vaultio';
 import { numbered } from './files';
 import type { IndexEntry, NoteState, RawVersion } from './types';
@@ -285,6 +285,32 @@ export async function adoptListed(
 export function adoptedEntry(found: SavedChat, listed: string, toleranceMs = 0): IndexEntry {
 	const noted = found.props.updated ?? '';
 	return { updated_at: sameMoment(noted, listed, toleranceMs) ? listed : noted, json: found.raw ?? '', md: found.md, synced: noted, ...(found.versions ? { versions: found.versions } : {}) };
+}
+
+/**
+ * The fingerprint given to a note another importer made: it never matches a note's text, so the
+ * first update of the chat treats the note as edited by you (**When an edited note gets an
+ * update**; by default its text is kept as a "(my edits …)" copy first).
+ */
+export const FOREIGN_NOTE_HASH = 'note made by another importer';
+
+/**
+ * ChatGPT (issue #173): the history entry of a note Nexus AI Chat Importer made, which has no raw
+ * file. Its `update_time:` says which version it holds; Nexus counts a chat as unchanged within
+ * the same minute, so a list time within a minute of it is the same version and nothing is
+ * fetched. Null for any other note without its raw file.
+ */
+export function nexusEntry(found: SavedChat, listed: string): IndexEntry | null {
+	if (found.raw || found.props.nexus !== NEXUS_MARK) return null;
+	const noted = found.props.update_time ?? '';
+	return {
+		updated_at: sameMoment(noted, listed, 60_000) ? listed : noted,
+		json: '',
+		md: found.md,
+		synced: noted,
+		noteHash: FOREIGN_NOTE_HASH,
+		foreign: 'nexus',
+	};
 }
 
 /**

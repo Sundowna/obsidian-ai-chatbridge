@@ -34,7 +34,8 @@ export function planChatFolderMove(settings: Settings, storage: ChatFolderStorag
 	// inside another project's custom folder.
 	const targetRoots = oldRoots.map(({ md }, index) => ({ md, raw: newRoots[index]!.raw }));
 	const moves = new Map<string, RawMove>();
-	const entries = storage.entries().filter(({ md }) => usesDefault(md));
+	// A note another importer made keeps its path for good (issue #173), even inside this folder.
+	const entries = storage.entries().filter((e) => usesDefault(e.md) && !(e as { foreign?: string }).foreign);
 	const other = storage.otherClaudeFolder;
 	if (other && keyOf(other) === keyOf(from) && entries.length) {
 		throw new Error('Claude Chat and Code Cloud share this folder. Their saved web chats cannot be split by folder.');
