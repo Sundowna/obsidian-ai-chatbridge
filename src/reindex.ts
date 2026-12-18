@@ -180,6 +180,7 @@ export function nexusChatId(fm: Record<string, unknown> | undefined): string | u
 /** The vault as VaultLookup, read once from Obsidian's metadata cache. */
 export function vaultLookup(app: App): VaultLookup {
 	const byId = new Map<string, string>();
+	const byNexus = new Map<string, string>();
 	const byName = new Map<string, string | null>();
 	const conflictCopies: string[] = [];
 	for (const f of app.vault.getFiles()) {
@@ -188,20 +189,24 @@ export function vaultLookup(app: App): VaultLookup {
 		// Your edited version saved as a copy carries the chat's ID too; it is never the chat's note.
 		if (/ \(my edits [^)]*\)$/.test(f.basename)) continue;
 		const fm: Record<string, unknown> | undefined = app.metadataCache.getFileCache(f)?.frontmatter;
-		// session_id: Hermes; conversation_id: a ChatGPT note Nexus AI Chat Importer made (issue #173).
-		const id: unknown = fm?.uuid ?? fm?.session ?? fm?.session_id ?? nexusChatId(fm);
+		const own: unknown = fm?.uuid ?? fm?.session ?? fm?.session_id; // session_id: Hermes
+		// conversation_id: a ChatGPT note Nexus AI Chat Importer made (issue #173).
+		const nexus = typeof own === 'string' && own ? undefined : nexusChatId(fm);
+		const id: unknown = own || nexus;
 		if (typeof id !== 'string' || !id) continue;
 		// A sync tool's copy of a note both devices changed carries the ID too (conflict-copies.ts).
 		if (isConflictCopy(f.basename)) {
 			conflictCopies.push(f.path);
 			continue;
 		}
-		const first = byId.get(id);
-		byId.set(id, first === undefined ? f.path : preferOriginal(first, f.path));
+		const map = nexus ? byNexus : byId;
+		const first = map.get(id);
+		map.set(id, first === undefined ? f.path : preferOriginal(first, f.path));
 	}
 	return {
 		exists: (p) => findFile(app, p) instanceof TFile,
-		transcriptOf: (id) => byId.get(id) ?? null,
+		// The plugin's own note of a chat comes first; a Nexus note only when there is none.
+		transcriptOf: (id) => byId.get(id) ?? byNexus.get(id) ?? null,
 		rawLinkOf: (md) => {
 			const file = findFile(app, md);
 			if (!(file instanceof TFile)) return null;

@@ -2567,6 +2567,19 @@ async function testAdoptNexus() {
 		assert.notEqual(web.index[chatId]?.md, md);
 		assert.equal(h.read(md), nexusNote(chatId, ''), 'and the unmarked note is left alone');
 
+		// Both a plugin note and a Nexus note of the chat (a vault that held both): the plugin's own
+		// note is taken over, even when the Nexus note has the shorter name, and the Nexus note is left alone.
+		const own = { ...web.index[chatId]! };
+		const shortNexus = 'N/Old chat.md';
+		await app.vault.create(shortNexus, nexusNote(chatId));
+		forget();
+		const both = await runGptSync(h.plugin, account);
+		assert.equal(both.adopted, 1);
+		assert.equal(web.index[chatId]?.md, own.md, 'the plugin\'s own note wins over a Nexus note');
+		assert.equal(web.index[chatId]?.json, own.json);
+		assert.equal(web.index[chatId]?.foreign, undefined);
+		assert.equal(h.read(shortNexus), nexusNote(chatId));
+
 		// Archive filing and a chat-folder move leave a Nexus note where it lies (the paths other tools link to).
 		const folder = 'Nexus/Conversations/chatgpt/2026/11';
 		// Once changed, it has a raw file: the move would no longer be blocked by a missing one.
