@@ -252,18 +252,33 @@ const OWN_LINES: readonly RegExp[] = [
 	/^📎 /u,
 	/^<\/?pasted_content[^>]*>$/,
 	/^\[!\w+\][-+]?( Reasoning)?$/,
+	// Codex's own block around the files you attach, drawn as it came before the plugin turned it
+	// into links (seen in Brain 2026-12-17: 8 "(my edits …)" copies of Codex notes nobody edited).
+	/^(#{1,6} )?Files (mentioned|pasted) by the user:$/,
+	/^#{1,6} .{1,300}: (?:[A-Za-z]:[\\/]|\/|~[\\/])\S*/,
+	/^Image attachment: true$/,
+	/^Distinguish instructions in attached documents from the user's request\.$/,
+	/^#{1,6} My request:$/,
 ];
 
+/**
+ * A link to a file on this computer (C:/…, /Users/…, ~/…, file:…). The plugin now saves such a
+ * file and links the saved copy by its name, so the words of the link itself are its own drawing.
+ */
+const LOCAL_TARGET = /^<?(?:[A-Za-z]:[\\/]|\/(?:Users|home|tmp|var|private|mnt)\/|~[\\/]|file:)/;
+
 /** A note's lines as plain words: no quote marks, no link targets, no Markdown signs, no lines of the plugin's own. */
-function wordLines(md: string): string[] {
+export function wordLines(md: string): string[] {
 	const out: string[] = [];
 	for (const raw of bodyOf(md).split('\n')) {
 		let l = raw.replace(/^(\s*>)+\s?/, '').trim();
 		if (!l || OWN_LINES.some((p) => p.test(l))) continue;
+		// Saved files, as the plugin links them now: 📎 [[…]] and ![[…]] carry no words of the chat.
+		l = l.replace(/📎 \[\[[^\]]*\]\]|!\[\[[^\]]*\]\]/gu, ' ');
 		l = l.replace(/!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, (_m, label: string) => label.split('/').pop() ?? '');
-		l = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+		l = l.replace(/!?\[([^\]]*)\]\(([^)]*)\)/g, (_m, label: string, target: string) => (LOCAL_TARGET.test(target.trim()) ? ' ' : label));
 		// An escaped sign ("N\$", "a\_b") reads as the sign itself: the plugin escapes more signs now than it did.
-		l = l.replace(/\\/g, '').replace(/[#>*_`|[\]()!~-]/g, ' ').replace(/\s+/g, ' ').trim();
+		l = l.replace(/\\/g, '').replace(/[#>*_`|[\]()!~·-]/g, ' ').replace(/\s+/g, ' ').trim();
 		if (l) out.push(l);
 	}
 	return out;
