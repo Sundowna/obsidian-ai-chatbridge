@@ -2429,6 +2429,56 @@ async function testAdoptSaved() {
 	console.log('Adopt passed: a ChatGPT chat whose note is in the vault without its history is taken over by chat ID, not downloaded or saved again; a changed one is updated in its own note.');
 }
 
+async function testAdoptNexusDotName() {
+	// Seen live (Obsidian 1.15.1 stopped the sync): a Nexus note named after a title ending in "."
+	// ("Painted..md"). The first raw file, and so the chat's file folders, take a safe name.
+	const chatId = '88888888-6666-7777-8888-999999999999';
+	const chat = {
+		conversation_id: chatId, title: 'Painted.', create_time: 1793955600, update_time: 1794042000, gizmo_id: null,
+		messages: [{ id: 'u1', author: { role: 'user' }, create_time: 1793955600, content: { content_type: 'text', parts: ['Paint a dino'] } }],
+		page_info: { has_previous_page: false },
+	};
+	const row = { id: chatId, title: 'Painted.', create_time: date, update_time: '2026-11-07T09:00:00Z', gizmo_id: null };
+	const md = 'Nexus/Conversations/chatgpt/2026/11/Painted..md';
+	const h = harness();
+	const connect = GptApi.connect;
+	GptApi.connect = async () => ({
+		inventoryKey: 'account:nexus-dot',
+		listPath: (offset: number, tpp: boolean, archived: boolean, pin = false) => 'list:' + [offset, tpp, archived].join(':') + (pin ? ':pinned' : ''),
+		projectPagePath: (cursor?: string) => 'projects:' + (cursor ?? ''),
+		chatPath: (id: string) => 'chat:' + id,
+		olderPath: () => 'older',
+		redact: (value: string) => value,
+		get: async (path: string) => {
+			if (path === 'list:0:false:false') return raw({ items: [row], offset: 0, total: 1 });
+			if (path.startsWith('list:')) return raw({ items: [], offset: 0, total: 0 });
+			if (path.startsWith('projects:')) return raw({ items: [] });
+			if (path === 'chat:' + chatId) return raw(chat);
+			throw new Error('Unexpected request ' + path);
+		},
+	} as unknown as GptApi);
+	try {
+		const account = h.settings.chatgpt[0]!;
+		h.settings.maxChatsPerRun = 0;
+		const app = h.plugin.app as unknown as { vault: { getFiles: () => TFile[]; create: (p: string, t: string) => Promise<TFile> }; metadataCache: unknown };
+		const paths = () => [...h.entries.values()].filter((f) => f instanceof TFile).map((f) => f.path);
+		Object.assign(app.vault, { getFiles: () => listFiles(paths()) });
+		app.metadataCache = metadataOver(paths, (p) => (h.contents.has(p) ? h.read(p) : ''));
+		await app.vault.create(md, `---\nnexus: nexus-ai-chat-importer\nprovider: chatgpt\nconversation_id: ${chatId}\nupdate_time: 2026-11-06T09:00:00.000Z\n---\n\n# Painted.\n`);
+		const r = await runGptSync(h.plugin, account);
+		assert.equal(r.stopped, undefined);
+		assert.equal(r.changedCount, 1);
+		const json = account.web.index[chatId]!.json;
+		assert(json.endsWith('/Painted.json'), `the first raw file has a safe name: ${json}`);
+		assert.equal(account.web.index[chatId]!.md, md, 'the note keeps its own name');
+		const bad = [...h.entries.keys()].filter((p) => p !== md && !p.includes('(my edits ') && p.split('/').some((part) => /[. ]$/.test(part.replace(/\.(md|json)$/, '')) && part !== md.split('/').pop()));
+		assert.deepEqual(bad, [], 'no file or folder named after it ends with a dot');
+	} finally {
+		GptApi.connect = connect;
+	}
+	console.log('Adopt Nexus (dot name) passed: a Nexus note whose name ends with a dot gets a raw file with a safe name.');
+}
+
 async function testAdoptNexus() {
 	// Issue #173: notes Nexus AI Chat Importer made (conversation_id:, no raw file) are taken over
 	// where they lie, by chat ID; an unchanged chat is never fetched, a changed one updates its own note.
@@ -2871,6 +2921,7 @@ async function main() {
 	await testProviderRename();
 	await testAdoptSaved();
 	await testAdoptNexus();
+	await testAdoptNexusDotName();
 	await testLibraryFileSync();
 	await testChatgptPastes();
 	await testFileRulesAfterDownload();

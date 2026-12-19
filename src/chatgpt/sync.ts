@@ -603,7 +603,9 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 							// after the note, in the raw folder this chat would use.
 							const { raw: rawFolder } = foldersFor(item);
 							await ensureFolder(app, rawFolder);
-							json = `${rawFolder}/${freeStem(app, rawFolder, stemOf(md), item.uuid)}.json`;
+							// Made safe as the plugin's own names are: a Nexus name can end with "." ("Painted.."),
+							// which Windows and Obsidian refuse for the chat's file folders named after it.
+							json = `${rawFolder}/${freeStem(app, rawFolder, safeTitle(stemOf(md)), item.uuid)}.json`;
 						}
 					} else {
 						const { md: folder, raw: rawFolder } = foldersFor(item);
