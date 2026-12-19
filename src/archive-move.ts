@@ -202,6 +202,8 @@ export async function reconcileArchived(plugin: AIChatBridge, { items, web, stat
 }
 
 export async function moveArchivedChats(plugin: AIChatBridge, web: ReconcileOptions['web'], candidates: ArchiveCandidate[], progress: ProgressFn, report: ArchiveReport, rememberView: boolean, restoring = false): Promise<void> {
+	// A note another importer made keeps its path for good (issue #173): archive filing leaves it where it is.
+	candidates = candidates.filter(({ entry }) => !entry.foreign);
 	if (!candidates.length) return;
 	const rawRoot = masterRaw(plugin.settings);
 	const linkedByOthers = new Map<string, Set<string>>();
