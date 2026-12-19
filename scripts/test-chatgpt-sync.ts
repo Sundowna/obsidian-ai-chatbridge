@@ -2514,6 +2514,26 @@ async function testAdoptNexus() {
 		assert.equal(h.read(md), noteBefore);
 		row.update_time = date;
 
+		// The list shows a later time, but the chat's own time is still the note's (seen live: about 3
+		// minutes apart for an unchanged chat): fetched once to check, then the note is left alone.
+		forget();
+		row.update_time = '2026-11-06T09:03:00Z';
+		const listLater = await runGptSync(h.plugin, account);
+		assert.equal(listLater.stopped, undefined);
+		assert.equal(chatReads, 1, 'fetched once to compare the chat\'s own time');
+		assert.equal(listLater.changedCount + listLater.newCount, 0, 'not counted as changed');
+		assert.equal(h.read(md), noteBefore, 'the note is left as it is');
+		assert.equal(vaultNow(), before, 'no raw file, no "(my edits …)" copy');
+		assert.equal(web.index[chatId]?.json, '');
+		assert.equal(web.index[chatId]?.updated_at, row.update_time, 'the list\'s time is remembered');
+		assert(h.read('Logs/sync.md').includes('1 Nexus notes left as they are, the chat had not changed: [[Old chat]]'.replace('Old chat', md.split('/').pop()!.replace(/\.md$/, ''))), 'the log says so');
+		const after = await runGptSync(h.plugin, account);
+		assert.equal(after.stopped, undefined);
+		assert.equal(chatReads, 1, 'and it is not asked for again');
+		assert.equal(h.read(md), noteBefore);
+		row.update_time = date;
+		chatReads = 0;
+
 		// The chat went on in ChatGPT: fetched once, its own note updated in place, the Nexus text kept as a copy.
 		forget();
 		chat.update_time = 1794042000;

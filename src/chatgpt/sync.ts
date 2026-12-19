@@ -22,7 +22,7 @@ import { BlockedLinkError, ChatDeletedError, GptApi } from './api';
 import { pastedSession } from '../cookies';
 import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone } from './schema';
 import { joinParts, olderPartPath } from './parts';
-import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved, heldBy, nexusEntry } from '../adopt';
+import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved, heldBy, nexusEntry, sameMoment } from '../adopt';
 import { readGptChat } from './read-chat';
 import { toListItems } from './select';
 import { gptChatFiles, type GptFileTask } from './files';
@@ -85,6 +85,8 @@ export interface GptSyncResult {
 	oddChats: string[];
 	/** Chats chatgpt.com says were deleted (issue #133): skipped, the saved copy kept, not asked again until they change. */
 	deletedChats: string[];
+	/** Nexus notes fetched because the list showed a later time, left as they are: the chat had not changed (issue #173). */
+	nexusUnchanged?: string[];
 	/** The project list said there are more projects than it sent. */
 	projectsCut: boolean;
 	pendingAssets: number;
@@ -570,6 +572,15 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 				const loaded = await loadChat(item);
 				if (!loaded) return null;
 				chat = loaded.chat;
+				// A Nexus note (issue #173) whose chat the list shows with a later time, though the chat's
+				// own time is still the note's: nothing in it changed, so the note is left as it is (no
+				// raw file, no "(my edits …)" copy) and the list's time remembered, so it is not asked for again.
+				if (before?.foreign && !before.json && exists(before.md) && sameMoment(new Date(chat.update_time * 1000).toISOString(), before.synced, 60_000)) {
+					g.index[item.uuid] = { ...before, updated_at: item.updated_at };
+					(result.nexusUnchanged ??= []).push(stemOf(before.md));
+					await plugin.saveSettings();
+					return null;
+				}
 				const hashes = await Promise.all(loaded.bytes.map((bytes) => fingerprint(bytes)));
 				if (entry && JSON.stringify(entry.pageHashes) !== JSON.stringify(hashes)) entry = undefined;
 				if (entry && !before) {
@@ -911,6 +922,7 @@ async function writeLog(plugin: AIChatBridge, account: ChatgptAccount, r: GptSyn
 	if (r.filesRuledOut) parts.push(`${r.filesRuledOut} file${r.filesRuledOut === 1 ? '' : 's'} left out by your file rules`);
 	if (r.filesSkipped.length) parts.push(`${r.filesSkipped.length} asset attempts failed: ${r.filesSkipped.slice(0, 10).join(', ')}`);
 	if (r.oddChats.length) parts.push(`could not read (will retry): ${r.oddChats.join(', ')}`);
+	if (r.nexusUnchanged?.length) parts.push(`${r.nexusUnchanged.length} Nexus notes left as they are, the chat had not changed: ${r.nexusUnchanged.map((w) => `[[${w}]]`).join(', ')}`);
 	if (r.deletedChats.length) parts.push(`deleted on chatgpt.com, skipped (saved copy kept): ${r.deletedChats.join(', ')}`);
 	if (r.tooLong.length) parts.push(`too long to load in one piece, skipped: ${r.tooLong.join(', ')}`);
 	if (r.projectsCut) parts.push('more projects exist than chatgpt.com listed – chats in unlisted projects use the project ID as folder name');
