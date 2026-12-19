@@ -483,6 +483,7 @@ const plugin = { app: { vault, metadataCache: lookupParts(vaultFiles).metadataCa
 	await codexFilesTest();
 	await guardTest();
 	await packedCodexTest();
+	await twoFilesOneSession();
 	if (process.env.DESKTOP_LIVE) await live();
 	console.log(failures ? `\n${failures} FAILED` : '\nAll desktop tests passed.');
 	process.exit(failures ? 1 : 0);
@@ -1166,6 +1167,68 @@ async function packedCodexTest() {
 	const cfs = new PackedFs();
 	cfs.putPacked(`C:/Users/W/.claude/projects/D--Work/${SID}.jsonl.zst`, claudeFile, NOW - 3600_000);
 	expect('packed: Claude Code finds a packed session as well', (await listSessionFiles(cfs, 'claude', [])).length === 1);
+}
+
+/**
+ * One Codex session in two files (seen in Brain 2026-12-17: "Compile AMI lessons learned" had its
+ * start, 33 lines, and a minute later its continuation, 199 lines, both with one session ID). The
+ * note swapped between the two at every sync and piled up 68 copies of an earlier version.
+ */
+async function twoFilesOneSession() {
+	const NOW = Date.parse('2026-12-17T12:00:00Z');
+	const ID = '01a1b56c-f8c4-7490-af42-907e2e7ebbf9';
+	const T = (m: number) => `2026-11-07T10:${String(m).padStart(2, '0')}:00.000Z`;
+	const msg = (m: number, role: 'user' | 'assistant', text: string) => ({ timestamp: T(m), type: 'response_item', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } });
+	const start = jl({ timestamp: T(53), type: 'session_meta', payload: { id: ID, timestamp: T(53), cwd: 'C:\\Work' } }, msg(53, 'user', 'Compile the lessons'), msg(54, 'assistant', 'Here is a first list.'));
+	const longer = start + jl(msg(55, 'user', 'Add the AMI ones'), msg(56, 'assistant', 'Added the AMI lessons.'));
+	const dir = 'C:/Users/W/.codex/sessions/2026/11/07';
+	const short = `${dir}/rollout-2026-11-07T10-53-00-${ID}.jsonl`;
+	const long = `${dir}/rollout-2026-11-07T10-54-17-${ID}_01a1b56e-2698-71a2-8cc9-81dd5acbfdc2.jsonl`;
+	const fs = new FakeFs();
+	fs.put(short, start, NOW - 86_400_000);
+	fs.put(long, longer, NOW - 86_400_000);
+
+	const files = new Map<string, string>();
+	const v = {
+		...readWrite<string | ArrayBuffer>(files as Map<string, string | ArrayBuffer>, false),
+		getAbstractFileByPath: (p: string) => (files.has(p) ? Object.assign(new TFile(p, { size: 0 }), { path: p }) : null),
+		createFolder: async () => undefined,
+		create: async (p: string, d: string) => void files.set(p, d),
+		createBinary: async (p: string) => void files.set(p, '(binary)'),
+		getFiles: () => [],
+		process: async () => undefined,
+	};
+	const s = normalizeSettings({ maxChatsPerRun: 0, chatFolder: 'AI/Claude Chat', logPath: 'log.md', desktop: { quietMinutes: 0, keepRaw: true } }).settings;
+	const p = { app: { vault: v, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s, saveSettings: async () => undefined } as never;
+	const notes = () => [...files.keys()].filter((x) => x.endsWith('.md') && x.includes('Codex-Local'));
+	const entry = () => s.chatgpt[0]!.desktop.index[ID];
+	const runs = [];
+	for (let i = 0; i < 4; i++) runs.push(await runDesktopSync(p, undefined, fs, NOW));
+	const md = notes()[0] ?? '';
+	expect('two files, one session: one note, from the fuller file', notes().length === 1 && files.get(md)!.includes('Added the AMI lessons.') && entry()?.source === long, JSON.stringify({ notes: notes(), source: entry()?.source }));
+	expect('two files, one session: later syncs leave it alone (no swapping)', runs.slice(1).every((r) => !r.changedCount && !r.newCount && !r.written.length), JSON.stringify(runs.slice(1).map((r) => [r.changedCount, r.unchanged, r.empty])));
+	expect('two files, one session: no earlier versions pile up', !(entry()?.versions?.length), JSON.stringify(entry()?.versions));
+	expect('two files, one session: the shorter file is not read again while it stays the same', s.chatgpt[0]!.desktop.ignored?.[short.toLowerCase()] !== undefined);
+
+	// The order the files are found in does not matter: the shorter one first, the fuller one later.
+	const s2 = normalizeSettings({ maxChatsPerRun: 0, chatFolder: 'AI/Claude Chat', logPath: 'log.md', desktop: { quietMinutes: 0 } }).settings;
+	const files2 = new Map<string, string>();
+	const v2 = { ...v, ...readWrite<string | ArrayBuffer>(files2 as Map<string, string | ArrayBuffer>, false), getAbstractFileByPath: (x: string) => (files2.has(x) ? Object.assign(new TFile(x, { size: 0 }), { path: x }) : null), create: async (x: string, d: string) => void files2.set(x, d) };
+	const p2 = { app: { vault: v2, metadataCache: lookupParts(files2).metadataCache, fileManager: { processFrontMatter: async () => undefined } }, settings: s2, saveSettings: async () => undefined } as never;
+	const fs2 = new FakeFs();
+	fs2.put(short, start, NOW - 86_400_000);
+	await runDesktopSync(p2, undefined, fs2, NOW);
+	fs2.put(long, longer, NOW - 3_600_000);
+	await runDesktopSync(p2, undefined, fs2, NOW);
+	const later = await runDesktopSync(p2, undefined, fs2, NOW);
+	const md2 = [...files2.keys()].find((x) => x.endsWith('.md') && x.includes('Codex-Local')) ?? '';
+	expect('two files, one session: a fuller file found later takes over, and stays', files2.get(md2)?.includes('Added the AMI lessons.') === true && s2.chatgpt[0]!.desktop.index[ID]?.source === long && !later.changedCount && !later.written.length, JSON.stringify({ later, source: s2.chatgpt[0]!.desktop.index[ID]?.source }));
+
+	// The saved file is gone (Codex moved or packed it): the other file is simply the session now.
+	fs2.files.delete(long);
+	fs2.put(short, start, NOW - 3_000_000);
+	const moved = await runDesktopSync(p2, undefined, fs2, NOW);
+	expect('two files, one session: once the saved file is gone, the remaining one is read', s2.chatgpt[0]!.desktop.index[ID]?.source === short && !moved.stopped, JSON.stringify(moved));
 }
 
 /** Safety stops: many saved chats missing, and moves that must carry saved files along. */
