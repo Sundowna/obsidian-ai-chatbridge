@@ -17,6 +17,39 @@ import { noteHash, withVersionInfo } from './versions';
 import { asNote } from './prompt-box';
 import { rawLink } from './raw-folders';
 
+/** Catch a raw-first arrival or a note the metadata cache does not know yet. */
+export function arrivalCheck(app: App, singleAccount: boolean) {
+	let vault: ReturnType<typeof vaultLookup> | undefined;
+	const lookup = () => vault ??= vaultLookup(app);
+	const matches = async (folder: string, rawFolder: string, stem: string, id: string): Promise<boolean> => {
+		for (const name of [stem, `${stem} (${id.slice(0, 8)})`]) {
+			const paths = new Set([`${folder}/${name}.md`, `${rawFolder}/${name}.json`]);
+			if (singleAccount) {
+				for (const ext of ['md', 'json']) {
+					const moved = lookup().uniqueByName(`${name}.${ext}`);
+					if (moved) paths.add(moved);
+				}
+			}
+			for (const path of paths) {
+				const file = findFile(app, path);
+				if (!(file instanceof TFile)) continue;
+				if (path.endsWith('.md')) {
+					if (noteProps(await app.vault.read(file)).uuid === id) return true;
+					continue;
+				}
+				try {
+					const body = JSON.parse(await app.vault.adapter.read(file.path)) as Record<string, unknown>;
+					if ((body.uuid ?? body.conversation_id ?? body.id) === id) return true;
+				} catch {
+					return true; // Still arriving or unreadable.
+				}
+			}
+		}
+		return false;
+	};
+	return { lookup, matches };
+}
+
 /** A chat note found in the vault for a chat the history does not list. */
 export interface SavedChat {
 	id: string;
@@ -109,10 +142,10 @@ export function sameMoment(a: string | undefined, b: string | undefined, toleran
  * found note's text for its properties. "(my edits …)" copies and a sync tool's conflict copies
  * are never taken for the note.
  */
-export async function findSaved(app: App, ids: readonly string[]): Promise<Map<string, SavedChat>> {
+export async function findSaved(app: App, ids: readonly string[], lookup?: () => ReturnType<typeof vaultLookup>): Promise<Map<string, SavedChat>> {
 	const out = new Map<string, SavedChat>();
 	if (!ids.length) return out;
-	const find = savedFinder(app);
+	const find = savedFinder(app, lookup?.());
 	for (const id of ids) {
 		const found = await find(id);
 		if (found) out.set(id, found);
@@ -124,8 +157,7 @@ export async function findSaved(app: App, ids: readonly string[]): Promise<Map<s
  * The same look-up one chat at a time, for the syncs that meet their sessions while reading
  * files (desktop apps, Hermes). The vault is read once, at the first question.
  */
-export function savedFinder(app: App): (id: string) => Promise<SavedChat | null> {
-	let vault: ReturnType<typeof vaultLookup> | undefined;
+export function savedFinder(app: App, vault?: ReturnType<typeof vaultLookup>): (id: string) => Promise<SavedChat | null> {
 	return async (id) => {
 		vault ??= vaultLookup(app);
 		const md = vault.transcriptOf(id);
@@ -156,11 +188,12 @@ export async function adoptSaved<E extends NoteState>(
 	redrawAll?: string,
 	/** Notes another account's history already holds (`heldBy`): they are that account's, never adopted here. */
 	held?: ReadonlySet<string>,
+	lookup?: () => ReturnType<typeof vaultLookup>,
 ): Promise<string[]> {
 	const unknown = ids.filter((id) => !Object.prototype.hasOwnProperty.call(index, id));
 	if (!unknown.length) return [];
 	const adopted: string[] = [];
-	for (const found of (await findSaved(app, unknown)).values()) {
+	for (const found of (await findSaved(app, unknown, lookup)).values()) {
 		if (held?.has(found.md)) continue;
 		const entry = await make(found);
 		if (entry === null) continue;

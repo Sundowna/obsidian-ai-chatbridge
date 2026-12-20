@@ -4,7 +4,7 @@ import { appendLog, setLogComputer } from './log';
 import { Arrivals, MAX_WAIT_MS } from './computers/arrivals';
 import { ChatLinkModal } from './ui/gemini-link';
 import { errorLogAccounts, flushErrorLog, initErrorLog, pruneErrors } from './error-log';
-import { handoffNote, MIN_INTERVAL_MINUTES, type ChatgptAccount, type ClaudeAccount, type GeminiAccount, type LumoAccount, type Settings } from './settings';
+import { autoRunsOf, handoffNote, MIN_INTERVAL_MINUTES, type ChatgptAccount, type ClaudeAccount, type GeminiAccount, type LumoAccount, type Settings } from './settings';
 import { accountsOf, hasPastedSession, loginRef, SITE_LABEL, withAccount, type AnyAccount } from './accounts';
 import { coolingUntil, type Cooling } from './rate-limit';
 import { normalizeSettings } from './migrate';
@@ -46,6 +46,7 @@ import { anyMemoryEnabled, runMemorySync } from './memory/sync';
 import { chatCountStatus, SyncProgress } from './progress';
 import { dailyUpkeep, updateLive } from './handoff/run';
 import { copyHandover, HandoverModal } from './ui/handover-modal';
+import { EnrolModal } from './ui/enrol-modal';
 import { chatOfNote } from './handoff/core';
 import { renameOldSystemFiles } from './system-names';
 import { localDate } from './naming';
@@ -326,6 +327,15 @@ export default class AIChatBridge extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'choose-computer',
+			name: t('enrol.command'),
+			callback: () => {
+				if (this.awaitingEnrolment) this.askEnrolment();
+				else new Notice(t('enrol.already', { computer: this.computers.here }));
+			},
+		});
+
+		this.addCommand({
 			id: 'stop-sync',
 			name: t('main.command.stopSync'),
 			checkCallback: (checking) => {
@@ -369,19 +379,17 @@ export default class AIChatBridge extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			this.restartTimer();
 			this.restartMemoryTimer();
-			// Old system file names -> "_ai-chatbridge-…" once, then the Active Context upkeep:
-			// at start-up, then every hour (the daily part runs once a day).
-			void this.renameSystemFiles().then(() => this.upkeepHandoff(false));
+			// The Active Context upkeep every hour (the daily part runs once a day); see startUpkeep.
 			this.registerInterval(window.setInterval(() => void this.upkeepHandoff(false), 3_600_000));
 			const watch = this.remote.start();
 			for (const ref of watch.events) this.registerEvent(ref);
 			this.registerInterval(watch.interval);
 			this.scheduleGptResume();
-			// Saved notes follow "Show your messages in a box" (once after 0.59.1, and after each switch).
-			void this.applyPromptBoxToNotes();
-			// The vault's files are known now, so what other computers synced can be checked against them.
-			void this.mergeOtherComputers();
-			if (this.settings.syncOnStartup) this.scheduleStartupSync();
+			// Not yet enrolled in this vault (a copy, a backup, a new computer): nothing below writes
+			// or syncs by itself until you say which computer this is (C07).
+			if (this.awaitingEnrolment) this.askEnrolment();
+			else this.startUpkeep();
+			if (this.settings.syncOnStartup && !this.awaitingEnrolment) this.scheduleStartupSync();
 			// Files another device's sync tool is bringing in right now: the automatic sync waits for
 			// them (computers/arrivals.ts). Registered after load, so the start-up scan does not count.
 			const arriving = (path: string): void => {
@@ -399,6 +407,59 @@ export default class AIChatBridge extends Plugin {
 				}),
 			);
 		});
+	}
+
+	/**
+	 * What start-up writes into the vault by itself, once this computer is enrolled: old system file
+	 * names -> "_ai-chatbridge-…" once, then the Active Context upkeep; saved notes follow "Show your
+	 * messages in a box" (once after 0.59.1, and after each switch); what other computers synced is
+	 * checked against the vault's files, now that they are known.
+	 */
+	private startUpkeep(): void {
+		void this.renameSystemFiles().then(() => this.upkeepHandoff(false));
+		void this.applyPromptBoxToNotes();
+		void this.mergeOtherComputers();
+	}
+
+	/** This device is not yet enrolled in this vault (computers/store.ts): nothing runs or writes by itself. A phone never syncs by itself, so it is never asked. */
+	get awaitingEnrolment(): boolean {
+		return !Platform.isMobile && this.computers.pending !== null;
+	}
+
+	private enrolModal: EnrolModal | null = null;
+
+	/** "Which computer is this?", once at a time. */
+	askEnrolment(): void {
+		const pending = this.computers.pending;
+		if (!pending || Platform.isMobile || this.enrolModal) return;
+		this.statusEl?.setText(t('main.status.enrolFirst'));
+		const modal = new EnrolModal(this.app, pending, (choice) => this.enrolHere(choice));
+		const close = modal.onClose.bind(modal);
+		modal.onClose = () => {
+			close();
+			this.enrolModal = null;
+		};
+		this.enrolModal = modal;
+		modal.open();
+	}
+
+	/** Your answer: kept on this device for this vault, the settings read again under that computer, then everything starts as usual. */
+	async enrolHere(choice: 'carryOn' | 'new'): Promise<void> {
+		if (this.unloaded || !this.computers.pending) return;
+		this.computers.enrol(this.deviceStorage(), choice);
+		await this.loadSettings();
+		await this.saveSettings();
+		this.restartTimer();
+		this.restartMemoryTimer();
+		this.scheduleGptResume();
+		this.startUpkeep();
+		this.busyChanged();
+		new Notice(t('enrol.done', { computer: this.computers.here }), 10_000);
+	}
+
+	/** Obsidian's storage for this vault on this device. */
+	private deviceStorage(): { load(key: string): unknown; save(key: string, value: unknown): void } {
+		return { load: (key) => this.app.loadLocalStorage(key) as unknown, save: (key, value) => this.app.saveLocalStorage(key, value) };
 	}
 
 	/** Files changing in the vault without this plugin writing them (computers/arrivals.ts). */
@@ -512,6 +573,8 @@ export default class AIChatBridge extends Plugin {
 			this.gptResumeTimer = null;
 			// A running sync will re-arm the timer when it releases the guard.
 			if (this.unloaded || this.running || !gpt.resumeAfter429) return;
+			// A web retry is a web fetch: only on a computer that runs everything by itself.
+			if (autoRunsOf(this.settings) !== 'all') return;
 			if ((gpt.cooldownUntil ?? 0) > Date.now()) {
 				this.scheduleGptResume();
 				return;
@@ -533,6 +596,7 @@ export default class AIChatBridge extends Plugin {
 
 	/** Idle status bar text: the next automatic sync time while it is on, and which sources it leaves out after an error. */
 	private idleStatus(): string {
+		if (this.awaitingEnrolment) return t('main.status.enrolFirst');
 		if (this.timer === null || this.nextAutoAt === null) return '';
 		const paused = [...new Set(this.paused.values())];
 		const time = formatClock(this.nextAutoAt);
@@ -564,7 +628,8 @@ export default class AIChatBridge extends Plugin {
 		this.timer = null;
 		this.nextAutoAt = null;
 		const m = this.settings.intervalMinutes;
-		if (m >= MIN_INTERVAL_MINUTES) {
+		// "Off" on this computer: no timer, so the status bar shows no next sync either.
+		if (m >= MIN_INTERVAL_MINUTES && autoRunsOf(this.settings) !== 'off') {
 			const every = m * 60_000;
 			this.nextAutoAt = Date.now() + every;
 			this.timer = window.setInterval(() => {
@@ -685,6 +750,8 @@ export default class AIChatBridge extends Plugin {
 
 	/** AI memory snapshots: every source turned on in the Memory tab. Not part of "Sync all". */
 	async syncMemory(trigger: 'manual' | 'auto') {
+		// AI memory asks the websites too: by itself only where everything may run.
+		if (trigger !== 'manual' && autoRunsOf(this.settings) !== 'all') return;
 		await this.guarded(trigger, async () => {
 			if (!anyMemoryEnabled(this)) {
 				if (trigger === 'manual') new Notice(t('main.notice.memoryOff'));
@@ -1002,6 +1069,8 @@ export default class AIChatBridge extends Plugin {
 
 	/** Every account you are logged in to, one after the other, then the desktop apps. */
 	async syncAll(trigger: 'manual' | 'auto') {
+		// Nothing runs by itself on a computer set to "off" (General > Computers); by hand it runs in full.
+		if (trigger !== 'manual' && autoRunsOf(this.settings) === 'off') return;
 		await this.guarded(trigger, async () => {
 			const start = Date.now();
 			try {
@@ -1017,14 +1086,16 @@ export default class AIChatBridge extends Plugin {
 	}
 
 	private async syncAllParts(trigger: 'manual' | 'auto') {
+		// "Local sessions only" on this computer: a run that starts by itself asks no website at all.
+		const web = trigger === 'manual' || autoRunsOf(this.settings) === 'all';
 		const claude: ClaudeAccount[] = [];
-		for (const a of this.settings.claude) if (await this.canSyncWeb('claude', a)) claude.push(a);
+		for (const a of web ? this.settings.claude : []) if (await this.canSyncWeb('claude', a)) claude.push(a);
 		const gpt: ChatgptAccount[] = [];
-		for (const a of this.settings.chatgpt) if (await this.canSyncWeb('chatgpt', a)) gpt.push(a);
+		for (const a of web ? this.settings.chatgpt : []) if (await this.canSyncWeb('chatgpt', a)) gpt.push(a);
 		const lumo: LumoAccount[] = [];
-		for (const a of this.settings.lumo) if (await this.canSyncWeb('lumo', a)) lumo.push(a);
+		for (const a of web ? this.settings.lumo : []) if (await this.canSyncWeb('lumo', a)) lumo.push(a);
 		const gemini: GeminiAccount[] = [];
-		for (const a of this.settings.gemini) if (await this.canSyncWeb('gemini', a)) gemini.push(a);
+		for (const a of web ? this.settings.gemini : []) if (await this.canSyncWeb('gemini', a)) gemini.push(a);
 		const desktop = anyDesktopEnabled(this);
 		const hermes = anyHermesEnabled(this);
 		if (!claude.length && !gpt.length && !lumo.length && !gemini.length && !desktop && !hermes) {
@@ -1068,6 +1139,12 @@ export default class AIChatBridge extends Plugin {
 		// beside the computer that does. There the sync button asks the computer (remote/).
 		if (Platform.isMobile) {
 			if (trigger === 'manual') new Notice(t('main.notice.mobileCannotSync'), 10_000);
+			return;
+		}
+		// Not enrolled in this vault yet (C07): nothing syncs, not even by hand, until you say which
+		// computer this is; by hand the question comes up.
+		if (this.awaitingEnrolment) {
+			if (trigger === 'manual') this.askEnrolment();
 			return;
 		}
 		// A merge waiting for the running sync goes next; only a sync started by hand may go first.
@@ -1159,6 +1236,7 @@ export default class AIChatBridge extends Plugin {
 	async upkeepHandoff(byHand: boolean): Promise<void> {
 		const h = this.settings.handoff;
 		if (this.unloaded || Platform.isMobile || this.handoffBusy) return;
+		if (!byHand && this.awaitingEnrolment) return; // not enrolled here yet (C07)
 		if (!h.enabled) {
 			if (byHand) new Notice(t('main.handoff.off'));
 			return;
@@ -1225,12 +1303,30 @@ export default class AIChatBridge extends Plugin {
 			const n = await this.computers.mergeOthers(this.settings, (path) => findFile(this.app, path) !== null);
 			// Several computers on this vault: each keeps its own log note (log.ts).
 			setLogComputer(this.computers.shared ? this.computers.here : undefined);
+			if (this.joining) await this.settleJoining();
 			if (n) await this.saveSettings();
 			return n;
 		} catch (e) {
 			console.error('AI ChatBridge: could not read the other computers\' history', e instanceof Error ? e.message : e);
 			return 0;
 		}
+	}
+
+	/** Set at load when this computer has no file of its own yet; settled at the first look at the others. */
+	private joining = false;
+
+	/**
+	 * A computer joining a vault that another computer already syncs fetches no web chats by itself
+	 * until you choose so (General > Computers): one computer fetches them, each captures its own
+	 * sessions (plan B, 2026-12-19). Saved at once, so the choice is in this computer's own file.
+	 * Alone in its vault (a new vault, or the first computer) nothing changes.
+	 */
+	private async settleJoining(): Promise<void> {
+		this.joining = false;
+		if (!this.computers.shared || this.settings.autoRunsHere !== undefined || Platform.isMobile) return;
+		this.settings.autoRunsHere = 'local';
+		await this.saveSettings();
+		new Notice(t('main.notice.autoRunsLocal', { computer: this.computers.here }), 20_000);
 	}
 
 	/** data.json was changed by another computer (through the vault's sync): take its settings, keep our history. */
@@ -1546,14 +1642,19 @@ export default class AIChatBridge extends Plugin {
 		const loaded = (await this.loadData()) as unknown;
 		// This device's name for this vault, kept on the device itself (computers/store.ts `identify`).
 		try {
-			await this.computers.identify({ load: (key) => this.app.loadLocalStorage(key) as unknown, save: (key, value) => this.app.saveLocalStorage(key, value) });
+			// Where this vault is on this computer: a copy elsewhere is not enrolled (C07).
+			const vault = Platform.isMobile ? undefined : (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.();
+			await this.computers.identify(this.deviceStorage(), undefined, undefined, vault);
 		} catch (e) {
 			console.error('AI ChatBridge: could not settle this computer\'s name', e instanceof Error ? e.message : e);
 		}
 		// data.json holds what you set; this computer's file what it synced (see computers/).
-		const { raw, firstSplit, putAside } = await this.computers.load(loaded);
+		const { raw, firstSplit, putAside, ownMissing } = await this.computers.load(loaded);
 		const { settings, migrated } = normalizeSettings(raw);
 		this.settings = settings;
+		// No file of this computer yet: once the other computers' files have been read after
+		// start-up, a computer joining a vault another one already syncs is set to its own sessions only.
+		this.joining = !!ownMissing && settings.autoRunsHere === undefined;
 		setPromptBox(settings.promptBox);
 		if (migrated) await this.keepOldSettings(loaded);
 		if (firstSplit) {

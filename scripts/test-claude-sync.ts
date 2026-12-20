@@ -12,6 +12,7 @@ import { endCooldown, heldByCooldown, pausedBy } from '../src/cooldown-run';
 import { addAccount } from '../src/accounts';
 import { normalizeSettings } from '../src/migrate';
 import { localStamp } from '../src/naming';
+import { mergeIndex } from '../src/computers/merge';
 import { runSync, sameClaudeLogin } from '../src/sync';
 import { followRename } from '../src/follow';
 import { netRetry, NetworkFailure, sendWithRetry, triedText } from '../src/net-retry';
@@ -182,6 +183,31 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 
 	const r2 = await runSync(plugin, account);
 	expect('sync 2: unchanged', r2.unchanged === 1 && r2.newCount + r2.changedCount === 0);
+
+	{
+		const revision = updated;
+		const note = files.get(md)!;
+		const entry = account.web.index[CHAT]!;
+		const previous = JSON.stringify(entry);
+		updated = '2026-11-07T10:00:00Z';
+		chatBody = () => {
+			files.set(md, note + 'Concurrent edit');
+			return chat();
+		};
+		const slow = await runSync(plugin, account);
+		expect('F-352: concurrent edit leaves raw, note, related files and index intact', !slow.changedCount && files.get(md) === note + 'Concurrent edit' && files.get(json) === first && JSON.stringify(account.web.index[CHAT]) === previous && notes().length === 1);
+		files.set(md, note);
+		chatBody = () => ({ ...chat(), updated_at: revision, chat_messages: chat().chat_messages.slice(0, 1) });
+		const stale = await runSync(plugin, account);
+		expect('F-352: equal revision with a different branch cannot replace the archive', !stale.changedCount && files.get(json) === first && files.get(md) === note && account.web.index[CHAT] === entry);
+		chatBody = null;
+		const advanced = JSON.stringify({ ...chat(), updated_at: '2026-11-09T10:00:00Z' });
+		files.set(json, advanced);
+		const ahead = await runSync(plugin, account);
+		expect('F-352: raw ahead of history survives a slow response', !ahead.changedCount && files.get(json) === advanced && files.get(md) === note && JSON.stringify(account.web.index[CHAT]) === previous);
+		files.set(json, first);
+		updated = revision;
+	}
 
 	// The chat continues (and was moved to no project on claude.ai): the note stays where it is.
 	// Its first answer was edited too, so the raw file before holds something the new one does
@@ -384,13 +410,39 @@ Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout
 		expect('adopt (files): the saved file is found by its name, nothing is downloaded or read again', !d.stopped && d.adopted === 1 && account.web.fileIndex[FILE] === saved && fileFetches === fetchedBefore && bodyRequests === bodies && d.filesSaved === 0, d.stopped ?? JSON.stringify({ adopted: d.adopted, index: account.web.fileIndex, fetches: fileFetches - fetchedBefore, bodies: bodyRequests - bodies }));
 		account.web.downloadFiles = false;
 
-		// A note whose raw file is gone is not enough to go on: left alone (saved again, as before).
+		// F-351 A note may arrive before the raw data.
 		forget();
 		const rawText = files.get(json)!;
 		files.delete(json);
 		const f = await runSync(plugin, account);
-		expect('adopt: a note without its raw file is not adopted', !f.stopped && !f.adopted && f.newCount === 1, f.stopped ?? JSON.stringify({ adopted: f.adopted, new: f.newCount }));
-		void rawText;
+		expect('F-351: no duplicate while raw is missing', !f.stopped && !f.adopted && !f.newCount && f.leftForLater === 1 && !account.web.index[CHAT] && !files.has(json));
+		files.set(json, rawText);
+		expect('F-351: the original is adopted on arrival', (await runSync(plugin, account)).adopted === 1);
+		forget();
+		const original = files.get(md)!;
+		files.delete(md);
+		const waiting = all();
+		const partial = await runSync(plugin, account);
+		expect('F-351: raw first waits without a second filename', !partial.stopped && partial.leftForLater === 1 && all() === waiting && files.get(json) === rawText);
+		files.delete(json);
+		forget();
+		const history = { [CHAT]: keepWeb.index[CHAT]! };
+		const learned = mergeIndex(account.web.index, history, p => files.has(p));
+		const early = await runSync(plugin, account);
+		expect('F-350: history alone cannot trigger a restore or new capture', !learned && !early.stopped && !early.restored.length && early.leftForLater === 1 && !files.has(md) && !files.has(json));
+		files.set(md, original);
+		files.set(json, rawText);
+		expect('F-350: complete arrival releases the chat', mergeIndex(account.web.index, history, p => files.has(p)) === 1);
+		forget();
+		const distinctNote = original.replaceAll(CHAT, FILE);
+		const distinctRaw = rawText.replaceAll(CHAT, FILE);
+		files.set(md, distinctNote);
+		files.set(json, distinctRaw);
+		const previousProject = project;
+		project = PROJECT;
+		const other = await runSync(plugin, account);
+		project = previousProject;
+		expect('F-351: a distinct ID sharing a title has its own files', !other.stopped && other.newCount === 1 && account.web.index[CHAT]?.md === md.replace('.md', ` (${CHAT.slice(0, 8)}).md`) && files.get(md) === distinctNote && files.get(json) === distinctRaw, other.stopped ?? JSON.stringify({ added: other.newCount, later: other.leftForLater, note: account.web.index[CHAT]?.md, adopted: other.adopted }));
 
 		// Everything back as it was for the tests below.
 		files.clear();

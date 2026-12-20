@@ -11,7 +11,7 @@ import { claudeAppDataRoots, claudeHome, codexHomes, defaultRoots, isPackedSessi
 import * as zlib from 'node:zlib';
 import { inTempFolder } from '../src/desktop/session-save';
 import { dialogStartPath, vaultRelative } from '../src/folder-dialog';
-import { hostLabel } from '../src/computer';
+import { hostLabel, setComputerName } from '../src/computer';
 import { expandHome, isWindowsPath } from '../src/platform';
 import { runDesktopSync } from '../src/desktop/sync';
 import { claudeGroups, claudePlacement, codexProjectFor, normFolder, parseClaudeMeta, parseCodexState } from '../src/desktop/sections';
@@ -573,6 +573,23 @@ async function accountsTest() {
 	expect('sync: both accounts share one folder, each note names its account', notesOf('Work').length > 0 && notesOf('Main').length > 0 && [...written.keys()].filter((k) => k.startsWith('S/') && k.endsWith('.md')).every((k) => k.startsWith(`${c0.desktop.folder}/`) || k.startsWith(`${g0.desktop.folder}/`)), [...written.keys()].join(' | '));
 	expect('sync: unmatched CLI session goes to the first account', !!s.claude[0]!.desktop.index['cli-only'] && !!s.claude[0]!.desktop.index.mine);
 	expect('sync: Codex split by workspace and by folder', !!s.chatgpt[0]!.desktop.index['t-main'] && !!gptWork.desktop.index['t-work'] && !!gptWork.desktop.index['t-home']);
+	// Plan B (2026-12-19): data.json is shared, so its folder names the computer that set it. A
+	// second computer files its own sessions under its own name, never under the other's.
+	{
+		const before = c0.desktop.folder;
+		c0.desktop.folder = 'S/Claude/Code-Local/Tower';
+		fs.put(`${P}/on-x1.jsonl`, session('on-x1'), old);
+		setComputerName('WalterX1');
+		try {
+			await runDesktopSync(p, undefined, fs, NOW, { provider: 'claude', id: c0.id });
+		} finally {
+			setComputerName(undefined);
+			c0.desktop.folder = before;
+		}
+		const md = s.claude[0]!.desktop.index['on-x1']?.md ?? '';
+		expect('sync: on a second computer a new session goes to its own Code-Local folder', md.startsWith('S/Claude/Code-Local/WalterX1/'), md);
+		expect('sync: nothing is written under the other computer\'s folder', ![...written.keys()].some((k) => k.startsWith('S/Claude/Code-Local/Tower/')), [...written.keys()].filter((k) => k.includes('Tower')).join(' | '));
+	}
 	// A provider's button (no account given): its app for every account, and not the other app.
 	fs.put(`${P}/late-mine.jsonl`, session('late-mine'), old);
 	fs.put(`${P}/late-theirs.jsonl`, session('late-theirs'), old);

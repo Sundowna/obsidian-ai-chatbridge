@@ -4,7 +4,7 @@
 
 /**
  * Names a sync tool gives the second copy of a file, without the file ending:
- * - Proton-SDK-Sync: "note (conflict from Laptop 2026-01-31 12-00-00)"
+ * - Proton-SDK-Sync: "note (conflict 2026-12-19 1200 from Laptop)" or the older device-first form.
  * - Proton Drive's own apps: "note (# Name clash 2026-01-31 … #)"
  * - Dropbox, Nextcloud, pCloud: "note (Laptop's conflicted copy 2026-01-31)", "note (conflicted copy …)"
  * - Syncthing: "note.sync-conflict-20260131-120000-ABCDEFG"
@@ -12,7 +12,9 @@
  * covers those: of several notes with one chat ID, the shortest name is the note.
  */
 const PATTERNS: RegExp[] = [
-	/ \(conflict from [^)]*\)$/i,
+	/ \(conflict from [^)]*\)(?: \d+)?$/i,
+	// Proton may omit the device, include parentheses in it, or number a collision.
+	/ \(conflict \d{4}-\d{2}-\d{2} \d{4}(?: from [^/]*)?\)(?: \d+)?$/i,
 	/\(#\s*name clash[^)]*\)$/i,
 	/ \([^)]*conflicted copy[^)]*\)$/i,
 	/\.sync-conflict-\d{8}-\d{6}(-[A-Z0-9]+)?$/i,

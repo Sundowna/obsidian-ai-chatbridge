@@ -325,11 +325,30 @@ export interface Settings {
 	lastRuns: Record<string, LastRun>;
 	/** The last "Sync all". */
 	lastAll?: LastAll;
+	/**
+	 * What runs by itself on this computer: the automatic sync, the sync on start-up, retries and
+	 * other devices' requests. Kept in this computer's own file, never in data.json, so each computer
+	 * chooses for itself. Missing = everything, as before (see `autoRunsOf`).
+	 */
+	autoRunsHere?: AutoRuns;
 	/** The Browser link's port on 127.0.0.1, kept so a paired extension finds it again (not a secret). */
 	browserLinkPort?: number;
 	/** System file renames done in this vault (see system-names.ts). */
 	systemNames?: number;
 }
+
+/**
+ * What may run by itself on one computer (plan B, 2026-12-19: one computer fetches the web chats,
+ * every computer captures its own local sessions):
+ * - `all`: web chats and local sessions, as before;
+ * - `local`: only this computer's own sessions (Claude Code, Codex, Hermes), never a web request;
+ * - `off`: nothing runs by itself. A sync started by hand always runs in full.
+ */
+export type AutoRuns = 'all' | 'local' | 'off';
+export const AUTO_RUNS: readonly AutoRuns[] = ['all', 'local', 'off'];
+export const isAutoRuns = (v: unknown): v is AutoRuns => typeof v === 'string' && (AUTO_RUNS as readonly string[]).includes(v);
+/** This computer's choice; missing = everything (a computer that synced before keeps doing so). */
+export const autoRunsOf = (s: Pick<Settings, 'autoRunsHere'>): AutoRuns => s.autoRunsHere ?? 'all';
 
 /** Where a new vault's chats go: the layout below "AI Chats" (see desktop/layout.ts). */
 const FIRST = layoutFolders('AI Chats');

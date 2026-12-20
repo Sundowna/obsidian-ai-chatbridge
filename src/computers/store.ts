@@ -42,6 +42,8 @@ export interface Loaded {
 	firstSplit: boolean;
 	/** Desktop or Hermes history that was not this computer's and was put aside. */
 	putAside: boolean;
+	/** This computer has no file of its own yet (a new computer here, or a new vault). */
+	ownMissing?: boolean;
 }
 
 /** Obsidian's storage for this vault on this device (app.loadLocalStorage / saveLocalStorage): it never travels. */
@@ -54,6 +56,32 @@ export const DEVICE_KEY = 'ai-chatbridge-computer';
 
 const newDeviceId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
+/**
+ * This device is not yet enrolled in this vault, so nothing runs by itself and nothing is written
+ * under its name until you say which computer it is (C07). Why:
+ * - `copied`: Obsidian knows nothing of this device here, but a computer file under its name is
+ *   here already: a backup or copied vault opened on that computer, Obsidian's storage lost after a
+ *   reinstall, or another computer with the same name and the same folders;
+ * - `joining`: Obsidian knows nothing of this device here and other computers' files are here: a
+ *   new computer on a shared vault, or a copy opened on another computer;
+ * - `moved`: this device was enrolled when the vault was somewhere else on this computer.
+ */
+export interface PendingEnrolment {
+	reason: 'copied' | 'joining' | 'moved';
+	/** The computer this device would carry on as (its file, its history); `copied` and `moved` only. */
+	continueAs?: string;
+	/** The name it gets as a computer of its own. */
+	newName: string;
+}
+
+/** What Obsidian keeps for this device in this vault (never travels with the vault). */
+interface Kept {
+	name: string;
+	id: string;
+	/** Where the vault was when this device was enrolled; missing when kept by a version before C07. */
+	vault?: string;
+}
+
 export class ComputerStore {
 	/** This computer's name, also its file name. Settled by `identify` at start-up. */
 	here = computerName();
@@ -64,6 +92,10 @@ export class ComputerStore {
 	private ownSavedAt = '';
 	private lastOwn = '';
 	private lastShared = '';
+	/** Set by `identify` when this device still has to be enrolled here; null once it is. */
+	pending: PendingEnrolment | null = null;
+	/** The two identities `enrol` chooses between, and where the vault is now. */
+	private choices: { carryOn?: Kept; fresh: Kept } | null = null;
 
 	constructor(private readonly adapter: () => DataAdapter, private readonly pluginDir: () => string | undefined) {}
 
@@ -90,30 +122,113 @@ export class ComputerStore {
 	 *   storage was lost): ours when its desktop or Hermes folders are on this computer; its ID
 	 *   becomes ours again. Otherwise, and whenever this device has a kept ID of its own, it is
 	 *   another computer's.
+	 *
+	 * Enrolment (C07): Obsidian keeps its storage per vault, so a copied vault, a restored backup or
+	 * a reinstalled Obsidian starts with none. When such a device finds other computers' files here,
+	 * the identity above is only proposed: `pending` says why, and `enrol` settles it once you
+	 * choose. A device Obsidian already knows here is enrolled (also one kept before C07, whose
+	 * vault place is filled in now); so is the first computer of a vault, with no files to mistake.
+	 * `vault` is this vault's folder on this computer (desktop), compared with where it was enrolled.
 	 */
-	async identify(storage: DeviceStorage, belongs: (f: ComputerFile) => boolean = belongsHere, host = hostComputerName()): Promise<void> {
-		const saved = storage.load(DEVICE_KEY) as { name?: unknown; id?: unknown } | null;
+	async identify(storage: DeviceStorage, belongs: (f: ComputerFile) => boolean = belongsHere, host = hostComputerName(), vault?: string): Promise<void> {
+		const saved = storage.load(DEVICE_KEY) as { name?: unknown; id?: unknown; vault?: unknown } | null;
 		const savedName = saved && typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim() : undefined;
 		const keptId = saved && typeof saved.id === 'string' && saved.id ? saved.id : undefined;
-		let id = keptId ?? newDeviceId();
+		const savedVault = saved && typeof saved.vault === 'string' && saved.vault ? saved.vault : undefined;
 		const base = savedName ?? host;
-		const dir = this.dir();
-		let name = base;
-		if (dir) {
-			for (let n = 2; n < 50; n++) {
-				const f = parseComputerFile((await this.read(`${dir}/${name}.json`)) ?? '');
-				if (!f || f.device === undefined || f.device === id) break;
-				if (keptId === undefined && hasMachinePart(f) && belongs(f)) {
-					id = f.device; // this computer's own file, its local storage was lost
-					break;
-				}
-				name = `${base} ${n}`;
+		const freshId = newDeviceId();
+		const found = await this.settle(base, keptId ?? freshId, keptId === undefined ? belongs : () => false);
+		const proposed: Kept = { name: found.name, id: found.id, ...(vault ? { vault } : {}) };
+		this.pending = null;
+		this.choices = null;
+		if (keptId !== undefined && savedVault !== undefined && vault !== undefined && !sameFolder(savedVault, vault)) {
+			this.pending = { reason: 'moved', continueAs: found.name, newName: found.name };
+			this.choices = { carryOn: proposed, fresh: proposed };
+		} else if (keptId === undefined && (await this.anyComputerFile())) {
+			const adopted = found.id !== freshId || (await this.legacyFileUnder(found.name));
+			if (adopted) {
+				// Carrying on as that computer, or a computer of its own beside it ("<name> 2").
+				const own = await this.settle(base, freshId, () => false, found.name);
+				this.pending = { reason: 'copied', continueAs: found.name, newName: own.name };
+				this.choices = { carryOn: proposed, fresh: { name: own.name, id: freshId, ...(vault ? { vault } : {}) } };
+			} else {
+				this.pending = { reason: 'joining', newName: found.name };
+				this.choices = { fresh: proposed };
 			}
 		}
-		this.here = name;
-		this.deviceId = id;
-		setComputerName(name);
-		if (savedName !== name || !saved || saved.id !== id) storage.save(DEVICE_KEY, { name, id });
+		this.here = found.name;
+		this.deviceId = found.id;
+		setComputerName(found.name);
+		// Kept only once enrolled: until then the next start asks again.
+		if (this.pending) return;
+		const keep = vault ? proposed : { name: found.name, id: found.id, ...(savedVault ? { vault: savedVault } : {}) };
+		if (savedName !== keep.name || !saved || saved.id !== keep.id || savedVault !== keep.vault) storage.save(DEVICE_KEY, keep);
+	}
+
+	/** The name and ID this device has here, from the computer files under `base`, `base 2`, …. */
+	private async settle(base: string, id: string, ours: (f: ComputerFile) => boolean, skip?: string): Promise<{ name: string; id: string }> {
+		const dir = this.dir();
+		let name = base;
+		if (!dir) return { name, id };
+		for (let n = 2; n < 50; n++) {
+			const f = parseComputerFile((await this.read(`${dir}/${name}.json`)) ?? '');
+			if (skip !== undefined) {
+				// A computer of its own: the first name no file holds yet.
+				if (name !== skip && (!f || f.device === id)) break;
+			} else {
+				if (!f || f.device === undefined || f.device === id) break;
+				if (hasMachinePart(f) && ours(f)) return { name, id: f.device }; // this computer's own file, its local storage was lost
+			}
+			name = `${base} ${n}`;
+		}
+		return { name, id };
+	}
+
+	/** A file from before device IDs under this name: taken by its name, as before 0.65. */
+	private async legacyFileUnder(name: string): Promise<boolean> {
+		const dir = this.dir();
+		if (!dir) return false;
+		const f = parseComputerFile((await this.read(`${dir}/${name}.json`)) ?? '');
+		return !!f && f.device === undefined;
+	}
+
+	/** Whether any computer's file is in this vault already (the history put aside counts too). */
+	private async anyComputerFile(): Promise<boolean> {
+		const dir = this.dir();
+		if (!dir) return false;
+		try {
+			if (!(await this.adapter().exists(dir))) return false;
+			for (const path of (await this.adapter().list(dir)).files) {
+				if (!path.endsWith('.json')) continue;
+				const f = parseComputerFile((await this.read(path)) ?? '');
+				if (f && (f.computer || hasMachinePart(f))) return true;
+			}
+		} catch {
+			// The folder cannot be read: as if there were files, so nothing runs by itself unasked.
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * You said which computer this device is: `carryOn` takes over the proposed computer (its name,
+	 * file and history; also the answer after a move), `new` makes it a computer of its own. Kept in
+	 * Obsidian's storage for this vault, so it is not asked again. Returns the name it settled on.
+	 */
+	enrol(storage: DeviceStorage, choice: 'carryOn' | 'new'): string {
+		const c = this.choices;
+		if (!this.pending || !c) return this.here;
+		const pick = choice === 'carryOn' && c.carryOn ? c.carryOn : c.fresh;
+		storage.save(DEVICE_KEY, pick);
+		this.here = pick.name;
+		this.deviceId = pick.id;
+		setComputerName(pick.name);
+		this.pending = null;
+		this.choices = null;
+		// Another file may be ours now: read afresh at the next load.
+		this.lastOwn = '';
+		this.ownSavedAt = '';
+		return pick.name;
 	}
 
 	private async read(path: string): Promise<string | null> {
@@ -156,7 +271,7 @@ export class ComputerStore {
 			return { raw: joinSaved(shared, keep), firstSplit: true, putAside };
 		}
 		if (!own) own = await this.adoptUnclaimed();
-		return { raw: joinSaved(shared, own), firstSplit: false, putAside: false };
+		return { raw: joinSaved(shared, own), firstSplit: false, putAside: false, ownMissing: !own };
 	}
 
 	private async putAside(part: ComputerFile): Promise<void> {
@@ -196,6 +311,8 @@ export class ComputerStore {
 		}
 		// A phone does not sync by itself, so it has no history of its own to keep.
 		if (Platform.isMobile) return;
+		// Not enrolled yet (C07): the file under the proposed name may be another computer's.
+		if (this.pending) return;
 		const text = comparable(local);
 		const path = this.ownPath();
 		if (!path || text === this.lastOwn) return;
@@ -305,6 +422,14 @@ export class ComputerStore {
 			console.error('AI ChatBridge: could not write the busy marker', e instanceof Error ? e.message : e);
 		}
 	}
+}
+
+/** The same folder, written either way (Windows: case and slashes do not matter). */
+export function sameFolder(a: string, b: string): boolean {
+	const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '');
+	const x = norm(a);
+	const y = norm(b);
+	return x === y || (/^[a-z]:\//i.test(x) && x.toLowerCase() === y.toLowerCase());
 }
 
 /** A computer file without its save time, to tell whether anything changed. */

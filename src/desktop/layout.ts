@@ -16,7 +16,7 @@
 // Nothing is deleted except folders the move leaves empty.
 
 import { normalizePath, TFile, TFolder, type App, type TAbstractFile } from 'obsidian';
-import { computerName } from '../computer';
+import { computerName, localFolder } from '../computer';
 import { followRename } from '../follow';
 import type { Settings } from '../settings';
 import { findFile } from '../vaultio';
@@ -97,14 +97,14 @@ export function layoutMoves(s: Settings, exists: (path: string) => boolean = () 
 	for (const a of s.claude) {
 		targets.push(
 			{ label: 'claude.ai chats', setting: a.web.chatFolder, legacy: ['Claude Chat', `${CLAUDE_APP}/Chat`], to: to.claudeChat, set: (_s, p) => (a.web.chatFolder = p) },
-			{ label: 'Claude Code sessions on this computer', setting: a.desktop.folder, legacy: [`${CLAUDE_APP}/Code`], to: to.claudeCodeLocal, set: (_s, p) => (a.desktop.folder = p) },
+			{ label: 'Claude Code sessions on this computer', setting: localFolder(a.desktop.folder, computer), legacy: [`${CLAUDE_APP}/Code`], to: to.claudeCodeLocal, set: (_s, p) => (a.desktop.folder = p) },
 			{ label: 'Claude Code sessions listed on claude.ai', setting: a.web.codeFolder, legacy: ['Claude Code'], to: to.claudeCodeCloud, set: (_s, p) => (a.web.codeFolder = p) },
 		);
 	}
 	for (const a of s.chatgpt) {
 		targets.push(
 			{ label: 'ChatGPT chats', setting: a.web.folder, legacy: ['ChatGPT Chat', `${CHATGPT_APP}/Chat`], to: to.chatgptChat, set: (_s, p) => (a.web.folder = p) },
-			{ label: 'Codex threads on this computer', setting: a.desktop.folder, legacy: ['Codex', `${CHATGPT_APP}/Codex`], to: to.codexLocal, set: (_s, p) => (a.desktop.folder = p) },
+			{ label: 'Codex threads on this computer', setting: localFolder(a.desktop.folder, computer), legacy: ['Codex', `${CHATGPT_APP}/Codex`], to: to.codexLocal, set: (_s, p) => (a.desktop.folder = p) },
 			{ label: 'Codex tasks run in the cloud', setting: a.web.codexCloudFolder, to: to.codexCloud, set: (_s, p) => (a.web.codexCloudFolder = p) },
 		);
 	}

@@ -1,3 +1,4 @@
+import { localFolder } from './computer';
 import type { ProjectCatalog } from './project-catalog';
 import type { RawFolderOptions } from './raw-folders';
 import type { Settings } from './settings';
@@ -39,6 +40,11 @@ function indexedFolder(config: { folder: string; rawFolder?: string; index: Reco
 	};
 }
 
+/** A local-session folder: shown and moved as this computer uses it (layout.ts `localFolder`). */
+function localSessions(config: { folder: string; rawFolder?: string; index: Record<string, ChatFolderEntry> }): ChatFolderStorage {
+	return { ...indexedFolder(config), folder: localFolder(config.folder) };
+}
+
 /** Resolve a settings field and its current index after acquiring the sync lock. */
 export function chatFolderStorage(s: Settings, target: ChatFolderTarget): ChatFolderStorage | undefined {
 	switch (target.kind) {
@@ -47,7 +53,7 @@ export function chatFolderStorage(s: Settings, target: ChatFolderTarget): ChatFo
 		case 'claude-local': {
 			const account = s.claude.find(({ id }) => id === target.id);
 			if (!account) return;
-			if (target.kind === 'claude-local') return indexedFolder(account.desktop);
+			if (target.kind === 'claude-local') return localSessions(account.desktop);
 			const web = account.web;
 			const cloud = target.kind === 'claude-cloud';
 			return {
@@ -65,7 +71,7 @@ export function chatFolderStorage(s: Settings, target: ChatFolderTarget): ChatFo
 		case 'codex-local': {
 			const account = s.chatgpt.find(({ id }) => id === target.id);
 			if (!account) return;
-			if (target.kind === 'codex-local') return indexedFolder(account.desktop);
+			if (target.kind === 'codex-local') return localSessions(account.desktop);
 			const web = account.web;
 			if (target.kind === 'chatgpt') return { ...indexedFolder(web), projects: web, pending: web.pendingCaptures };
 			return {

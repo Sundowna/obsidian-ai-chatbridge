@@ -204,6 +204,7 @@ async function testAutomaticResume() {
 		// Sync all: ChatGPT's expired login must not keep the desktop apps (Claude Code) from syncing.
 		// (No computer here, so the desktop run itself reports an error; what counts is that it ran.)
 		p.canSyncWeb = async (provider) => provider === 'chatgpt';
+		// F-348: exercise the real manual run so a successful retry clears the login error.
 		p.settings.claude[0]!.desktop.enabled = true;
 		// A sync by hand shows a progress notice; give it stand-in elements.
 		const el: Record<string, unknown> = { style: {}, parentElement: null, setText: () => {}, toggleClass: () => {}, addEventListener: () => {} };
@@ -1918,7 +1919,7 @@ async function testDeletedChatSkipped() {
 	const goodId = '11111111-2222-4333-8444-555555555555';
 	const deleted = (cid: string) => answerOf(404, { 'content-type': 'application/json' }, JSON.stringify({ detail: { message: 'Conversation has been deleted. Start a new chat.', code: 'conversation_deleted', can_retry: false, conversation_id: cid } }));
 	const chatOf = (cid: string, title: string, text: string) => ({
-		conversation_id: cid, title, create_time: 1793955600, update_time: 1793955600, gizmo_id: null,
+		conversation_id: cid, title, create_time: 1793955600, update_time: Date.parse(cid === goneId ? goneDate : goodDate) / 1000, gizmo_id: null,
 		messages: [{ id: 'a1', author: { role: 'assistant' }, create_time: 1793955610, content: { content_type: 'text', parts: [text] } }],
 		page_info: { has_previous_page: false },
 	});
@@ -2377,6 +2378,28 @@ async function testAdoptSaved() {
 			web.pendingCaptures = {};
 		};
 		const vaultNow = () => paths().filter((p) => p !== 'Logs/sync.md').sort().join(' | ');
+		forget();
+		const metadata = app.metadataCache;
+		app.metadataCache = { getFileCache: () => undefined };
+		const beforeCache = vaultNow();
+		const delayed = await runGptSync(h.plugin, account);
+		assert.equal(delayed.stopped, undefined);
+		assert.equal(delayed.leftForLater, 1);
+		assert.equal(vaultNow(), beforeCache, 'F-351: delayed metadata leaves the original files alone');
+		app.metadataCache = metadata;
+
+		for (const missing of [md, json]) {
+			forget();
+			const file = h.entries.get(missing)!;
+			h.entries.delete(missing);
+			const waiting = vaultNow();
+			const partial = await runGptSync(h.plugin, account);
+			assert.equal(partial.stopped, undefined);
+			assert.equal(vaultNow(), waiting, 'F-351: no duplicate during partial arrival');
+			assert.equal(partial.leftForLater, 1);
+			assert.equal(web.index[chatId], undefined);
+			h.entries.set(missing, file);
+		}
 
 		forget();
 		const before = vaultNow();
@@ -2409,6 +2432,24 @@ async function testAdoptSaved() {
 		assert.equal(chatReads, reads);
 
 		// The chat went on in ChatGPT since the backup: its own note is updated, no second note.
+		const saved = web.index[chatId]!;
+		const intact = () => JSON.stringify([vaultNow(), h.read(md), h.read(json), web.index[chatId], web.fileIndex, web.pendingCaptures?.[chatId]]);
+		const snapshot = intact();
+		row.update_time = '2026-11-07T09:00:00Z';
+		chat.messages[1]!.content.parts = ['Different branch with the old time'];
+		const stale = await runGptSync(h.plugin, account);
+		assert.equal(stale.stopped, undefined);
+		assert.equal(stale.changedCount, 0);
+		assert.equal(stale.leftForLater, 1);
+		assert.equal(intact(), snapshot, 'F-352: equal-time branch leaves both files, related paths and history intact');
+		chat.update_time = 1794042000;
+		chat.page_info.has_previous_page = true;
+		const partial = await runGptSync(h.plugin, account);
+		assert.equal(partial.changedCount, 0);
+		assert.equal(intact(), snapshot, 'F-352: missing cursor leaves the complete archive intact');
+		assert.equal(web.index[chatId], saved);
+		chat.page_info.has_previous_page = false;
+		chat.messages[1]!.content.parts = ['Kept'];
 		forget();
 		chat.update_time = 1794042000;
 		chat.messages.push({ id: 'u2', author: { role: 'user' }, create_time: 1794042000, content: { content_type: 'text', parts: ['Asked after the backup'] } });
@@ -2646,6 +2687,86 @@ async function testQuietVaultWait() {
 	console.log('Quiet vault passed: the automatic sync waits while files arrive (20 s of quiet, five minutes at most), a sync by hand does not.');
 }
 
+async function testAutoRunsPerComputer() {
+	// Plan B (2026-12-19): what runs by itself on this computer (settings.ts `AutoRuns`, kept in its
+	// own file). The real plugin over the fake vault; a ChatGPT web request is counted at connect.
+	const originalWindow = globalThis.window;
+	const connect = GptApi.connect;
+	let calls = 0;
+	const h = harness();
+	let persisted = structuredClone(h.settings);
+	persisted.syncOnStartup = false;
+	persisted.intervalMinutes = 0;
+	let serial = 0;
+	Object.assign(globalThis, { window: {
+		// Only the delay between requests runs; every other timer (start-up, retries) stays parked.
+		setTimeout: (callback: () => void, delay: number) => (delay === h.settings.delaySeconds * 1000 ? setTimeout(callback, 0) : ++serial),
+		clearTimeout: () => {},
+		setInterval: () => 999,
+		clearInterval: () => {},
+	}, document: { visibilityState: 'visible' } });
+	GptApi.connect = async () => {
+		calls++;
+		return {
+			inventoryKey: 'account:auto-runs',
+			listPath: () => 'list',
+			projectPagePath: () => 'projects',
+			get: async (path: string) => raw(path === 'list' ? { items: [], offset: 0, total: 0 } : { items: [] }),
+		} as unknown as GptApi;
+	};
+	try {
+		const p = Object.assign(new AIChatBridge(), {
+			app: { ...h.plugin.app, workspace: { onLayoutReady: (fn: () => void) => fn(), on: () => ({}) },
+				loadLocalStorage: () => null, saveLocalStorage: () => {},
+				vault: { ...h.plugin.app.vault, on: () => ({}) } },
+			loadData: async () => structuredClone(persisted),
+			saveData: async (settings: typeof persisted) => { persisted = structuredClone(settings); },
+			addStatusBarItem: () => ({ setText: () => {}, toggleClass: () => {}, setAttr: () => {}, removeAttribute: () => {} }),
+			addRibbonIcon: () => ({ addClass: () => {}, toggleClass: () => {}, setAttr: () => {} }),
+			registerDomEvent: () => {},
+			addCommand: () => {},
+			addSettingTab: () => {},
+			registerInterval: () => 0,
+			registerEvent: () => {},
+			registerMarkdownPostProcessor: () => {},
+			registerEditorExtension: () => {},
+		});
+		await p.onload();
+		// The fake vault has no login windows: count the ChatGPT account as logged in.
+		p.canSyncWeb = async (provider) => provider === 'chatgpt';
+		// Count the web parts Sync all starts (a run by hand draws a progress notice the fake vault cannot show).
+		const runOne = (p as unknown as { runOne: (target: { kind: string }, trigger: string) => Promise<boolean> }).runOne.bind(p);
+		(p as unknown as { runOne: unknown }).runOne = async (target: { kind: string }, trigger: string) => {
+			if (target.kind === 'chatgpt' && trigger === 'manual') {
+				calls++;
+				return true;
+			}
+			return runOne(target, trigger);
+		};
+		await p.syncAll('auto');
+		assert.equal(calls, 1, 'auto runs: with no choice made, an automatic Sync all fetches web chats, as before');
+		p.settings.autoRunsHere = 'local';
+		await p.syncAll('auto');
+		assert.equal(calls, 1, 'auto runs: "only this computer\'s sessions" asks no website by itself');
+		await p.syncMemory('auto');
+		assert.equal(calls, 1, 'auto runs: nor does the automatic AI memory sync');
+		await p.syncAll('manual');
+		assert.equal(calls, 2, 'auto runs: a Sync all by hand still runs in full');
+		p.settings.autoRunsHere = 'off';
+		await p.syncAll('auto');
+		assert.equal(calls, 2, 'auto runs: "nothing" runs nothing by itself');
+		await p.syncAll('manual');
+		assert.equal(calls, 3, 'auto runs: by hand it still runs in full');
+		p.settings.autoRunsHere = 'all';
+		await p.syncAll('auto');
+		assert.equal(calls, 4, 'auto runs: "everything" fetches web chats by itself again');
+	} finally {
+		GptApi.connect = connect;
+		Object.assign(globalThis, { window: originalWindow });
+	}
+	console.log('Auto runs passed: each computer chooses what runs by itself (everything, its own sessions only, nothing); by hand everything runs.');
+}
+
 async function main() {
 	testShownContent();
 	testPluginBrowserWiring();
@@ -2660,6 +2781,7 @@ async function main() {
 	assert.throws(() => checkGptOlderPage({ messages: [], page_info: {} }));
 	await testAutomaticResume();
 	await testQuietVaultWait();
+	await testAutoRunsPerComputer();
 	await testOtherProviderRetry();
 	await testArchiveSettingTiming();
 	Object.assign(globalThis, { window: { setTimeout: (fn: () => void) => setTimeout(fn, 0) } });

@@ -10,7 +10,7 @@ import type { HermesSettings } from './hermes/types';
 import { dedupeLabels } from './hermes/profiles';
 import { cleanFileRules } from './file-rules';
 import {
-	DEFAULT_ACCOUNT_ID, DEFAULT_ACCOUNT_LABEL, DEFAULT_CLAUDE_WEB, DEFAULT_DESKTOP, DEFAULT_GEMINI, DEFAULT_GPT, DEFAULT_HERMES, DEFAULT_LUMO, DEFAULT_MEMORY, DEFAULT_REMOTE, DEFAULT_HANDOFF, DEFAULT_STUDIO, DEFAULT_SETTINGS, desktopApp,
+	DEFAULT_ACCOUNT_ID, DEFAULT_ACCOUNT_LABEL, DEFAULT_CLAUDE_WEB, DEFAULT_DESKTOP, DEFAULT_GEMINI, DEFAULT_GPT, DEFAULT_HERMES, DEFAULT_LUMO, DEFAULT_MEMORY, DEFAULT_REMOTE, DEFAULT_HANDOFF, DEFAULT_STUDIO, DEFAULT_SETTINGS, desktopApp, isAutoRuns,
 	type ChatgptAccount, type ClaudeAccount, type GeminiAccount, type ClaudeWebSettings, type GptSettings, type LumoAccount, type Settings,
 } from './settings';
 
@@ -200,6 +200,7 @@ export function normalizeSettings(loaded: unknown): { settings: Settings; migrat
 			handoff: { ...DEFAULT_HANDOFF, ...saved.handoff, nowSeen: { ...(saved.handoff?.nowSeen ?? {}) } },
 			lastRuns: { ...(saved.lastRuns ?? {}) },
 			lastAll: saved.lastAll,
+			...(isAutoRuns(saved.autoRunsHere) ? { autoRunsHere: saved.autoRunsHere } : {}),
 			systemNames: saved.systemNames,
 			browserLinkPort: saved.browserLinkPort,
 		},

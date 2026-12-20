@@ -34,14 +34,30 @@ export function pickEntry<T>(ours: T, theirs: T, exists: (path: string) => boole
 	return stamp(b) > stamp(a) ? theirs : ours;
 }
 
+// Only for this merge pass. Never turn a foreign promise into a local deletion to restore.
+const arriving = new WeakMap<Obj, Set<string>>();
+export function awaitingFiles(index: Obj, id: string): boolean {
+	return !index[id] && !!arriving.get(index)?.has(id);
+}
+
 /** Adds `theirs` into `ours` (in place). Returns how many entries were new or replaced. */
-export function mergeIndex(ours: Obj, theirs: unknown, exists: (path: string) => boolean): number {
+export function mergeIndex(ours: Obj, theirs: unknown, exists: (path: string) => boolean, requirePair = true): number {
 	if (!isObj(theirs)) return 0;
 	let n = 0;
 	for (const [id, entry] of Object.entries(theirs)) {
 		if (!isObj(entry)) continue;
 		const mine = ours[id];
+		if (mine && JSON.stringify(mine) === JSON.stringify(entry)) continue;
+		if (requirePair && typeof entry.md === 'string' && typeof entry.json === 'string' &&
+			[entry.md, entry.json, ...(Array.isArray(entry.older) ? entry.older as unknown[] : [])].some(p => typeof p !== 'string' || !exists(p))) {
+			if (!mine) {
+				if (!arriving.has(ours)) arriving.set(ours, new Set());
+				arriving.get(ours)!.add(id);
+			}
+			continue;
+		}
 		if (mine === undefined) {
+			arriving.get(ours)?.delete(id);
 			ours[id] = entry;
 			n++;
 		} else if (pickEntry(mine, entry, exists) !== mine) {
@@ -84,6 +100,7 @@ const MERGED: Record<Provider, readonly string[]> = {
  * combined: their sessions live on one computer. Returns the number of chats learned or updated.
  */
 export function mergeOthers(s: Settings, others: ComputerFile[], here: string, exists: (path: string) => boolean): number {
+	for (const account of [...s.claude, ...s.chatgpt]) arriving.delete(account.web.index);
 	let n = 0;
 	for (const other of others) {
 		if (other.computer === here) continue;
@@ -96,7 +113,7 @@ export function mergeOthers(s: Settings, others: ComputerFile[], here: string, e
 					for (const field of MERGED[provider]) {
 						if (own.web[field] === undefined) continue;
 						if (!isObj(web[field])) web[field] = {};
-						n += mergeIndex(web[field] as Obj, own.web[field], exists);
+						n += mergeIndex(web[field] as Obj, own.web[field], exists, field === 'index' && (provider === 'claude' || provider === 'chatgpt'));
 					}
 					if (provider === 'claude' || provider === 'chatgpt' || provider === 'lumo') {
 						if (!isObj(web.fileIndex)) web.fileIndex = {};
@@ -107,7 +124,7 @@ export function mergeOthers(s: Settings, others: ComputerFile[], here: string, e
 				if (provider === 'gemini' && own.studio && 'studio' in account) {
 					const studio = account.studio as unknown as Obj;
 					if (!isObj(studio.index)) studio.index = {};
-					n += mergeIndex(studio.index as Obj, own.studio.index, exists);
+					n += mergeIndex(studio.index as Obj, own.studio.index, exists, false);
 				}
 			}
 		}
