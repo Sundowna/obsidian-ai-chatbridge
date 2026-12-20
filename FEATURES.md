@@ -38,6 +38,13 @@ Command IDs are stable API. Never rename.
 
 ## 2. Sync engine, all providers [code: main.ts, sync.ts]
 
+- [ ] F-348 After a login error, a successful manual ChatGPT sync clears the waiting status. The computer's automatic mode still controls background runs. Covered by `test:sync` (testAutomaticResume, testAutoRunsPerComputer) and the isolated Obsidian mode and recovery checks.
+- [ ] F-349 Refresh index, relinking and adoption ignore Proton conflict copies, including timestamp-first names without a device and numbered copies. A lone copy stays untouched. Covered by `test:computers` and the isolated Obsidian conflict checks.
+- [ ] F-350 Claude and ChatGPT wait for files when another computer's history arrives first. Existing local restores still work. Covered by `test:claude` and the isolated Obsidian history check.
+- [ ] F-351 Claude and ChatGPT defer incomplete arrivals and reuse the complete pair by ID. Covered by `test:claude`, `test:sync` and the isolated Obsidian arrival checks.
+- [ ] F-352 Claude and ChatGPT check for stale responses and concurrent changes before replacing a saved chat. Covered by `test:claude`, `test:sync` and the isolated Obsidian save checks.
+- [ ] F-353 A device Obsidian does not know in this vault (a backup or copied vault, a reinstall, another computer with the same name, a new computer on a shared vault) or a vault moved to another folder is enrolled first. Until you answer "Which computer is this?" (Carry on as <name> / A computer of its own / Not now; later with the command "Choose which computer this is") nothing syncs, retries, answers a phone, runs the Active Context upkeep or writes this computer's file, not even by hand. The identity rules of "A device keeps its name" still decide what is proposed; taking back a file's device ID without a kept one now waits for Carry on. Kept with the vault's folder in Obsidian's local storage. A device kept before C07 and a vault's first computer are not asked. Covered by `test:computers` (enrol:) and the isolated Obsidian copied-vault check (exercise-c07.ts).
+
 - [ ] One sync at a time; a second manual start shows "A sync is already running." (or the project-list variant)
 - [ ] Project-list fetch blocks syncs and cannot be stopped (`exclusive`)
 - [ ] Stop ends between two chats; everything saved stays; later accounts in the run are skipped

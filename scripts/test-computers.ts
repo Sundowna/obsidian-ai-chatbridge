@@ -5,11 +5,13 @@
 (globalThis as unknown as { window: unknown }).window = globalThis;
 
 import { normalizeSettings } from '../src/migrate';
-import { DEFAULT_SETTINGS, type Settings } from '../src/settings';
+import { autoRunsOf, DEFAULT_SETTINGS, type Settings } from '../src/settings';
 import { accountKey, hasMachinePart, isUnsplit, joinSaved, machinePart, machinePaths, parseComputerFile, splitSettings, STORAGE_VERSION, withoutMachinePart, type ComputerFile } from '../src/computers/split';
-import { mergeIndex, mergeOthers, mergeRuns, pickEntry, syncedLastHere } from '../src/computers/merge';
+import { awaitingFiles, mergeIndex, mergeOthers, mergeRuns, pickEntry, syncedLastHere } from '../src/computers/merge';
 import { ABANDONED_AFTER_MS, anyBusyElsewhere, busyElsewhere, busyText, idleMarker, parseBusy, runningMarker } from '../src/computers/busy';
-import { computerName, setComputerName } from '../src/computer';
+import { computerName, localFolder, setComputerName } from '../src/computer';
+import { layoutMoves } from '../src/desktop/layout';
+import { chatFolderStorage } from '../src/chat-folder-target';
 import { DEVICE_KEY } from '../src/computers/store';
 import { Arrivals, ARRIVING_FILES, MAX_WAIT_MS, QUIET_MS } from '../src/computers/arrivals';
 import { isConflictCopy, preferOriginal } from '../src/conflict-copies';
@@ -137,6 +139,11 @@ function towerSettings(): Settings {
 	expect('pick: ours wins when only our note is there', pickEntry(entry('A.md', '2026-11-01'), entry('Gone.md', '2026-11-09'), here).md === 'A.md');
 	expect('pick: otherwise the newer one', pickEntry(entry('X.md', '2026-11-01'), entry('Y.md', '2026-11-02'), () => false).md === 'Y.md' && pickEntry(entry('X.md', '2026-11-03'), entry('Y.md', '2026-11-02'), () => false).md === 'X.md');
 	const idx: Record<string, unknown> = { a: entry('A.md', '1') };
+	const incoming = { chat: entry('B.md', '2', { older: ['older.json'] }) };
+	const local = {};
+	expect('F-350: missing older part waits only on this account', mergeIndex(local, incoming, p => p !== 'older.json') === 0 && awaitingFiles(local, 'chat') && !awaitingFiles(idx, 'chat'));
+	expect('F-350: completed pages release the same account', mergeIndex(local, incoming, () => true) === 1 && !awaitingFiles(local, 'chat'));
+	expect('F-350: incomplete newer path cannot displace local history', mergeIndex(idx, { a: entry('Fresh.md', '3') }, p => p !== 'Fresh.json') === 0 && !awaitingFiles(idx, 'a'));
 	const n = mergeIndex(idx, { a: entry('A.md', '1'), b: entry('B.md', '2') }, () => true);
 	expect('index: a chat only the other computer saved is added; ours is kept', n === 1 && idx.b !== undefined && Object.keys(idx).length === 2);
 	expect('index: junk from the other file is ignored', mergeIndex(idx, { c: 'nope', d: null }, () => true) === 0 && idx.c === undefined && mergeIndex(idx, 'junk', () => true) === 0);
@@ -178,6 +185,19 @@ function towerSettings(): Settings {
 
 // --- a sync tool's conflict copies are never the chat's note -----------------------------
 {
+	// F-349: Proton shortens long stems and can number either spelling.
+	const proton = [
+		'Plan (conflict from Laptop 2026-01-31 12-00-00) 2',
+		'Plan (conflict 2026-12-19 1200 from Tower)',
+		'Plan (conflict 2026-12-19 1200)',
+		'Plan (conflict 2026-12-19 1200) 2',
+		'Plan (conflict 2026-12-19 1200 from Tower (office)) 12',
+		'x'.repeat(201) + ' (conflict 2026-12-19 1200 from X1)',
+	];
+	expect('conflict copies: Proton timestamp, missing device and numbered forms', proton.every(isConflictCopy));
+	expect('conflict copies: similar titles remain ordinary notes', [
+		'Plan (conflict 2026-12-19)', 'Plan (conflict 2026-12-19 1200 from Tower) notes', 'Plan (conflict resolution)',
+	].every((name) => !isConflictCopy(name)));
 	const copies = [
 		'2026-11-06 Plan (conflict from Laptop 2026-01-31 12-00-00)',
 		'2026-11-06 Plan (# Name clash 2026-11-19 a1B2c3 #)',
@@ -337,6 +357,56 @@ async function store() {
 	writes.length = 0;
 	await st2.save(s2, saveData);
 	expect('store: reopened and saved unchanged, data.json is not rewritten', !writes.includes('data.json'), writes.join());
+	expect('auto runs: a computer that has its own file is not new here', again.ownMissing === false);
+
+	// Plan B (2026-12-19): a second computer joins a vault another computer already syncs.
+	{
+		const x1 = new ComputerStore(() => adapter as never, () => 'P');
+		(x1 as unknown as { here: string }).here = 'WalterX1';
+		const joined = await x1.load(dataJson);
+		await x1.others();
+		expect('auto runs: a computer with no file of its own sees that another computer already syncs this vault', joined.ownMissing === true && x1.shared);
+		const lone = new ComputerStore(() => ({ ...adapter, exists: async (p: string) => p !== 'P/computers' && (await adapter.exists(p)) }) as never, () => 'P');
+		(lone as unknown as { here: string }).here = 'Solo';
+		const alone = await lone.load(dataJson);
+		await lone.others();
+		expect('auto runs: alone in its vault a new computer is not joining anyone', alone.ownMissing === true && !lone.shared);
+	}
+	{
+		const set = normalizeSettings(JSON.parse(JSON.stringify(towerSettings()))).settings;
+		set.autoRunsHere = 'local';
+		const { shared, local } = splitSettings(set, 'WalterX1');
+		expect('auto runs: the choice goes to this computer\'s file, never to data.json', local.autoRuns === 'local' && !('autoRunsHere' in shared), JSON.stringify(local.autoRuns));
+		const back = normalizeSettings(joinSaved(JSON.parse(JSON.stringify(shared)), JSON.parse(JSON.stringify(local)) as ComputerFile)).settings;
+		expect('auto runs: loaded back from the computer file', back.autoRunsHere === 'local' && autoRunsOf(back) === 'local');
+		const leaked = { ...JSON.parse(JSON.stringify(shared)), autoRunsHere: 'off' };
+		const other = normalizeSettings(joinSaved(leaked, { ...local, autoRuns: undefined })).settings;
+		expect('auto runs: a value in data.json (another computer\'s, an older build) is never taken', other.autoRunsHere === undefined && autoRunsOf(other) === 'all');
+		const odd = normalizeSettings(joinSaved(JSON.parse(JSON.stringify(shared)), { ...local, autoRuns: 'sometimes' })).settings;
+		expect('auto runs: an unknown value counts as missing (everything, as before)', odd.autoRunsHere === undefined && autoRunsOf(odd) === 'all');
+	}
+
+	// Plan B (2026-12-19): the local-session folder is this computer's own, whatever data.json says.
+	{
+		const tower = 'SB/30 Sources/AI Chats/Claude/Code-Local/Tower';
+		expect('local folder: on the Tower the Tower\'s folder stays', localFolder(tower, 'Tower') === tower);
+		expect('local folder: on the X1 the same setting gives the X1\'s folder', localFolder(tower, 'WalterX1') === 'SB/30 Sources/AI Chats/Claude/Code-Local/WalterX1');
+		expect('local folder: Codex too', localFolder('AI Chats/ChatGPT/Codex-Local/Tower', 'WalterX1') === 'AI Chats/ChatGPT/Codex-Local/WalterX1');
+		expect('local folder: subfolders below the computer stay', localFolder('AI Chats/Claude/Code-Local/Tower/Work', 'WalterX1') === 'AI Chats/Claude/Code-Local/WalterX1/Work');
+		expect('local folder: a folder chosen by hand outside the layout is used as it is', localFolder('My sessions/Claude Code', 'WalterX1') === 'My sessions/Claude Code');
+		expect('local folder: "Code-Local" not under "Claude" is not the layout', localFolder('Notes/Code-Local/Tower', 'WalterX1') === 'Notes/Code-Local/Tower');
+		expect('local folder: "Code-Local" with nothing after it is left alone', localFolder('AI Chats/Claude/Code-Local', 'WalterX1') === 'AI Chats/Claude/Code-Local');
+		const set = normalizeSettings(JSON.parse(JSON.stringify(DEFAULT_SETTINGS))).settings;
+		set.claude[0]!.desktop.folder = 'AI Chats/Claude/Code-Local/Tower';
+		set.chatgpt[0]!.desktop.folder = 'AI Chats/ChatGPT/Codex-Local/Tower';
+		const moves = layoutMoves(set, () => false, 'WalterX1').filter((m) => /Code-Local|Codex-Local/.test(m.from));
+		expect('local folder: the X1 is never offered a move of the Tower\'s session folder into its own', moves.length === 0, moves.map((m) => `${m.from} > ${m.to}`).join('; '));
+		const target = chatFolderStorage(set, { kind: 'claude-local', id: set.claude[0]!.id });
+		setComputerName('WalterX1');
+		const shown = chatFolderStorage(set, { kind: 'claude-local', id: set.claude[0]!.id });
+		setComputerName(undefined);
+		expect('local folder: the folder field and a folder move use this computer\'s folder', !!target && shown?.folder === 'AI Chats/Claude/Code-Local/WalterX1', shown?.folder);
+	}
 
 	// The computer the put-aside history belongs to opens the vault for the first time.
 	const st3 = new ComputerStore(() => adapter as never, () => 'P');
@@ -397,6 +467,9 @@ async function store() {
 	const storage = { load: (k: string) => local.get(k) ?? null, save: (k: string, v: unknown) => void local.set(k, v) };
 	const fresh = new ComputerStore(() => adapter as never, () => 'P');
 	await fresh.identify(storage, undefined, 'Studio');
+	// C07: other computers' files are here and Obsidian knows nothing of this device: it asks first.
+	expect('enrol: a new device on a vault other computers sync waits to be enrolled, nothing kept yet', fresh.pending?.reason === 'joining' && fresh.pending.newName === 'Studio' && !local.has(DEVICE_KEY), JSON.stringify(fresh.pending));
+	fresh.enrol(storage, 'new');
 	const keptId = (local.get(DEVICE_KEY) as { name: string; id: string }).id;
 	expect('device: the first start keeps the name and a device ID on this device', fresh.here === 'Studio' && (local.get(DEVICE_KEY) as { name: string }).name === 'Studio' && !!keptId);
 	const sFresh = normalizeSettings((await fresh.load(dataJson)).raw).settings;
@@ -414,6 +487,7 @@ async function store() {
 	const host = computerName();
 	files.set(`P/computers/${host}.json`, JSON.stringify({ ...splitSettings(towerSettings(), host).local, device: 'someone-else' }));
 	await twin.identify({ load: (k) => local2.get(k) ?? null, save: (k, v) => void local2.set(k, v) });
+	twin.enrol({ load: (k) => local2.get(k) ?? null, save: (k, v) => void local2.set(k, v) }, 'new'); // C07: enrolled as itself
 	expect('device: a second computer of the same name gets its own name and file', twin.here === `${host} 2` && (local2.get(DEVICE_KEY) as { name: string }).name === `${host} 2`, twin.here);
 	// A file from before device IDs with this computer's own folders is taken as ours.
 	const local3 = new Map<string, unknown>();
@@ -432,6 +506,8 @@ async function store() {
 	files.set(`P/computers/${host}.json`, JSON.stringify({ ...splitSettings(towerSettings(), host).local, device: 'my-old-id' }));
 	const lost = new ComputerStore(() => adapter as never, () => 'P');
 	await lost.identify({ load: (k) => local4.get(k) ?? null, save: (k, v) => void local4.set(k, v) }, () => true);
+	expect('enrol: local storage lost, the file\'s folders are here: it proposes carrying on as that computer and keeps nothing until you say so', lost.pending?.reason === 'copied' && lost.pending.continueAs === host && !local4.has(DEVICE_KEY), JSON.stringify(lost.pending));
+	lost.enrol({ load: (k) => local4.get(k) ?? null, save: (k, v) => void local4.set(k, v) }, 'carryOn'); // C07: the reinstall answer
 	expect('device: local storage lost, the file\'s folders are here: the name, file and device ID are ours again', lost.here === host && (local4.get(DEVICE_KEY) as { id: string }).id === 'my-old-id', JSON.stringify([lost.here, local4.get(DEVICE_KEY)]));
 	// The same file, but its folders are not on this computer: a second computer of that name.
 	const other = new ComputerStore(() => adapter as never, () => 'P');
@@ -441,6 +517,105 @@ async function store() {
 	const kept = new ComputerStore(() => adapter as never, () => 'P');
 	await kept.identify({ load: () => ({ name: host, id: 'kept-id' }), save: () => undefined }, () => true);
 	expect('device: with a kept ID of its own, a file with another ID is another computer\'s', kept.here === `${host} 2`, kept.here);
+
+	// --- F-353 (C07): enrolment before anything runs or is written by itself ------------------
+	{
+		const v = new Map<string, string>();
+		const vWrites: string[] = [];
+		const vAdapter = {
+			exists: async (p: string) => v.has(p) || p === 'V' || (p === 'V/computers' && [...v.keys()].some((k) => k.startsWith('V/computers/'))),
+			read: async (p: string) => v.get(p) ?? '',
+			write: async (p: string, t: string) => {
+				vWrites.push(p);
+				v.set(p, t);
+			},
+			mkdir: async () => undefined,
+			list: async (dir: string) => ({ files: [...v.keys()].filter((f) => f.startsWith(`${dir}/`) && !f.slice(dir.length + 1).includes('/')), folders: [] }),
+		};
+		const towerFile = JSON.stringify({ ...splitSettings(towerSettings(), 'Tower').local, device: 'tower-id' });
+		const mem = (start?: unknown) => {
+			const m = new Map<string, unknown>(start ? [[DEVICE_KEY, start]] : []);
+			return { m, s: { load: (k: string) => m.get(k) ?? null, save: (k: string, val: unknown) => void m.set(k, val) } };
+		};
+		const open = async (st: { load(k: string): unknown; save(k: string, v: unknown): void }, belongs: boolean, hostName = 'Tower', vault = 'C:/Vaults/Brain') => {
+			const c = new ComputerStore(() => vAdapter as never, () => 'V');
+			await c.identify(st, () => belongs, hostName, vault);
+			return c;
+		};
+
+		// A vault with no computer file yet: the first computer is enrolled at once, as before.
+		const first = mem();
+		const alone = await open(first.s, true);
+		expect('enrol: the first computer of a vault is enrolled at once, with the vault\'s place kept', alone.pending === null && (first.m.get(DEVICE_KEY) as { vault?: string }).vault === 'C:/Vaults/Brain', JSON.stringify(first.m.get(DEVICE_KEY)));
+
+		v.set('V/computers/Tower.json', towerFile);
+		// The original installation: Obsidian knows this device here. Nothing changes.
+		const orig = mem({ name: 'Tower', id: 'tower-id', vault: 'C:/Vaults/Brain' });
+		const o = await open(orig.s, true);
+		expect('enrol: the original installation carries on without being asked', o.pending === null && o.here === 'Tower');
+		// Kept by a version before C07 (no vault place): enrolled, the place filled in, not asked.
+		const older = mem({ name: 'Tower', id: 'tower-id' });
+		const u = await open(older.s, true, 'Tower', 'C:\\Vaults\\Brain\\');
+		expect('enrol: a device kept before C07 is not asked after the update; the vault\'s place is filled in', u.pending === null && u.here === 'Tower' && (older.m.get(DEVICE_KEY) as { vault?: string }).vault === 'C:\\Vaults\\Brain\\');
+		const again = await open(older.s, true, 'Tower', 'c:/vaults/brain');
+		expect('enrol: the same folder written another way (case, slashes) is the same place', again.pending === null);
+
+		// F-21 / D-9: a backup copy opened on the Tower. Obsidian starts it with empty storage; the
+		// Tower's file is there and its folders exist here, so it would have become the Tower.
+		const backup = mem();
+		const b = await open(backup.s, true, 'Tower', 'C:/Backups/Brain copy');
+		expect('enrol: a backup copy opened on the original computer is not taken for it unasked', b.pending?.reason === 'copied' && b.pending.continueAs === 'Tower' && b.pending.newName === 'Tower 2' && !backup.m.has(DEVICE_KEY), JSON.stringify(b.pending));
+		vWrites.length = 0;
+		const sB = normalizeSettings((await b.load({})).raw).settings;
+		sB.claude[0]!.web.index.fromCopy = entry('Copy.md', '2026-12-20T00:00:00Z');
+		await b.save(sB, async () => undefined);
+		expect('enrol: before enrolment nothing is written into the Tower\'s file', !vWrites.some((p) => p.startsWith('V/computers/')) && v.get('V/computers/Tower.json') === towerFile, vWrites.join());
+		// Not now: the next start asks again.
+		const b2 = await open(backup.s, true, 'Tower', 'C:/Backups/Brain copy');
+		expect('enrol: closed without an answer, the next start asks again', b2.pending?.reason === 'copied');
+		// A computer of its own: a new ID and "Tower 2", never the Tower's file.
+		b2.enrol(backup.s, 'new');
+		const keptB = backup.m.get(DEVICE_KEY) as { name: string; id: string; vault: string };
+		expect('enrol: "a computer of its own" gives a new name, a new ID and keeps where the vault is', b2.pending === null && b2.here === 'Tower 2' && keptB.name === 'Tower 2' && keptB.id !== 'tower-id' && keptB.vault === 'C:/Backups/Brain copy', JSON.stringify(keptB));
+		await b2.save(sB, async () => undefined);
+		expect('enrol: once enrolled as its own computer it writes its own file, the Tower\'s stays as it was', v.has('V/computers/Tower 2.json') && v.get('V/computers/Tower.json') === towerFile && parseComputerFile(v.get('V/computers/Tower 2.json')!)?.device === keptB.id);
+		const b3 = await open(backup.s, true, 'Tower', 'C:/Backups/Brain copy');
+		expect('enrol: once answered it is not asked again', b3.pending === null && b3.here === 'Tower 2');
+
+		// Reinstallation (Obsidian's storage lost, the vault where it was): carrying on keeps the history.
+		v.delete('V/computers/Tower 2.json');
+		const reinstall = mem();
+		const r = await open(reinstall.s, true);
+		r.enrol(reinstall.s, 'carryOn');
+		const keptR = reinstall.m.get(DEVICE_KEY) as { name: string; id: string };
+		expect('enrol: after a reinstall, carrying on takes back the name, file and device ID', r.here === 'Tower' && keptR.name === 'Tower' && keptR.id === 'tower-id');
+
+		// Another computer with the same name and the same folders: told apart only by asking.
+		const twinPc = mem();
+		const tw = await open(twinPc.s, true, 'Tower', 'C:/Vaults/Brain');
+		expect('enrol: a different installation with the same name and matching folders is asked, not merged', tw.pending?.reason === 'copied' && tw.pending.newName === 'Tower 2');
+		// Same name, folders elsewhere: a computer of its own, still enrolled first.
+		const sameName = await open(mem().s, false);
+		expect('enrol: the same name with folders elsewhere is a new computer, enrolled first', sameName.pending?.reason === 'joining' && sameName.here === 'Tower 2');
+		// Another computer opening the shared vault (or a copy on another computer).
+		const laptop = mem();
+		const l = await open(laptop.s, false, 'Laptop', 'D:/Brain');
+		expect('enrol: a new computer on a shared vault waits to be enrolled under its own name', l.pending?.reason === 'joining' && l.pending.newName === 'Laptop' && l.here === 'Laptop');
+		l.enrol(laptop.s, 'carryOn');
+		expect('enrol: a joining computer has only its own name to take', l.here === 'Laptop' && (laptop.m.get(DEVICE_KEY) as { name: string }).name === 'Laptop');
+
+		// The vault moved (Obsidian kept this device's storage, the folder is elsewhere now).
+		const moved = mem({ name: 'Tower', id: 'tower-id', vault: 'C:/Vaults/Brain' });
+		const mv = await open(moved.s, true, 'Tower', 'E:/Elsewhere/Brain');
+		expect('enrol: a vault enrolled in another folder asks before anything runs', mv.pending?.reason === 'moved' && mv.pending.continueAs === 'Tower');
+		mv.enrol(moved.s, 'carryOn');
+		expect('enrol: carrying on after a move keeps the ID and the new place', mv.here === 'Tower' && (moved.m.get(DEVICE_KEY) as { id: string; vault: string }).vault === 'E:/Elsewhere/Brain' && (moved.m.get(DEVICE_KEY) as { id: string }).id === 'tower-id');
+		// A phone or a test without a vault folder: nothing to compare, as before.
+		const noPlace = new ComputerStore(() => vAdapter as never, () => 'V');
+		await noPlace.identify(mem({ name: 'Tower', id: 'tower-id', vault: 'C:/Vaults/Brain' }).s, () => true, 'Tower');
+		expect('enrol: without a known vault folder an enrolled device carries on', noPlace.pending === null);
+		setComputerName(undefined);
+	}
 
 	// --- added by audit 2026-12-11 ---------------------------------------------------------
 	// One computer answers (FEATURES.md section 10): the order comes from the history files. The

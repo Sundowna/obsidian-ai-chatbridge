@@ -15,6 +15,7 @@ import {
 	type Pending, type Role, type SyncStatus,
 } from './protocol';
 import { t } from '../i18n';
+import { autoRunsOf } from '../settings';
 
 const KEY = {
 	role: 'ai-chatbridge-role',
@@ -194,7 +195,8 @@ export class RemoteSync {
 			do {
 				this.again = false;
 				await this.readStatus();
-				if (this.role === 'writer') await this.serve();
+				// A computer not yet enrolled in this vault answers no one (C07): another computer does.
+				if (this.role === 'writer' && !this.plugin.awaitingEnrolment) await this.serve();
 			} while (this.again && !this.stopped);
 		} catch (e) {
 			console.error('AI ChatBridge: could not handle a sync request', e instanceof Error ? e.message : e);
@@ -264,6 +266,9 @@ export class RemoteSync {
 			this.changed();
 		}
 		if (!request) return; // none, or half written: the next look gets it
+		// A computer that does not fetch web chats by itself (General > Computers) leaves every
+		// request to the computer that does: not taken, not refused, not remembered.
+		if (autoRunsOf(plugin.settings) !== 'all') return;
 		const maxAge = plugin.settings.remote.maxAgeHours;
 		const now = Date.now();
 		// One computer answers a request: a status another device wrote for this very request means

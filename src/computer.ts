@@ -42,3 +42,21 @@ export function hostComputerName(): string {
 		return UNNAMED_COMPUTER;
 	}
 }
+
+/** The folder names that hold one subfolder per computer ("Claude/Code-Local/<computer>"). */
+const PER_COMPUTER = ['Code-Local', 'Codex-Local'];
+
+/**
+ * A local-session folder as this computer uses it. The folder setting lives in data.json, which
+ * every computer shares, so it names the computer that set it ("…/Code-Local/Tower"). Inside the
+ * layout the part after "Code-Local" or "Codex-Local" is always this computer's own name, so each
+ * computer files its own sessions under its own folder and never under another's (plan B, 2026-12-19).
+ * A folder outside the layout (chosen by hand) is used as it is.
+ */
+export function localFolder(folder: string, computer = computerName()): string {
+	const parts = folder.split('/');
+	const at = parts.findIndex((p, i) => PER_COMPUTER.includes(p) && i > 0 && parts[i - 1] === (p === 'Code-Local' ? 'Claude' : 'ChatGPT'));
+	if (at < 0 || at + 1 >= parts.length || !parts[at + 1]) return folder;
+	parts[at + 1] = computer;
+	return parts.join('/');
+}

@@ -1,6 +1,7 @@
 // Moving raw files saved earlier into the JSON folders the settings name today, so changing a
 // JSON folder never leaves old files scattered. Uses Obsidian's own move: links and the index follow.
 
+import { localFolder } from './computer';
 import { normalizePath, TFile, type App } from 'obsidian';
 import type { DesktopAccount } from './accounts';
 import { followRename } from './follow';
@@ -82,7 +83,7 @@ export function googleRawMoves(app: App, account: GeminiAccount, surface: 'web' 
 export function desktopRawMoves(app: App, account: DesktopAccount, rawRoot?: string): RawMove[] {
 	const d = account.desktop;
 	const chats: SavedChat[] = Object.values(d.index).flatMap((e) => (e.raw ? [{ md: e.md, raws: [e.raw, ...versionFiles(e)] }] : []));
-	return rawMoves(chats, roots(rawRoot, [d.folder, d.rawFolder]), fileExists(app));
+	return rawMoves(chats, roots(rawRoot, [localFolder(d.folder), d.rawFolder]), fileExists(app));
 }
 
 /** Hermes sessions' raw .json files (they follow the raw files folder; Hermes has no JSON folder of its own). */

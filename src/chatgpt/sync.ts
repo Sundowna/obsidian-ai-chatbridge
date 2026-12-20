@@ -22,7 +22,9 @@ import { BlockedLinkError, ChatDeletedError, GptApi } from './api';
 import { pastedSession } from '../cookies';
 import { checkGptChat, checkGptFileInfo, checkGptOlderPage, checkGptSidebar, isGptFileGone } from './schema';
 import { joinParts, olderPartPath } from './parts';
-import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved, heldBy } from '../adopt';
+import { adoptedEntry, adoptedPart, adoptFiles, adoptSaved, arrivalCheck, heldBy } from '../adopt';
+import { guardSave } from '../save-guard';
+import { awaitingFiles } from '../computers/merge';
 import { readGptChat } from './read-chat';
 import { toListItems } from './select';
 import { gptChatFiles, type GptFileTask } from './files';
@@ -423,17 +425,36 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		// (adopt.ts). The note's time is the chat's own, to the millisecond; the list names it finer.
 		const listedRows = new Map(Object.values(inventory.known).filter((row) => row.generation === inventory.generation).map((row) => [row.item.id, row.item]));
 		const adoptedNow = new Set<string>();
-		result.adopted = (await adoptSaved<IndexEntry>(app, 'ChatGPT chats', g.index, [...listedRows.keys()].filter((id) => !pending[id]), (found) => {
-			if (!found.raw) return null; // a note without its raw file is not enough to go on
+		const incomplete = new Set<string>();
+		const arriving = arrivalCheck(app, s.chatgpt.length === 1);
+		result.adopted = (await adoptSaved<IndexEntry>(app, 'ChatGPT chats', g.index, [...listedRows.keys()].filter((id) => !pending[id]), async (found) => {
+			if (!found.raw) {
+				incomplete.add(found.id);
+				return null;
+			}
 			const entry = adoptedEntry(found, listedRows.get(found.id)!.update_time, 1000);
 			// A long chat's older pages lie beside its main raw file.
 			const older: string[] = [];
 			const rawDir = found.raw.split('/').slice(0, -1).join('/');
 			const rawStem = (found.raw.split('/').pop() ?? '').replace(/\.json$/, '');
-			for (let n = 1; findFile(app, olderPartPath(rawDir, rawStem, n)) instanceof TFile; n++) older.push(olderPartPath(rawDir, rawStem, n));
+			try {
+				let page = checkGptChat(JSON.parse(await app.vault.adapter.read(found.raw)), found.id).page_info;
+				while (page?.has_previous_page) {
+					const path = olderPartPath(rawDir, rawStem, older.length + 1);
+					if (!exists(path) || older.length >= MAX_OLDER) {
+						incomplete.add(found.id);
+						return null;
+					}
+					page = checkGptOlderPage(JSON.parse(await app.vault.adapter.read(path))).page_info;
+					older.push(path);
+				}
+			} catch {
+				incomplete.add(found.id);
+				return null;
+			}
 			adoptedNow.add(found.id);
 			return older.length ? { ...entry, older } : entry;
-		}, s.redrawAll, heldBy(s.chatgpt.filter((x) => x !== account).flatMap((x) => [x.web.index, x.web.codexCloudIndex])))).length;
+		}, s.redrawAll, heldBy(s.chatgpt.filter((x) => x !== account).flatMap((x) => [x.web.index, x.web.codexCloudIndex])), arriving.lookup)).length;
 		if (result.adopted) await plugin.saveSettings();
 		/** An adopted chat's saved files are found again under their names, so none is downloaded twice. */
 		const adoptChatFiles = (id: string, chat: GptChat, folder: string, stem: string): void => {
@@ -447,7 +468,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		const seenInScope = allowed(toListItems(discovered, projectList));
 		result.filteredOut = discovered.length - seenInScope.length;
 		result.unchanged = seenInScope.filter((item) => g.index[item.uuid]?.updated_at === item.updated_at).length;
-		const todo = eligibleJobs().sort((a, b) => compareRevision(b.updated_at, a.updated_at));
+		const todo = eligibleJobs().filter(item => !incomplete.has(item.uuid) && !awaitingFiles(g.index, item.uuid)).sort((a, b) => compareRevision(b.updated_at, a.updated_at));
 		// This catalog includes older indexed chats outside the current scan overlap.
 		const catalog = allowed(toListItems(Object.values(inventory.known)
 			.filter((row) => row.generation === inventory.generation)
@@ -557,6 +578,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 		 */
 		const capture = async (item: ListItem): Promise<{ chat: GptChat; entry: Capture } | null> => {
 			const before = g.index[item.uuid];
+			const canSave = await guardSave(app, g.index, item.uuid, item.updated_at);
 			let entry: Capture | undefined = pending[item.uuid];
 			if (entry?.updated_at !== item.updated_at) entry = undefined;
 			let chat = entry ? await readSaved(item, entry) : null;
@@ -565,7 +587,16 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 				if (!loaded) return null;
 				chat = loaded.chat;
 				const hashes = await Promise.all(loaded.bytes.map((bytes) => fingerprint(bytes)));
+				if (chat.page_info?.has_next_page || (before && !chat.messages.length)) return null;
+				if (before?.updated_at === item.updated_at && before.pageHashes) {
+					// A missing page can be restored, but a different branch must not replace a sound page.
+					for (const [i, path] of [before.json, ...(before.older ?? [])].entries()) {
+						if (exists(path) && hashes[i] !== before.pageHashes[i] &&
+							await fingerprint(await app.vault.adapter.readBinary(path)) === before.pageHashes[i]) return null;
+					}
+				}
 				if (entry && JSON.stringify(entry.pageHashes) !== JSON.stringify(hashes)) entry = undefined;
+				if (!(await canSave(chat.update_time, !!entry || before?.updated_at === item.updated_at))) return null;
 				if (entry && !before) {
 					// A new chat's files are never written over: a different file there means another capture.
 					for (const [i, path] of [entry.json, ...(entry.older ?? [])].entries()) {
@@ -585,7 +616,9 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 						const { md: folder, raw: rawFolder } = foldersFor(item);
 						await ensureFolder(app, folder);
 						await ensureFolder(app, rawFolder);
-						const stem = freeStem(app, folder, baseName(item.created_at, item.name), item.uuid, rawFolder);
+						const name = baseName(item.created_at, item.name);
+						if (await arriving.matches(folder, rawFolder, name, item.uuid)) return null;
+						const stem = freeStem(app, folder, name, item.uuid, rawFolder);
 						json = `${rawFolder}/${stem}.json`;
 						md = `${folder}/${stem}.md`;
 					}
@@ -617,7 +650,7 @@ export async function runGptSync(plugin: AIChatBridge, account: ChatgptAccount, 
 					const file = findFile(app, stale);
 					if (file instanceof TFile && (keptNow || coversAll(loaded.bytes, [await app.vault.readBinary(file)], stale))) await app.fileManager.trashFile(file);
 				}
-			}
+			} else if (!(await canSave(chat.update_time, true))) return null;
 			if (!entry) throw new Error('ChatGPT capture has no saved journal entry.');
 			const observed = observations ? archiveState(item.uuid) : observeArchive?.get(item.uuid);
 			const archiveObservation = observed !== undefined ? observed : typeof chat.is_archived === 'boolean' ? chat.is_archived : before?.archiveObservation;

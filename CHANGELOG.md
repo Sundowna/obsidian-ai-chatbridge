@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.65.10 - 2026-12-20
+
+### Fixed
+- **A copied or restored vault no longer syncs as if it were the original** - a backup, a copied vault, a reinstalled Obsidian, a second computer with the same name or a vault moved to another folder used to take over the original computer's identity and sync at once, rewriting that computer's file. Such a vault now asks "Which computer is this?" first (Carry on as <name> / A computer of its own / Not now) and syncs nothing, not even by hand, until you answer. Answer later with the command "Choose which computer this is". A vault's first computer and phones are not asked
+- **Chats that arrive from another computer before their files are no longer saved half-complete** - Claude and ChatGPT wait until both parts are there, and reuse the complete pair instead of making a second note
+- **A saved chat is not replaced by an older response** - before overwriting a note, Claude and ChatGPT check that the response is not stale and that the note was not changed in the meantime
+- **Proton Drive conflict copies are left alone** - Refresh index, relinking and adoption no longer pick up conflict copies (including timestamp-first and numbered names) as chats
+- **ChatGPT recovers after a login error** - a successful manual sync clears the waiting status; background runs still follow the computer's automatic setting
+
 ## 0.65.9 - 2026-12-18
 
 ### Fixed

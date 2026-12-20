@@ -5,6 +5,7 @@ import { when } from '../last-run';
 import type { PanelContext } from './fields';
 import { t } from '../i18n';
 import { busyElsewhere } from '../computers/busy';
+import { autoRunsOf, isAutoRuns } from '../settings';
 
 export function computersSection(ctx: PanelContext, el: HTMLElement): void {
 	const { plugin } = ctx;
@@ -13,6 +14,24 @@ export function computersSection(ctx: PanelContext, el: HTMLElement): void {
 		.setName(t('settings.computers.here.name'))
 		.setDesc(t('settings.computers.here.desc'));
 	here.controlEl.createSpan({ cls: 'ccs-computer-name', text: plugin.computers.here });
+	// This computer's own choice, kept in its own file (never in data.json): see settings.ts `AutoRuns`.
+	new Setting(el)
+		.setName(t('settings.computers.autoRuns.name'))
+		.setDesc(t('settings.computers.autoRuns.desc'))
+		.addDropdown((dd) =>
+			dd
+				.addOption('all', t('settings.computers.autoRuns.all'))
+				.addOption('local', t('settings.computers.autoRuns.local'))
+				.addOption('off', t('settings.computers.autoRuns.off'))
+				.setValue(autoRunsOf(plugin.settings))
+				.onChange(async (v) => {
+					if (!isAutoRuns(v)) return;
+					plugin.settings.autoRunsHere = v;
+					await plugin.saveSettings();
+					plugin.restartTimer();
+					plugin.restartMemoryTimer();
+				}),
+		);
 	// Chats this computer took over from notes that were in the vault without their history (adopt.ts).
 	const adopted = Object.values(plugin.settings.lastRuns).filter((r) => !r.device && r.adopted);
 	if (adopted.length) {

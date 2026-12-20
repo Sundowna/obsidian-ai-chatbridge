@@ -3,6 +3,7 @@
 // Like the other providers, a session has one note: when it goes on, the note is rewritten and
 // a raw copy that no longer contains the earlier one is kept as a version (see versions.ts).
 
+import { localFolder } from '../computer';
 import { redrawDue, redrawnLog, redrawWith } from '../restore';
 import { asNote } from '../prompt-box';
 import { localEntries, relinkMissing } from '../reindex';
@@ -430,7 +431,7 @@ export async function runDesktopSync(
 		for (const [i, { file, session, text, isUpdate, owner }] of todo.slice(0, limit).entries()) {
 			progress(`${i + 1} of ${Math.min(limit, todo.length)} sessions: ${session.title}`, i, Math.min(limit, todo.length));
 			const conf = owner.desktop;
-			const base = cleanFolder(conf.folder)!;
+			const base = cleanFolder(localFolder(conf.folder))!;
 			const sub = d.projectSubfolders && session.section ? session.section : '';
 			const folder = sub ? `${base}/${sub}` : base;
 			const root = masterRaw(s);

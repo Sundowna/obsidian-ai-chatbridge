@@ -2,7 +2,9 @@
 
 import { asNote } from './prompt-box';
 import { relinkMissing, webEntries } from './reindex';
-import { adoptedEntry, adoptedPart, heldBy, adoptFiles, adoptFolderFiles, adoptSaved, pristineHash, sameMoment } from './adopt';
+import { guardSave } from './save-guard';
+import { awaitingFiles } from './computers/merge';
+import { arrivalCheck, adoptedEntry, adoptedPart, heldBy, adoptFiles, adoptFolderFiles, adoptSaved, pristineHash, sameMoment } from './adopt';
 import type AIChatBridge from './main';
 import { withAccount } from './accounts';
 import type { ClaudeAccount } from './settings';
@@ -470,10 +472,14 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 		//     computer, a history file that did not travel): taken over by chat ID, not saved again.
 		const keptById = new Map(kept.map((it) => [it.uuid, it]));
 		const adoptedIds = new Set<string>();
+		const waiting = new Set<string>();
+		const arriving = arrivalCheck(app, plugin.settings.claude.length === 1);
 		result.adopted = (await adoptSaved(app, 'claude.ai chats', s.index, kept.map((it) => it.uuid), async (found) => {
-			if (!found.raw) return null; // a note without its raw file is not enough to go on
+			if (!found.raw) {
+				waiting.add(found.id);
+				return null;
+			}
 			const item = keptById.get(found.id)!;
-			adoptedIds.add(found.id);
 			const same = sameMoment(found.props.updated, item.updated_at);
 			const entry = adoptedEntry(found, item.updated_at);
 			// Its saved files, so none is downloaded a second time: the chat's own by their names,
@@ -486,8 +492,10 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				saved = checkChat(JSON.parse(rawText), found.id);
 				own = ownFiles(saved, s.pastedText);
 			} catch {
-				// An unreadable raw file: the chat is adopted, its files are looked at when it is next read.
+				waiting.add(found.id);
+				return null;
 			}
+			adoptedIds.add(found.id);
 			const dirs = Object.values(KIND_FOLDER).map((k) => `${dirOf(found.md)}/${k}/${stemOf(found.raw!)}`);
 			adoptFiles(app, s.fileIndex, own.map((f) => ({ id: f.fileUuid, name: safeFileName(f.name) })), dirs);
 			await adoptFolderFiles(app, s.fileIndex, `adopted:${found.id}:`, dirs);
@@ -506,7 +514,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 				}
 			}
 			return entry;
-		}, plugin.settings.redrawAll, heldBy(plugin.settings.claude.filter((a) => a !== account).flatMap((a) => [a.web.index, a.web.cloudIndex])))).length;
+		}, plugin.settings.redrawAll, heldBy(plugin.settings.claude.filter((a) => a !== account).flatMap((a) => [a.web.index, a.web.cloudIndex])), arriving.lookup)).length;
 		if (result.adopted) await plugin.saveSettings();
 
 		// 3. Only new or changed chats.
@@ -544,7 +552,8 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			else await rememberArchiveObservations(plugin, s.index, webChats, state);
 		}
 		const ready = todoAll.filter(({ item, isUpdate }) => !s.index[item.uuid]?.archiveMove && (isUpdate || !result.archive || targetFor(item) !== 'chat' || observations?.get(item.uuid) !== null));
-		const todo = maxChats > 0 ? ready.slice(0, maxChats) : ready;
+		const available = ready.filter(({ item }) => !waiting.has(item.uuid) && !awaitingFiles(s.index, item.uuid));
+		const todo = maxChats > 0 ? available.slice(0, maxChats) : available;
 		result.leftForLater = todoAll.length - todo.length;
 		// Starred or unstarred since: where the chat list says so, only that property changes in the note.
 		result.flagChanges = await keepFlags(plugin, kept.filter((it) => typeof it.is_starred === 'boolean'), s.index, new Set(todoAll.map((t) => t.item.uuid)), { key: 'starred', of: (it) => it.is_starred === true });
@@ -576,6 +585,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			if (!folders[target]) throw new StopError(`The ${target === 'chat' ? 'Chat' : 'Code Cloud'} folder setting is empty or invalid.`);
 			// A chat that continues keeps its one note, where it is now; only a new chat is given a place.
 			const before = isUpdate ? s.index[item.uuid] : undefined;
+			const canSave = await guardSave(app, s.index, item.uuid, item.updated_at);
 			const today = foldersOf(item);
 			const folder = before ? dirOf(before.md) : today.md;
 			const rawFolder = before ? dirOf(before.json) : today.raw;
@@ -610,7 +620,12 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const allFiles = mergeFiles(ownFiles(chat, s.pastedText), visible);
 			const fetched = s.downloadFiles ? await fetchFiles(api, allFiles.filter(isMissing), delayMs, result, s.fileIndex, plugin.settings.fileRules) : [];
 
-			const stem = before ? stemOf(before.json) : freeStem(app, folder, baseName(chat.created_at, chat.name || item.name), item.uuid, rawFolder);
+			const name = baseName(chat.created_at, chat.name || item.name);
+			if ((before && !chat.chat_messages.length) || !(await canSave(chat.updated_at)) || (!before && await arriving.matches(folder, rawFolder, name, item.uuid))) {
+				result.leftForLater++;
+				continue;
+			}
+			const stem = before ? stemOf(before.json) : freeStem(app, folder, name, item.uuid, rawFolder);
 			const jsonPath = before?.json ?? `${rawFolder}/${stem}.json`;
 			const mdPath = before?.md ?? `${folder}/${stem}.md`;
 			// The version saved before stays in the raw folder; then the exact bytes from claude.ai.
@@ -646,6 +661,7 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 			const jsonOk = exists(entry.json);
 			const mdOk = exists(entry.md);
 			if (jsonOk && mdOk) continue;
+			const canRestore = await guardSave(app, s.index, item.uuid, item.updated_at);
 
 			let chat: Chat;
 			let rawBytes: ArrayBuffer | null = null;
@@ -702,6 +718,10 @@ export async function runSync(plugin: AIChatBridge, account: ClaudeAccount, prog
 
 			const jsonPath = jsonOk ? entry.json : `${rawFolder}/${stem}.json`;
 			const mdPath = jsonOk || mdOk ? entry.md : `${folder}/${stem}.md`;
+			if (!(await canRestore(chat.updated_at, true))) {
+				result.leftForLater++;
+				continue;
+			}
 			if (rawBytes && !exists(jsonPath)) await createNew(app, jsonPath, rawBytes);
 			await saveFiles(fetched, folder, stem);
 			let restoredHash = entry.noteHash;

@@ -44,6 +44,8 @@ export interface ComputerFile {
 	memoryStates?: Record<string, unknown>;
 	lastRuns?: Record<string, unknown>;
 	lastAll?: unknown;
+	/** What runs by itself on this computer (settings.ts `AutoRuns`); missing = everything. */
+	autoRuns?: string;
 }
 
 export const accountKey = (provider: Provider, id: string): string => `${provider}:${id}`;
@@ -101,6 +103,7 @@ export function splitSettings(s: Settings, computer: string, now = new Date()): 
 	shared.memory = memory;
 	delete shared.lastRuns;
 	delete shared.lastAll;
+	delete shared.autoRunsHere;
 	const local: ComputerFile = {
 		v: COMPUTER_FILE_VERSION,
 		computer,
@@ -111,6 +114,7 @@ export function splitSettings(s: Settings, computer: string, now = new Date()): 
 		lastRuns: s.lastRuns,
 	};
 	if (s.lastAll) local.lastAll = s.lastAll;
+	if (s.autoRunsHere) local.autoRuns = s.autoRunsHere;
 	return { shared, local };
 }
 
@@ -141,6 +145,9 @@ export function joinSaved(shared: unknown, local: ComputerFile | null): unknown 
 	out.memory = { ...memory, states: local?.memoryStates ?? {} };
 	out.lastRuns = local?.lastRuns ?? {};
 	out.lastAll = local?.lastAll;
+	// Each computer's own choice: never from data.json, even if an older build left one there.
+	delete out.autoRunsHere;
+	if (local?.autoRuns !== undefined) out.autoRunsHere = local.autoRuns;
 	return out;
 }
 
