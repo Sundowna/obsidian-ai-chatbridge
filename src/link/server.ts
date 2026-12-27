@@ -9,7 +9,7 @@ import { BrowserLinkError, BrowserLinkUnavailable, toError } from './errors';
 import { browserKind, isBrowserId, LEGACY_BROWSER, readTokens, writeTokens } from './account';
 import { isExtensionOrigin, isLinkImage, isLinkPage, isLinkTarget, LINK_OPEN_PATH } from './sites';
 import {
-	BodyAssembler, MAX_FRAME_BYTES, toBase64,
+	BodyAssembler, callAnswer, MAX_FRAME_BYTES, toBase64,
 	type CallAnswer, type ReadAnswer, type FetchHead, type FetchPart, type FetchResult, type Hello, type LinkFailure, type LinkRequest, type OpenAnswer, type StatusAnswer, type Welcome,
 } from './protocol';
 import type { PageAnswer, PageCall, PageValue, ReadyCheck, SiteValue } from '../transport/types';
@@ -239,6 +239,13 @@ export class LinkServer {
 
 	private onConnection(ws: WebSocket, origin?: string, userAgent?: string): void {
 		const timer = window.setTimeout(() => ws.close(1008), this.opts.helloTimeoutMs ?? 5000);
+		// ws closes the connection after any error. A frame over the limit (an extension before 0.2.9
+		// with a long Gemini chat, #177) gets its own reason: the browser is not closed.
+		ws.on('error', (e: Error & { code?: string }) => {
+			if (e.code !== 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') return;
+			const browser = [...this.socks].find(([, s]) => s === ws)?.[0];
+			if (browser !== undefined) this.failAll(new BrowserLinkUnavailable('answer-too-large'), browser);
+		});
 		ws.once('message', (raw) => {
 			window.clearTimeout(timer);
 			const hello = this.parse(raw) as Partial<Hello> | null;
@@ -407,7 +414,7 @@ export class LinkServer {
 	/** One signed call from a tab opened with `open`. */
 	async call(page: string, c: PageCall, timeoutMs = 120_000, browser?: string): Promise<PageAnswer> {
 		if (!isLinkTarget(c.url)) throw new BrowserLinkError('Blocked: not a site the Browser link may reach.');
-		return ((await this.send({ op: 'call', page, call: c }, timeoutMs, browser)) as CallAnswer).answer;
+		return callAnswer((await this.send({ op: 'call', page, call: c }, timeoutMs, browser)) as CallAnswer | FetchResult);
 	}
 
 	/** One named value from a page this link opened (not secret); '' when the page has none. */

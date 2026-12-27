@@ -4,7 +4,7 @@
 
 import type { LinkErrorKind } from './protocol';
 
-export type LinkUnavailableReason = 'not-paired' | 'browser-closed' | 'not-logged-in' | 'tab-failed' | 'other-login';
+export type LinkUnavailableReason = 'not-paired' | 'browser-closed' | 'not-logged-in' | 'tab-failed' | 'other-login' | 'answer-too-large';
 
 const MESSAGES: Record<LinkUnavailableReason, string> = {
 	'not-paired': 'The Browser link is not paired yet. Pair your browser in the plugin settings.',
@@ -12,6 +12,7 @@ const MESSAGES: Record<LinkUnavailableReason, string> = {
 	'not-logged-in': 'Not logged in to this site in your browser. Log in there and sync again.',
 	'tab-failed': 'The browser could not open the site. Check that it loads in your browser and sync again.',
 	'other-login': 'Your browser is logged in to another account of this site. Switch it to this account and sync again.',
+	'answer-too-large': 'Your browser sent an answer too large for the Browser link. Update the ChatBridge extension in your browser and sync again.',
 };
 
 export class BrowserLinkUnavailable extends Error {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65.11 - 2026-12-27
+
+### Fixed
+- **Gemini sync no longer stops at a long chat** - with the Browser link, a long Gemini chat (an answer over 2 MB) broke the connection to the browser: the sync was skipped with "Your browser is closed", and so was the AI Studio sync right after it. Such answers now come in parts, as downloads already did. This needs the new Browser link extension (0.2.9); with an older one, the message now says to update the extension (#177)
+
 ## 0.65.10 - 2026-12-20
 
 ### Fixed

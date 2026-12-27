@@ -12,7 +12,7 @@ import { LinkManager } from '../src/link/manager';
 import { LinkServer, type TokenStore } from '../src/link/server';
 import { LEGACY_BROWSER, readTokens } from '../src/link/account';
 import { BrowserLinkError, BrowserLinkUnavailable } from '../src/link/errors';
-import { fetchFrames, fromBase64, PART_BYTES, toBase64 } from '../src/link/protocol';
+import { answerFrames, callAnswer, fetchFrames, fromBase64, MAX_FRAME_BYTES, PART_BYTES, toBase64 } from '../src/link/protocol';
 import { isExtensionOrigin, isLinkPage, isLinkTarget } from '../src/link/sites';
 
 let failures = 0;
@@ -91,6 +91,17 @@ async function testProtocol() {
 	expect('parts: a large body is cut into parts', frames.length === 3);
 	expect('base64: every byte value survives', toBase64(new Uint8Array([0, 1, 127, 128, 255])) === 'AAF/gP8=' && fromBase64('AAF/gP8=').join() === '0,1,127,128,255');
 	expect('parts: an empty body is one empty part', fetchFrames(1, 204, {}, new Uint8Array(0)).length === 1);
+
+	const small = { answer: { status: 200, text: 'short', headers: { a: 'b' } } };
+	expect('#177 call: a small answer stays one plain frame (older plugins read it)', JSON.stringify(answerFrames(3, small)) === JSON.stringify([{ id: 3, ok: true, ...small }]));
+	const size = (f: object) => Buffer.byteLength(JSON.stringify(f));
+	const room = MAX_FRAME_BYTES - size({ id: 3, ok: true, answer: { status: 200, text: '', headers: {} } });
+	const fits = answerFrames(3, { answer: { status: 200, text: 'x'.repeat(room), headers: {} } });
+	const over = answerFrames(3, { answer: { status: 200, text: 'x'.repeat(room + 1), headers: {} } });
+	expect('#177 call: exactly the limit is one frame, one byte more goes in parts', fits.length === 1 && size(fits[0]!) === MAX_FRAME_BYTES && over.length > 1);
+	const quotes = answerFrames(3, { answer: { status: 200, text: '"'.repeat(1_500_000), headers: {} } });
+	expect('#177 call: escapes count (1.5 MB of quotes is a 3 MB frame)', quotes.length > 1 && quotes.every((f) => size(f) <= MAX_FRAME_BYTES));
+	expect('#177 call: a leading BOM survives the parts', callAnswer({ status: 200, headers: {}, body: new TextEncoder().encode('\uFEFFx') }).text === '\uFEFFx');
 }
 
 async function testManager() {
@@ -196,6 +207,8 @@ async function testRequests() {
 
 		const code = s.newPairingCode();
 		const big = new Uint8Array(randomBytes(PART_BYTES * 2 + 999));
+		// 7 MB+ with quotes and characters of 2 to 4 bytes, so parts cut through characters.
+		const long = 'a"\\é漢😀\n'.repeat(500_000);
 		let mode = 'echo';
 		const ext = await extension(port, { op: 'pair', code }, (m, ws) => {
 			const send = (x: unknown) => ws.send(JSON.stringify(x));
@@ -218,6 +231,8 @@ async function testRequests() {
 				send({ id: m.id, part: 1, body64: 'BBBB' });
 			} else if (m.op === 'open') {
 				send({ id: m.id, ok: true, page: 'p1' });
+			} else if (m.op === 'call' && mode === 'long') {
+				for (const f of answerFrames(m.id!, { answer: { status: 200, text: long, headers: { 'x-a': '1' } } })) send(f);
 			} else if (m.op === 'call') {
 				send({ id: m.id, ok: true, answer: { status: 200, text: `signed ${String((m.call as { sign: string }).sign)}`, headers: {} } });
 			} else if (m.op === 'close') {
@@ -254,6 +269,11 @@ async function testRequests() {
 		expect('pages: open, signed call and close go through', page === 'p1' && answer.text === 'signed wiz-at' && ext.seen.some((m) => m.op === 'close' && m.page === 'p1'));
 		expect('status: asks whether a tab of the site is open', await s.status('https://claude.ai/'));
 
+		const chat = { url: 'https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=hNvQHb', method: 'POST' as const, headers: {}, body: 'f.req=1', sign: 'wiz-at' as const };
+		mode = 'long';
+		const la = await s.call('p1', chat);
+		expect('#177 call: a 7 MB answer comes back identical, the browser stays linked', la.text === long && la.status === 200 && la.headers['x-a'] === '1' && s.linked);
+
 		mode = 'login';
 		const nl = await rejection(s.fetch('https://gemini.google.com/app', 'GET', {}));
 		expect('not logged in: reported as a skip reason, not an error', nl instanceof BrowserLinkUnavailable && nl.reason === 'not-logged-in' && !nl.message.includes('secret'));
@@ -269,6 +289,13 @@ async function testRequests() {
 		expect('browser closed mid-request: rejected as browser-closed', dropped instanceof BrowserLinkUnavailable && dropped.reason === 'browser-closed');
 		const after = await rejection(s.fetch('https://claude.ai/api/organizations', 'GET', {}));
 		expect('browser closed: later requests say so at once', after instanceof BrowserLinkUnavailable && after.reason === 'browser-closed');
+
+		const oldExt = await extension(port, { op: 'hello', token }, (m, ws) => {
+			if (m.op === 'call') ws.send(JSON.stringify({ id: m.id, ok: true, answer: { status: 200, text: long, headers: {} } })); // an extension before 0.2.9
+		});
+		const big2 = await rejection(s.call('p1', chat));
+		expect('#177 call: an older extension\'s oversized frame says to update it, not "browser closed"', big2 instanceof BrowserLinkUnavailable && big2.reason === 'answer-too-large' && /Update the ChatBridge extension/.test(big2.message), big2?.message);
+		await closed(oldExt.ws);
 
 		const quiet = new LinkServer({ store: memStore() });
 		await quiet.start();

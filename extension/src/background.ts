@@ -4,7 +4,7 @@
 // a signed call from a background tab it opened itself. It never parses, stores or logs what
 // the sites answer, and talks to nothing but those sites and 127.0.0.1.
 
-import { fetchFrames, type LinkRequest } from '../../src/link/protocol';
+import { answerFrames, type LinkRequest } from '../../src/link/protocol';
 import { isLinkOpenPage } from '../../src/link/sites';
 import { closeAllOwn, closeLeftovers, handleLinkRequest, LinkFail, tidy } from './handle';
 
@@ -30,8 +30,7 @@ async function onRequest(sock: WebSocket, raw: string): Promise<void> {
 	const req = msg;
 	let frames: unknown[];
 	try {
-		const a = await handleLinkRequest(req);
-		frames = req.op === 'fetch' && 'body' in a ? fetchFrames(req.id, a.status, a.headers, a.body) : [{ id: req.id, ok: true, ...a }];
+		frames = answerFrames(req.id, await handleLinkRequest(req));
 	} catch (e) {
 		const kind = e instanceof LinkFail ? e.kind : 'failed';
 		frames = [{ id: req.id, ok: false, error: { kind, message: e instanceof Error ? e.message : 'failed' } }];
