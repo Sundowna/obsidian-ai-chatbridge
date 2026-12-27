@@ -44,7 +44,7 @@ export type LinkRequest = FetchRequest | OpenRequest | CallRequest | ReadRequest
 
 export type LinkErrorKind = 'not-allowed' | 'no-tab' | 'not-logged-in' | 'timeout' | 'blocked' | 'failed';
 export interface LinkFailure { id: number; ok: false; error: { kind: LinkErrorKind; message: string } }
-/** A fetch answer: the head carries part 0 and says how many parts follow. */
+/** A fetch answer, or a large call answer: the head carries part 0 and says how many parts there are. */
 export interface FetchHead { id: number; ok: true; status: number; headers: Record<string, string>; parts: number; body64: string }
 export interface FetchPart { id: number; part: number; body64: string }
 export interface OpenAnswer { id: number; ok: true; page: string }
@@ -95,7 +95,26 @@ export function fetchFrames(id: number, status: number, headers: Record<string, 
 	return parts.map((body64, part) => (part === 0 ? { id, ok: true as const, status, headers, parts: parts.length, body64 } : { id, part, body64 }));
 }
 
-/** Puts a fetch answer back together, part by part. */
+/**
+ * The frames the extension sends for one answer. A signed call's answer too big for one frame (a
+ * long Gemini chat, #177) goes in parts like a fetch answer, its text as UTF-8; a smaller one
+ * stays a single plain frame, which older plugins read too.
+ */
+export function answerFrames(id: number, a: LinkAnswer): object[] {
+	if ('body' in a) return fetchFrames(id, a.status, a.headers, a.body);
+	const whole = { id, ok: true as const, ...a };
+	// Counted as sent: JSON escapes can make the frame much larger than the text.
+	if (!('answer' in a) || new TextEncoder().encode(JSON.stringify(whole)).length <= MAX_FRAME_BYTES) return [whole];
+	return fetchFrames(id, a.answer.status, a.answer.headers ?? {}, new TextEncoder().encode(a.answer.text));
+}
+
+/** A signed call's answer, from its one plain frame or from its parts put back together. */
+export function callAnswer(a: CallAnswer | FetchResult): PageAnswer {
+	if ('answer' in a) return a.answer;
+	return { status: a.status, headers: a.headers, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(a.body) };
+}
+
+/** Puts an answer sent in parts back together, part by part. */
 export class BodyAssembler {
 	private readonly got: (Uint8Array | undefined)[];
 	private size = 0;
