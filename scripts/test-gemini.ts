@@ -10,6 +10,7 @@ import { ShapeError } from '../src/schema';
 import { fakeEl, Setting, TextComponent, TFile } from 'obsidian';
 import { emptyResult, fileGone, geminiFromRaw, googleAccountId, SAME_GOOGLE_LOGIN, sameGoogleLogin, savedPictures, saveChats, studioFromRaw, writeLog, type Saved } from '../src/gemini/save';
 import { savedChat } from '../src/restore';
+import { rawJson } from '../src/raw-json';
 import type { GeminiChat, StudioPrompt } from '../src/gemini/types';
 import { MassMissingError } from '../src/missing-guard';
 import { tagAccount } from '../src/naming';
@@ -1186,6 +1187,82 @@ async function redrawRulesSync() {
 	}
 }
 
+/** #180: a chat whose indented raw file is longer than JavaScript allows for one text. */
+async function hugeChats() {
+	const small = { id: 'c_1', turns: [{ a: [1, 2] }] };
+	expect('#180 raw file: a normal chat is indented as before', rawJson(small) === JSON.stringify(small, null, '\t'));
+	// Really too long: 270,000 rows 2,000 levels deep are 0.5 MB, but over 540 million characters with tabs.
+	let rows: unknown = new Array(270_000).fill(0);
+	for (let i = 0; i < 2000; i++) rows = [rows];
+	const deep = { id: 'c_2', raw: rows };
+	let error: unknown = null;
+	try {
+		JSON.stringify(deep, null, '\t');
+	} catch (e) {
+		error = e;
+	}
+	expect('#180 raw file: set up: the indented text is too long', error instanceof RangeError, String(error));
+	expect('#180 raw file: a huge chat is saved without indentation, whole', rawJson(deep) === JSON.stringify(deep));
+	let other: unknown = null;
+	try {
+		rawJson({ toJSON: () => { throw new TypeError('x'); } });
+	} catch (e) {
+		other = e;
+	}
+	expect('#180 raw file: any other error is not hidden', other instanceof TypeError);
+
+	// The real syncs: "Huge" is too long with indentation, "Endless" without it too, "After" is normal.
+	const { settings } = normalizeSettings({ claude: [], gemini: [{ id: 'g1', label: 'Home', web: { folder: 'H/Chat' }, studio: { folder: 'H/Studio' } }] });
+	settings.delaySeconds = 0;
+	const account = settings.gemini[0]!;
+	const { files, vault } = fakeVault();
+	const plugin = { app: { vault, secretStorage: { getSecret: () => null }, metadataCache: lookupParts(files).metadataCache, fileManager: { processFrontMatter: async () => undefined, renameFile: async () => undefined } }, settings, saveSettings: async () => undefined } as unknown as AIChatBridge;
+	const row = (uuid: string, name: string, day: number) => ({ uuid, name, created_at: `2026-11-0${day}T10:00:00.000Z`, updated_at: `2026-11-0${day}T10:00:00.000Z`, pinned: false });
+	const chats = [row('c_00000huge', 'Huge', 3), row('c_00endless', 'Endless', 2), row('c_0000after', 'After', 1)];
+	const prompts = [row('prompts/huge-studio-0001', 'Huge', 3), row('prompts/endless-studio-02', 'Endless', 2), row('prompts/after-studio-0003', 'After', 1)];
+	const reads: string[] = [];
+	const chunk = (text: string, role: string) => { const c: unknown[] = new Array(33).fill(null); c[0] = text; c[8] = role; return c; };
+	const connect = GeminiApi.connect;
+	const sConnect = StudioApi.connect;
+	const stringify = JSON.stringify;
+	GeminiApi.connect = async () => ({
+		accountId: async () => '',
+		get listCuts() { return []; },
+		listChats: async (_w: unknown, _p: unknown, settled?: (page: unknown[], pinned: boolean) => boolean) => (settled?.([], true), settled?.(chats, false), chats),
+		chatTurns: async (id: string) => (reads.push(id), [turn('r1', 1767225600, 'Question', 'Answer')]),
+		close: () => undefined,
+	} as unknown as GeminiApi);
+	StudioApi.connect = async () => ({
+		listPrompts: async (_w: unknown, _p: unknown, settled?: (page: ListItem[]) => boolean) => (settled?.(prompts), prompts),
+		prompt: async (id: string) => (reads.push(id), readPrompt([[id, null, null, [null, null, 'gemini-4'], [prompts.find((p) => p.uuid === id)!.name, null, null, null, [['1788164186', 0]]], null, null, null, null, null, null, null, null, [[chunk('Question', 'user'), chunk('Answer', 'model')]]]], id)),
+		close: () => undefined,
+	} as unknown as StudioApi);
+	JSON.stringify = ((v: unknown, r?: null, indent?: string) => {
+		const title = (v as { raw?: unknown; title?: string } | null)?.raw !== undefined ? (v as { title?: string }).title : undefined;
+		if (title === 'Endless' || (title === 'Huge' && indent)) throw new RangeError('Invalid string length');
+		return stringify(v, r, indent);
+	}) as typeof JSON.stringify;
+	try {
+		for (const [name, index, run] of [['Gemini', account.web.index, runGeminiSync], ['AI Studio', account.studio.index, runStudioSync]] as const) {
+			reads.length = 0;
+			const r = await run(plugin, account);
+			const of = (title: string) => Object.values(index).find((e) => e.title === title);
+			const huge = files.get(of('Huge')?.json ?? '') ?? '';
+			expect(`#180 ${name}: the sync goes on past a huge chat and saves the ones after it`, !r.stopped && r.newCount === 2 && !!of('Huge') && !!of('After'), `${r.stopped ?? ''} new ${r.newCount}`);
+			expect(`#180 ${name}: the huge chat's raw file has no indentation, the normal one does`, huge.startsWith('{"') && !huge.includes('\n') && (files.get(of('After')?.json ?? '') ?? '').startsWith('{\n\t"'));
+			expect(`#180 ${name}: one too long even so is skipped and named`, r.failed.join() === 'Endless' && !of('Endless'), r.failed.join());
+			files.delete(of('Huge')!.md);
+			reads.length = 0;
+			const again = await run(plugin, account);
+			expect(`#180 ${name}: its deleted note comes back from that raw file, without fetching it`, !again.stopped && (files.get(of('Huge')!.md) ?? '').includes('Answer') && !reads.some((id) => /huge/.test(id)), `${again.stopped ?? ''} ${reads.join()}`);
+		}
+	} finally {
+		JSON.stringify = stringify;
+		GeminiApi.connect = connect;
+		StudioApi.connect = sConnect;
+	}
+}
+
 async function main() {
 	// --- batchexecute framing --------------------------------------------------
 	const list = [null, 'next-token', [['c_238ce75d1feb162e', 'Website review', null, null, null, at(1788451602)], ['c_421ec87547ddea3f', '', null, null, null, at(1788426966)]]];
@@ -1349,6 +1426,7 @@ async function main() {
 	await pictureTabFails();
 	studioCode();
 	await redrawRulesSync();
+	await hugeChats();
 
 	console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 	if (failures) process.exit(1);

@@ -11,6 +11,7 @@ import { endCooldown, heldByCooldown, pausedBy } from '../cooldown-run';
 import { cleanFolder, MIN_DELAY_SECONDS, type GeminiAccount } from '../settings';
 import { masterRaw, mirrorRaw, rawBase } from '../raw-folders';
 import { savedChat } from '../restore';
+import { rawJson } from '../raw-json';
 import type { StudioPrompt } from '../gemini/types';
 import { emptyResult, failureText, fileGone, savedPictures, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, studioFromRaw, writeLog, type GoogleSyncResult } from '../gemini/save';
 import { renderStudioTranscript, studioPictures } from '../gemini/transcript';
@@ -55,11 +56,13 @@ export async function runStudioSync(plugin: AIChatBridge, account: GeminiAccount
 			// One prompt in an odd shape is skipped and tried again next run; the third one stops the sync.
 			const p = await readOrSkip(odd, item.name, () => a.prompt(item.uuid, wait));
 			if (!p) return null;
+			const json = rawJson(p);
+			if (json === null) return null; // too long for one file: skipped and named, the others go on (#180)
 			const created = p.messages.find((m) => m.createdAt)?.createdAt ?? p.updatedAt;
 			// Pictures the prompt holds (e.g. drawn by its code) are saved beside it; their bytes are in the prompt itself.
 			const pics = studioPictures(p);
 			for (const pic of pics) picturesOf.set(pic.url, { raw: p.raw, chunk: pic.chunk, type: pic.type });
-			return { createdAt: created, json: JSON.stringify(p, null, '\t'), md: (name, saved) => tagAccount(renderStudioTranscript(p, name, account.web.showReasoning !== false, saved), account.label), pictures: pics.map(({ url, name, text }) => ({ url, name, ...(text !== undefined ? { text } : {}) })) };
+			return { createdAt: created, json, md: (name, saved) => tagAccount(renderStudioTranscript(p, name, account.web.showReasoning !== false, saved), account.label), pictures: pics.map(({ url, name, text }) => ({ url, name, ...(text !== undefined ? { text } : {}) })) };
 		}, progress, result, {
 			label: 'AI Studio prompts', fromRaw: studioFromRaw(account.label, account.web.showReasoning !== false),
 			redraw: (raw, link, uuid, dir) => {
