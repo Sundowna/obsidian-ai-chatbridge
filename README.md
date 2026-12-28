@@ -17,6 +17,7 @@ Google blocks its sign-in inside apps, so Gemini, AI Studio, and Claude or ChatG
 
 **What's new**
 
+- **0.65.12:** One huge Gemini chat or AI Studio prompt no longer stops the sync
 - **0.65.11:** Long Gemini chats sync again through the Browser link; needs the new browser extension 0.2.9, so update it in your browser too
 - **0.65.9:** A Codex chat kept in two files no longer swaps at every sync, and old Codex notes you never edited no longer get "(my edits …)" copies
 - **0.65.8:** Codex chats on this computer are synced again, now that Codex packs its older session files

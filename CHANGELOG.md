@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.65.12 - 2026-12-28
 
 ### Fixed
 - **One huge Gemini chat no longer stops the sync** - the raw file of a very large chat (for example with big canvases) could grow too long to be written, because its indentation made it many times larger. The sync then stopped at that chat every time with "Invalid string length", and the chats after it were not saved. Such a chat is now saved without indentation, AI Studio prompts too; all others look as before. One that is too long even so is skipped and named in the log, and the sync goes on (#180)
