@@ -16,6 +16,7 @@ import { MassMissingError } from '../missing-guard';
 import { GeminiApi, geminiChatUrl } from './api';
 import { cutLog, cutStop, linkedItem, noteBlocks } from './list-block';
 import { savedChat } from '../restore';
+import { rawJson } from '../raw-json';
 import { emptyResult, failureText, fileGone, geminiFromRaw, savedPictures, SAME_GOOGLE_LOGIN, sameGoogleLogin, saveChats, writeLog, type GoogleSyncResult } from './save';
 import { chatPictures, renderGeminiTranscript } from './transcript';
 import type { GeminiChat, GeminiListItem } from './types';
@@ -141,7 +142,9 @@ export async function runGeminiSync(plugin: AIChatBridge, account: GeminiAccount
 				if (odd.skip(e, item.name)) return null;
 				throw e;
 			}
-			return { createdAt: chat.createdAt, json: JSON.stringify(chat, null, '\t'), md: (name, pictures) => tagAccount(renderGeminiTranscript(chat, name, g.showReasoning !== false, pictures), account.label), pictures: chatPictures(chat) };
+			const json = rawJson(chat);
+			if (json === null) return null; // too long for one file: skipped and named, the others go on (#180)
+			return { createdAt: chat.createdAt, json, md: (name, pictures) => tagAccount(renderGeminiTranscript(chat, name, g.showReasoning !== false, pictures), account.label), pictures: chatPictures(chat) };
 		}, progress, result, { label: 'Gemini chats', fromRaw: geminiFromRaw(account.label, g.showReasoning !== false),
 			redraw: (raw, link, uuid, dir) => {
 				const chat = savedChat<GeminiChat>(raw, uuid, 'turns');
